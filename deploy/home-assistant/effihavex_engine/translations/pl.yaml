@@ -1,0 +1,13 @@
+configuration:
+  enable_private_tls:
+    name: Włącz prywatny TLS
+    description: Zezwól wskazanej instancji Core na tym samym hoście na połączenie z użyciem certyfikatu i klucza aplikacji.
+  same_host_peer:
+    name: Adres IPv4 instancji Core
+    description: Prywatny adres IPv4 jedynej dozwolonej instancji Core. Wymagany po włączeniu prywatnego TLS.
+  workers:
+    name: Równoległe zadania CPU
+    description: Maksymalna liczba równoległych zadań. Silnik sprawdza dostępne zasoby przy uruchomieniu.
+  log_level:
+    name: Poziom logowania
+    description: Minimalny poziom komunikatów silnika. INFO wyświetla wersję i stan uruchomienia.

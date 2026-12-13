@@ -1,0 +1,512 @@
+import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
+import { mkdtemp, readFile, realpath, rm } from "node:fs/promises";
+import { createServer } from "node:http";
+import { tmpdir } from "node:os";
+import { basename, dirname, join, relative } from "node:path";
+import { promisify } from "node:util";
+
+const [, , browser, screenshot] = process.argv;
+assert.ok(browser, "Pass the path to a Chromium browser executable");
+const assets = new URL("../../custom_components/effihavex_ai/panel/", import.meta.url);
+const files = new Map(await Promise.all(["advisory-panel.js", "tokens.css", "panel.css"].map(async (name) =>
+  [`/panel/${name}`, await readFile(new URL(name, assets))],
+)));
+
+// Runs in a fresh browser profile against a loopback test fixture.
+async function exercise(mobile, capture) {
+  const assert = (result, message) => { if (!result) throw new Error(message); };
+  const waitFor = async (condition, message) => {
+    for (let attempt = 0; attempt < 75; attempt += 1) {
+      if (condition()) return;
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    throw new Error(message);
+  };
+  localStorage.removeItem("effihavex-ai:theme");
+  const panel = document.createElement("effihavex-advisory-panel");
+  const root = panel.shadowRoot;
+  const el = (id) => root.getElementById(id);
+  const field = (name) => el("settings").elements.namedItem(name);
+  const tariffField = (name) => el("tariff-form").elements.namedItem(name);
+  const input = (target, value) => {
+    target.value = value;
+    target.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  const navigate = (view) => root.querySelector(`[data-view="${view}"]`).click();
+  const settings = { enabled: false, strategy: "flexible_load", grid_entity_id: "", grid_positive_import: true,
+    flexible_load_kw: 1.0, margin_kw: 0.2, max_age_seconds: 90, battery_power_entity_id: "",
+    battery_positive_discharge: true, battery_soc_entity_id: "", battery_capacity_kwh: 0,
+    min_soc: 20, max_soc: 90, max_charge_kw: 0, max_discharge_kw: 0, discharge_efficiency: 0.9 };
+  const ready = { status: "ready", issues: [] };
+  const initial = { mode: "monitor", settings, stopped: false, history: [], health: { available: true, message: null },
+    sources: { power: [
+      { entity_id: "sensor.fixture_grid", name: "Test meter", unit: "W" },
+      { entity_id: "sensor.fixture_import", name: "Test import", unit: "W" },
+      { entity_id: "sensor.fixture_export", name: "Test export", unit: "kW" },
+    ], percent: [] },
+    recommendation: null, readiness: { status: "blocked", issues: [{ code: "configuration_required", signal: null }] },
+    configuration_revision: "legacy", integration_version: "test", worker: { status: "not_configured" } };
+  const expires = () => new Date(Date.now() + 120_000).toISOString();
+  let dashboard = initial;
+  let draft;
+  let releaseEvaluation;
+  let recorderAvailable = true;
+  let recorderRequestFailed = false;
+  let tariffSettings = { schema_version: 1, active_profile_id: null, profiles: [] };
+  let tariffRevision = "revision-1";
+  let tariffDraft;
+  let tariffExpired = false;
+  let estimateExpired = false;
+  let scheduleChangeAt = null;
+  const tariffSources = [
+    { entity_id: "number.export_rate", name: "Export price", unit: "PLN/MWh", currency: "PLN" },
+    { entity_id: "sensor.scheduled_rate", name: "Scheduled rate", unit: "PLN/kWh", currency: "PLN" },
+    { entity_id: "sensor.other_currency", name: "Other currency", unit: "EUR/kWh", currency: "EUR" },
+  ];
+  const rates = (catalog) => {
+    const active = catalog.profiles.find((profile) => profile.id === catalog.active_profile_id);
+    if (!active) return null;
+    const rule = active.calendar?.rules[0];
+    const scheduled = rule && (scheduleChangeAt === null || scheduleChangeAt > Date.now());
+    const next = new Date(scheduled && scheduleChangeAt !== null ? scheduleChangeAt : Date.now() + 1_202_000).toISOString();
+    return {
+      currency: active.currency, evaluated_at: new Date().toISOString(),
+      import_price: scheduled
+        ? { mode: "entity", value: "1.25", status: "ready", observed_at: new Date().toISOString(), valid_until: next }
+        : { mode: "manual", value: active.import_price.value, status: "ready", observed_at: null, valid_until: null },
+      export_price: scheduled
+        ? { mode: "manual", value: rule.export_price.value, status: "ready", observed_at: null, valid_until: next }
+        : { mode: "entity", value: "0.25", status: "ready", observed_at: new Date().toISOString(),
+          valid_until: tariffExpired ? "2026-01-01T00:00:00Z" : expires() },
+      calendar: rule ? {
+        time_zone: active.calendar.time_zone, active_rule_id: scheduled ? rule.id : null,
+        active_rule_name: scheduled ? rule.name : null, next_change_at: next,
+      } : null,
+    };
+  };
+  const tariffDashboard = () => ({
+    schema_version: 1, configuration_revision: tariffRevision, settings: tariffSettings, sources: tariffSources,
+    quote: rates(tariffSettings),
+    estimate: tariffSettings.active_profile_id ? {
+      duration_minutes: rates(tariffSettings)?.calendar?.active_rule_id ? 20 : 60,
+      currency: "PLN", import_kwh: "0.4", export_kwh: "3.0",
+      import_cost: "-0.32", export_value: "0.75", net_cost: "-1.07",
+      valid_until: estimateExpired ? "2026-01-01T00:00:00Z" : expires(),
+    } : null,
+  });
+  const calls = [];
+  let diagnosticsFetches = 0;
+  const hass = {
+    language: "pl",
+    config: { time_zone: "Europe/Warsaw", currency: "PLN" },
+    connection: {},
+    user: { id: "reader", is_admin: false },
+    callWS: async (request) => {
+      calls.push(request);
+      if (request.type === "effihavex_ai/development/diagnostics") {
+        diagnosticsFetches += 1;
+        return {
+          schema_version: 1, non_actuating: true,
+          build: { product: "0.8.0", integration: "0.8.0", engine: "0.4.4", api: 1,
+            frontend: "3859aa219c00", id: "dev-0.8.0", git_revision: null },
+          modules: [{ id: "EHX-202", implementation_status: "baseline", validation_status: "unit_tested",
+            feature_level: "Offline model", limitations: ["Source-specific detail omitted from reports"] }],
+          views: [{ id: "forecasts", available: false, module_id: "EHX-202", reason: "Prognozy działają poza panelem." }],
+          fast_gate: { status: "pass", checks: [{ id: "core_imports", status: "pass" }] },
+          resources: { profile: "balanced", queued_tasks: 0 },
+          backend_errors: [{ code: "storage_error", raw_message: "token=backend-secret" }],
+          worker: { status: "not_configured" },
+          sensitive_entity_id: "sensor.private_fixture",
+        };
+      }
+      if (request.type === "effihavex_ai/tariff/dashboard") return tariffDashboard();
+      if (request.type === "effihavex_ai/tariff/forecast") {
+        assert(request.hours === 24, "tariff forecast exceeded the configured UI horizon");
+        return {
+          schema_version: 1, status: "partial", currency: "PLN", revision: tariffRevision,
+          windows: Array.from({ length: 9 }, (_, index) => {
+            const beginning = Date.UTC(2026, 11, 13, index);
+            return { start: new Date(beginning).toISOString(), end: new Date(beginning + 3_600_000).toISOString(),
+              import_rate: "-0.80", export_rate: null, export_reason: "entity_validity_unverified" };
+          }),
+        };
+      }
+      if (request.type === "effihavex_ai/tariff/preview") {
+        assert(request.configuration_revision === tariffRevision, "preview omitted the revision of the edited catalog");
+        tariffDraft = request.settings;
+        const [profile] = tariffDraft.profiles;
+        assert(tariffDraft.schema_version === 1 && tariffDraft.active_profile_id === profile.id, "profile was not activated");
+        assert(profile.import_price.mode === "manual" && profile.import_price.value === "-0.80"
+          && profile.import_price.entity_id === null, "manual decimal comma was not normalized for the server");
+        assert(profile.export_price.mode === "entity" && profile.export_price.value === null
+          && profile.export_price.entity_id === "number.export_rate", "preview did not use the selected tariff entity");
+        if (profile.calendar) {
+          const [rule] = profile.calendar.rules;
+          assert(profile.calendar.time_zone === "Europe/Prague"
+            && rule.name === "Wieczór" && rule.weekdays.join(",") === "0,2"
+            && rule.start === "18:00" && rule.end === "24:00"
+            && rule.effective_from === "2026-10-25" && rule.effective_until === "2026-12-31", "calendar times, weekdays or dates did not round-trip");
+          assert(rule.import_price.mode === "entity" && rule.import_price.entity_id === "sensor.scheduled_rate"
+            && rule.export_price.mode === "manual" && rule.export_price.value === "0.44",
+            "calendar directional sources did not round-trip");
+          return {
+            preview_id: "tariff-preview", expires_at: expires(), quote: rates(tariffDraft),
+            changes: [{ field: `profiles.${profile.id}.calendar`, previous: null, value: profile.calendar }],
+          };
+        }
+        return {
+          preview_id: "tariff-preview", expires_at: expires(), quote: rates(tariffDraft), changes: [
+            { field: `profiles.${profile.id}`, previous: null, value: profile },
+            { field: "active_profile_id", previous: null, value: profile.id },
+          ],
+        };
+      }
+      if (request.type === "effihavex_ai/tariff/configure") {
+        assert(request.preview_id === "tariff-preview" && !request.settings, "tariff apply did not use the validated preview");
+        tariffSettings = tariffDraft;
+        tariffRevision = tariffDraft.profiles[0].calendar ? "revision-4" : "revision-2";
+        return tariffDashboard();
+      }
+      switch (request.type.split("/").at(-1)) {
+        case "preview":
+          draft = request.settings;
+          assert(draft.enabled, "preview did not use form settings");
+          if (draft.grid_source_type === "split") {
+            assert(draft.grid_import_entity_id === "sensor.fixture_import" && draft.grid_export_entity_id === "sensor.fixture_export",
+              "preview did not use both directed sensors");
+          } else {
+            assert(draft.grid_source_type === "signed" && draft.grid_entity_id === "sensor.fixture_grid", "preview lost signed source");
+          }
+          return {
+            preview_id: "fixture-preview", expires_at: expires(), readiness: ready,
+            changes: Object.entries(draft).filter(([field, value]) => value !== dashboard.settings[field])
+              .map(([field, value]) => ({ field, previous: dashboard.settings[field], value })),
+          };
+        case "configure": {
+          assert(request.preview_id === "fixture-preview" && !request.settings, "apply must send only the preview ID");
+          const split = draft.grid_source_type === "split";
+          dashboard = { ...dashboard, mode: "advisory", settings: draft, readiness: ready, configuration_revision: draft.grid_source_type,
+            recommendation: { status: "proposed", action: "enable_flexible_load", reason: "export_surplus",
+              id: "fixture-rec", created_at: new Date().toISOString(), expires_at: expires(),
+              proposed_kw: 1, readings: split ? { grid_kw: -2.6, grid_import_kw: 0.4, grid_export_kw: 3 } : { grid_kw: -2.6 } } };
+          break;
+        }
+        case "history": {
+          assert(Object.keys(request).length === 1, "history must use previously saved sensors");
+          if (recorderRequestFailed) throw new Error("Recorder check interrupted");
+          const split = dashboard.settings.grid_source_type === "split";
+          return {
+            schema_version: 1, status: recorderAvailable ? "checked" : "recorder_unavailable",
+            configuration_revision: dashboard.configuration_revision,
+            start: "2026-12-01T00:00:00+00:00", end: "2026-12-08T00:00:00+00:00",
+            expected_buckets: 168, bucket_minutes: 60,
+            signals: split ? [{ role: "grid_import", buckets: 143 }, { role: "grid_export", buckets: 0 }]
+              : [{ role: "grid_power", buckets: 48 }],
+          };
+        }
+        case "record":
+          assert(request.disposition === "manual_applied", "manual record did not send the expected disposition");
+          dashboard = { ...dashboard, history: [{ kind: request.disposition, at: new Date().toISOString(),
+            recommendation_id: request.recommendation_id, details: {} }] };
+          break;
+        case "evaluate": {
+          const previous = dashboard;
+          await new Promise((resolve) => { releaseEvaluation = resolve; });
+          return previous;
+        }
+        case "stop":
+          dashboard = { ...dashboard, stopped: true, recommendation: null };
+          break;
+        case "resume":
+          dashboard = { ...dashboard, stopped: false };
+          break;
+      }
+      return dashboard;
+    },
+  };
+  panel.hass = hass;
+  document.body.append(panel);
+  assert(calls.length === 0 && el("loading-text").textContent.includes("administratorów"), "reader entered the panel");
+  panel.hass = { ...hass, user: { id: "admin", is_admin: true } };
+  await waitFor(() => !el("content").hidden, "dashboard load failed");
+  assert(el("live-issues").textContent.includes("Uzupełnij"), "missing readiness instruction");
+  await waitFor(() => getComputedStyle(el("shell")).backgroundColor === "rgb(247, 244, 237)", "light theme did not load");
+  assert(getComputedStyle(el("shell")).display === (mobile ? "flex" : "grid"), "wrong responsive layout");
+  assert(root.querySelectorAll("[data-group]").length === 5 && root.querySelectorAll("[data-view]").length === 33,
+    "approved grouped views are missing");
+  assert(el("development-banner").textContent.includes("bez sterowania urządzeniami"), "non-actuating banner missing");
+  navigate("forecasts");
+  await waitFor(() => el("availability-description").textContent.includes("poza panelem"), "missing backend capability explanation");
+  assert(location.hash === "#ehx/forecasts" && !el("view-unavailable").hidden && el("view-optimize").hidden,
+    "unavailable view was not routed");
+  root.querySelector('[data-group="management"]').click();
+  assert(root.querySelector('[data-group="management"]').getAttribute("aria-expanded") === "true"
+    && !el("section-management").hidden, "group navigation did not expose system views");
+  location.hash = "#ehx/diagnostics";
+  await waitFor(() => !el("view-diagnostics").hidden && !el("diagnostic-content").hidden, "direct diagnostic hash did not load");
+  assert(el("diagnostic-build").textContent.includes("dev-0.8.0") && el("diagnostic-modules").textContent.includes("EHX-202"),
+    "packaged build and module status were not displayed");
+  assert(el("diagnostic-timings").textContent.includes("development/diagnostics")
+    && el("diagnostic-errors").textContent.includes("storage_error"), "diagnostic timings or error codes missing");
+  const report = panel._exportableReport();
+  assert(report.includes("storage_error") && !report.includes("private_fixture") && !report.includes("backend-secret")
+    && !report.includes("Source-specific detail"), "report contained unsanitized fields");
+  el("refresh").click();
+  await waitFor(() => diagnosticsFetches >= 2 && !el("refresh").disabled, "refresh did not request diagnostics");
+  navigate("system");
+  assert(root.querySelector("[data-view=system]").getAttribute("aria-current") === "page", "missing current view");
+  assert(field("grid_source_type").value === "signed" && !el("signed-grid-fields").hidden && el("split-grid-fields").hidden,
+    "legacy payload did not open signed settings");
+  field("enabled").click();
+  field("grid_entity_id").value = "sensor.fixture_grid";
+  el("settings").requestSubmit();
+  await waitFor(() => !el("apply").disabled, "valid preview not available");
+  assert(el("diff").textContent.includes("Nie → Tak") && el("preview-state").textContent.includes("gotowe"), "preview missing differences or readiness");
+  assert(root.activeElement === el("preview-title"), "preview keyboard focus was not moved");
+  field("flexible_load_kw").dispatchEvent(new Event("input", { bubbles: true }));
+  assert(el("preview").hidden, "editing did not revoke the visible preview");
+  el("settings").requestSubmit();
+  await waitFor(() => !el("apply").disabled, "second preview not available");
+  el("apply").click();
+  await waitFor(() => el("mode").textContent === "Tryb doradczy" && !el("safety-toggle").disabled, "preview not applied");
+  el("theme").value = "contrast";
+  el("theme").dispatchEvent(new Event("change"));
+  assert(getComputedStyle(el("shell")).backgroundColor === "rgb(255, 255, 255)", "high-contrast theme not applied");
+  navigate("overview");
+  assert(!el("measured").hidden && el("grid").textContent === "2,6 kW", "missing localized measured snapshot");
+  assert(el("grid-origin").hidden && el("grid-export-metric").hidden, "signed mode displayed derived readings");
+  assert(!calls.some(({ type }) => type.endsWith("/history")), "history ran without a request");
+  el("check-recorder").click();
+  await waitFor(() => el("recorder-signals").textContent.includes("48 / 168"), "Recorder did not display signed coverage");
+  assert(el("recorder-range").textContent.includes("UTC") && !el("recorder-range").hidden, "missing UTC scope");
+  navigate("system");
+  field("grid_source_type").value = "split";
+  field("grid_source_type").dispatchEvent(new Event("change", { bubbles: true }));
+  assert(el("signed-grid-fields").hidden && field("grid_entity_id").disabled && !el("split-grid-fields").hidden,
+    "split mode did not reveal the directed controls");
+  field("grid_import_entity_id").value = "sensor.fixture_import";
+  field("grid_export_entity_id").value = "sensor.fixture_export";
+  el("settings").requestSubmit();
+  await waitFor(() => !el("apply").disabled, "split preview not available");
+  assert(el("diff").textContent.includes("Osobny pomiar poboru i oddawania") && el("diff").textContent.includes("sensor.fixture_export"),
+    "split preview omitted the topology or sensor change");
+  el("apply").click();
+  await waitFor(() => el("preview").hidden && !el("check-recorder").disabled, "split settings did not apply");
+  assert(field("grid_source_type").value === "split" && field("grid_import_entity_id").value === "sensor.fixture_import",
+    "split settings did not hydrate after apply");
+  navigate("overview");
+  assert(el("recorder-signals").hidden, "obsolete history survived a new configuration revision");
+  assert(!el("grid-origin").hidden && el("grid-import").textContent === "0,4 kW" && el("grid-export").textContent === "3 kW",
+    "split snapshot did not separate derived net, import and export");
+  el("check-recorder").click();
+  await waitFor(() => el("recorder-signals").textContent.includes("143 / 168")
+    && el("recorder-signals").textContent.includes("0 / 168"), "Recorder did not display both directed coverage counts");
+  recorderAvailable = false;
+  el("check-recorder").click();
+  await waitFor(() => el("recorder-status").textContent.includes("Recorder jest niedostępny")
+    && el("recorder-signals").hidden, "Recorder unavailability did not replace coverage");
+  recorderRequestFailed = true;
+  el("check-recorder").click();
+  await waitFor(() => el("recorder-status").textContent.includes("Nie udało się odczytać statystyk")
+    && !el("check-recorder").disabled, "Recorder request failure disconnected the advisory panel");
+  navigate("optimize");
+  assert(!el("review").hidden && el("decision").textContent === "Włącz elastyczny odbiornik", "missing recommendation");
+  assert(document.documentElement.scrollWidth <= innerWidth, "the current view overflows horizontally");
+  assert(!calls.some(({ type }) => type.includes("/tariff/")), "tariffs fetched before opening the view");
+  navigate("tariffs");
+  await waitFor(() => !el("tariff-add").disabled, "empty tariff dashboard did not load");
+  assert(el("tariff-quote").hidden && el("tariff-wait").textContent.includes("Skonfiguruj profil"), "unknown prices looked configured");
+  el("tariff-add").click();
+  input(tariffField("name"), "Taryfa testowa");
+  assert(tariffField("currency").value === "PLN", "tariff currency did not use Home Assistant configuration");
+  input(tariffField("import_price_mode"), "manual");
+  input(tariffField("import_price_value"), "-0,80");
+  input(tariffField("export_price_mode"), "entity");
+  assert(!Array.from(tariffField("export_price_entity_id").options).some(({ value }) => value === "sensor.other_currency"),
+    "tariff entity choices included the wrong currency");
+  input(tariffField("export_price_entity_id"), "number.export_rate");
+  assert(tariffField("export_price_value").disabled && tariffField("import_price_entity_id").disabled,
+    "inactive tariff source inputs are still enabled");
+  el("tariff-form").requestSubmit();
+  await waitFor(() => !el("tariff-apply").disabled, "mixed tariff preview was unavailable");
+  assert(el("tariff-diff").textContent.includes("Taryfa testowa") && el("tariff-diff").textContent.includes("number.export_rate"),
+    "mixed tariff preview omitted the named profile or source");
+  assert(el("tariff-quote").hidden && el("tariff-draft-quote-import_price-value").textContent.includes("-0,8"),
+    "unsaved tariff was treated as active");
+  el("tariff-apply").click();
+  await waitFor(() => el("tariff-context").textContent.includes("Taryfa testowa") && !el("tariff-estimate").hidden,
+    "tariff profile or cost estimate did not render after apply");
+  assert(el("tariff-quote-export_price-source").textContent === "number.export_rate"
+    && el("estimate-net").textContent === "-1,07 PLN", "active quotes or net cost lost provenance or sign");
+  assert(document.documentElement.scrollWidth <= innerWidth, "the tariff view overflows horizontally");
+  estimateExpired = true;
+  el("refresh").click();
+  await waitFor(() => el("tariff-estimate").hidden && !el("tariff-quote").hidden, "outdated grid power retained a tariff estimate");
+  estimateExpired = false;
+  tariffExpired = true;
+  el("refresh").click();
+  await waitFor(() => el("tariff-quote-export_price-status").textContent.includes("zbyt stary"), "expired tariff still appeared usable");
+  assert(el("estimate-export").textContent === "—" && el("estimate-net").textContent === "—", "expired price remained in estimate");
+  input(tariffField("name"), "Niezapisana taryfa");
+  tariffRevision = "revision-3";
+  el("refresh").click();
+  await waitFor(() => el("tariff-notice").textContent.includes("Profil zmienił się"), "concurrent tariff revision was missed");
+  assert(el("tariff-review").disabled && tariffField("name").value === "Niezapisana taryfa", "stale tariff edit was overwritten");
+  el("tariff-reset").click();
+  await waitFor(() => tariffField("name").value === "Taryfa testowa" && !el("refresh").disabled, "saved tariff was not restored");
+  assert(el("tariff-schedule").hidden, "the legacy manual/entity profile acquired an implicit schedule");
+  tariffExpired = false;
+  el("tariff-window-add").click();
+  assert(tariffField("time_zone").value === "Europe/Warsaw", "calendar did not default to the Home Assistant time zone");
+  input(tariffField("time_zone"), "Europe/Prague");
+  input(tariffField("rule_name"), "Wieczór");
+  for (const [day, value] of [...root.querySelectorAll("[data-weekday]")].entries()) {
+    if (![0, 2].includes(day)) value.click();
+  }
+  input(tariffField("rule_start"), "18:00");
+  input(tariffField("rule_end"), "17:59");
+  input(tariffField("rule_effective_from"), "2026-10-25");
+  input(tariffField("rule_effective_until"), "2026-12-31");
+  input(tariffField("rule_import_price_mode"), "entity");
+  input(tariffField("rule_import_price_entity_id"), "sensor.scheduled_rate");
+  input(tariffField("rule_export_price_mode"), "manual");
+  input(tariffField("rule_export_price_value"), "0,44");
+  const previewRequests = calls.filter(({ type }) => type === "effihavex_ai/tariff/preview").length;
+  el("tariff-form").requestSubmit();
+  assert(el("tariff-notice").textContent.includes("przedział czasowy")
+    && calls.filter(({ type }) => type === "effihavex_ai/tariff/preview").length === previewRequests,
+    "an overnight calendar period passed local validation");
+  input(tariffField("rule_end"), "24:00");
+  el("tariff-form").requestSubmit();
+  await waitFor(() => !el("tariff-apply").disabled, "calendar preview was unavailable");
+  assert(el("tariff-diff").textContent.includes("18:00–24:00") && el("tariff-draft-schedule-active").textContent === "Wieczór"
+    && el("tariff-draft-quote-import_price-source").textContent.includes("sensor.scheduled_rate"),
+    "calendar preview omitted the schedule or source");
+  assert(el("tariff-schedule").hidden, "unsaved calendar window appeared active");
+  el("tariff-apply").click();
+  await waitFor(() => el("tariff-schedule-active").textContent === "Wieczór", "calendar did not activate after apply");
+  assert(el("tariff-schedule-zone").textContent === "Europe/Prague" && el("tariff-schedule-next").dateTime
+    && el("tariff-estimate-help").textContent.includes("20 min.") && el("tariff-quote-export_price-value").textContent.includes("0,44"),
+    "active tariff calendar or shortened estimate was not presented");
+  scheduleChangeAt = Date.now() + 150;
+  el("refresh").click();
+  await waitFor(() => el("tariff-schedule-active").textContent === "Stawki podstawowe",
+    "the panel did not refresh when the scheduled boundary was reached");
+  assert(el("tariff-quote-import_price-value").textContent.includes("-0,8")
+    && el("tariff-quote-import_price-source").textContent === "Ręcznie",
+    "base rate did not return after the scheduled window ended");
+  assert(!calls.some(({ type }) => type.endsWith("/forecast")), "price windows queried before explicit request");
+  el("tariff-plan-load").click();
+  await waitFor(() => el("tariff-plan-list").childElementCount === 8, "forward price windows were not displayed");
+  assert(el("tariff-plan-list").textContent.includes("Brak potwierdzonego okresu")
+    && el("tariff-plan-status").textContent.includes("Brak stawek"), "unknown entity prices looked available");
+  el("tariff-plan-next").click();
+  assert(el("tariff-plan-list").childElementCount === 1 && el("tariff-plan-next").disabled, "price windows were not paged");
+  navigate("optimize");
+  el("manual").click();
+  await waitFor(() => !el("evaluate").disabled && el("log").textContent.includes("ręczne wykonanie"), "manual audit was not displayed");
+  if (capture) {
+    el("theme").value = "light";
+    el("theme").dispatchEvent(new Event("change"));
+    return;
+  }
+  el("evaluate").click();
+  assert(releaseEvaluation && !el("safety-toggle").disabled, "an in-flight evaluation blocked the software stop");
+  el("safety-toggle").click();
+  await waitFor(() => !el("safety-toggle").disabled && el("safety-label").textContent.includes("wstrzymane"), "suspend did not update safety");
+  releaseEvaluation();
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert(el("safety-label").textContent.includes("wstrzymane"), "an obsolete evaluation overrode the stop");
+  el("safety-toggle").click();
+  await waitFor(() => el("safety-label").textContent === "Wyłącznie rekomendacje", "resume did not restore safety status");
+  assert(calls.filter(({ type }) => type === "effihavex_ai/advisory/configure").length === 2
+    && calls.filter(({ type }) => type === "effihavex_ai/tariff/configure").length === 2, "unexpected configuration writes");
+  panel.hass = hass;
+  assert(panel._exportableReport() === null && el("content").hidden, "diagnostics survived loss of admin access");
+  panel.remove();
+}
+
+const fixture = `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <style>body{margin:0} iframe{display:block;width:320px;height:660px;border:0}</style>
+  <body data-result="pending">
+  <script type="module">
+    import "/panel/advisory-panel.js?v=fixture";
+    const mobile = location.pathname === "/mobile";
+    const capture = location.pathname === "/screenshot";
+    const run = ${exercise.toString()};
+    try {
+      await run(mobile, capture);
+      if (capture) document.body.dataset.result = "passed";
+      else if (mobile) parent.postMessage({ result:"passed" }, location.origin);
+      else {
+        const mobileResult = new Promise((resolve, reject) => {
+          window.addEventListener("message", (event) => {
+            if (event.origin !== location.origin) return;
+            if (event.data.result === "passed") resolve();
+            else reject(new Error(event.data.message));
+          });
+        });
+        const frame = document.createElement("iframe");
+        frame.src = "/mobile";
+        document.body.append(frame);
+        await mobileResult;
+        document.body.dataset.result = "passed";
+      }
+    } catch (error) {
+      if (mobile) parent.postMessage({ result:"failed", message: error.message }, location.origin);
+      document.body.dataset.result = "failed";
+      const details = document.createElement("pre");
+      details.textContent = error.message;
+      document.body.append(details);
+    }
+  </script>
+  </body>`;
+
+const requests = new Set();
+const server = createServer((request, response) => {
+  const path = new URL(request.url, "http://127.0.0.1").pathname;
+  requests.add(path);
+  if (files.has(path)) {
+    response.writeHead(200, { "Content-Type": path.endsWith(".js") ? "text/javascript" : "text/css" });
+    response.end(files.get(path));
+  } else if (path === "/" || path === "/mobile" || path === "/screenshot") {
+    response.writeHead(200, { "Content-Type": "text/html; charset=utf-8",
+      "Content-Security-Policy": "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'" });
+    response.end(fixture);
+  } else response.writeHead(404).end();
+});
+
+const temporaryDirectory = await realpath(tmpdir());
+const profilePrefix = "ehx-panel-smoke-";
+const profile = await mkdtemp(join(temporaryDirectory, profilePrefix));
+try {
+  await new Promise((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", resolve);
+  });
+  const { stdout } = await promisify(execFile)(browser, [
+    "--headless=new", "--disable-gpu", "--disable-background-networking", "--no-first-run",
+    "--no-default-browser-check", `--user-data-dir=${profile}`, "--window-size=1360,900",
+    "--virtual-time-budget=8000", "--dump-dom", `http://127.0.0.1:${server.address().port}/`,
+  ], { windowsHide: true, timeout: 35_000, maxBuffer: 2_000_000 });
+  assert.ok(/data-result="passed"/.test(stdout), stdout.match(/<pre>.*?<\/pre>/s)?.[0] ?? "Browser workflow did not complete");
+  for (const asset of files.keys()) assert.ok(requests.has(asset), `Missing same-origin asset ${asset}`);
+  assert.ok(requests.has("/mobile"), "Missing mobile browser fixture");
+  console.log("Chromium desktop and 320 px mobile panel workflows passed");
+  if (screenshot) {
+    await promisify(execFile)(browser, [
+      "--headless=new", "--disable-gpu", "--disable-background-networking", "--no-first-run",
+      "--no-default-browser-check", `--user-data-dir=${profile}`, "--window-size=1360,900",
+      "--virtual-time-budget=8000", `--screenshot=${screenshot}`, `http://127.0.0.1:${server.address().port}/screenshot`,
+    ], { windowsHide: true, timeout: 35_000 });
+    const captured = await readFile(screenshot);
+    assert.ok(captured.length > 10_000 && captured.subarray(1, 4).toString() === "PNG");
+  }
+} finally {
+  server.close();
+  const resolvedProfile = await realpath(profile);
+  if (relative(temporaryDirectory, dirname(resolvedProfile)) === "" && basename(resolvedProfile).startsWith(profilePrefix)) {
+    await rm(resolvedProfile, { recursive: true, force: true, maxRetries: 3 });
+  }
+}

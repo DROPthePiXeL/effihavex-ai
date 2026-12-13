@@ -1,0 +1,72 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Set up EffiHavex AI",
+        "description": "Start in Monitor mode or choose Simulation to explore a virtual load. Simulation time advances only when you press the advance button.",
+        "data": {
+          "operating_mode": "Operating mode",
+          "resource_profile": "Resource profile",
+          "simulation_step_minutes": "Simulation step (minutes)"
+        }
+      }
+    },
+    "error": {"invalid_settings": "Check the settings and enter a whole number of minutes."},
+    "abort": {"already_configured": "EffiHavex AI is already configured."}
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "EffiHavex AI settings",
+        "description": "Saving reloads the integration and restarts the virtual scenario. Monitor mode records only the sources you select. EffiHavex checks for local samples older than seven days every hour while the integration is loaded.",
+        "data": {
+          "operating_mode": "Operating mode",
+          "resource_profile": "Resource profile",
+          "simulation_step_minutes": "Simulation step (minutes)",
+          "monitor_sources": "Read-only monitor sources"
+        },
+        "data_description": {
+          "monitor_sources": "Choose up to 16 sensors. Each suggestion shows the capability, canonical unit and confidence based on the device class and unit. Electrical flow direction is unconfirmed."
+        }
+      }
+    },
+    "error": {
+      "invalid_settings": "Check the settings and enter a whole number of minutes.",
+      "too_many_sources": "Select at most 16 monitor sources.",
+      "source_changed": "A selected sensor is no longer available as a monitor source."
+    }
+  },
+  "selector": {
+    "operating_mode": {"options": {"monitor": "Monitor", "advisory": "Advisory", "simulation": "Simulation", "disabled": "Disabled"}},
+    "resource_profile": {"options": {"ultra_low": "Ultra Low", "low": "Low", "balanced": "Balanced", "performance": "Performance", "extended": "Extended"}}
+  },
+  "device": {"virtual_load": {"name": "EffiHavex virtual load"}},
+  "entity": {
+    "sensor": {
+      "simulated_energy": {"name": "Simulated energy"},
+      "simulated_power": {"name": "Simulated power"},
+      "simulation_time": {"name": "Simulation time"}
+    },
+    "binary_sensor": {
+      "physical_control_locked": {"name": "Physical control locked"},
+      "simulation_active": {"name": "Simulation active"}
+    },
+    "select": {
+      "operating_mode": {
+        "name": "Operating mode",
+        "state": {"monitor": "Monitor", "advisory": "Advisory", "simulation": "Simulation", "disabled": "Disabled"}
+      },
+      "resource_profile": {
+        "name": "Resource profile",
+        "state": {"ultra_low": "Ultra Low", "low": "Low", "balanced": "Balanced", "performance": "Performance", "extended": "Extended"}
+      }
+    },
+    "number": {"simulation_step_minutes": {"name": "Simulation step"}},
+    "switch": {"virtual_load_switch": {"name": "Enable virtual load"}},
+    "button": {"advance_simulation": {"name": "Advance simulation"}}
+  },
+  "exceptions": {
+    "invalid_settings": {"message": "EffiHavex rejected the setting."},
+    "operation_unavailable": {"message": "This operation is unavailable in the current mode."}
+  }
+}

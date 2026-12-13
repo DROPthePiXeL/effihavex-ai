@@ -1,0 +1,2112 @@
+const COMMAND = "effihavex_ai/advisory/";
+const TARIFF_COMMAND = "effihavex_ai/tariff/";
+const DEVELOPMENT_COMMAND = "effihavex_ai/development/diagnostics";
+const ELEMENT = "effihavex-advisory-panel";
+const SETTING_LABELS = {
+  enabled: "enabled", strategy: "strategy", grid_source_type: "gridSourceType",
+  grid_entity_id: "gridSource", grid_positive_import: "gridPolarity",
+  grid_import_entity_id: "gridImportSource", grid_export_entity_id: "gridExportSource",
+  flexible_load_kw: "loadPower", margin_kw: "margin", max_age_seconds: "age", battery_power_entity_id: "batteryPowerSource",
+  battery_positive_discharge: "batteryPolarity", battery_soc_entity_id: "batterySocSource", battery_capacity_kwh: "batteryCapacity",
+  min_soc: "minSoc", max_soc: "maxSoc", max_charge_kw: "maxCharge", max_discharge_kw: "maxDischarge",
+  discharge_efficiency: "efficiency",
+};
+const DISPOSITIONS = ["manual_applied", "dismissed"];
+const VIEW_GROUPS = {
+  monitor: { icon: "mdi:monitor-dashboard", views: ["overview", "energy-flow", "forecasts", "data-quality", "meter-intelligence"] },
+  optimization: { icon: "mdi:chart-timeline-variant", views: [
+    "optimize", "strategy-studio", "tariffs", "battery-health", "thermal-intelligence", "decision-history",
+  ] },
+  intelligence: { icon: "mdi:brain", views: [
+    "digital-twin", "ai-learning", "model-selection", "model-benchmark", "device-signatures", "predictive-maintenance",
+  ] },
+  laboratory: { icon: "mdi:flask-outline", views: [
+    "what-if", "backtesting", "simulation-lab", "block-studio", "energy-savings-verification",
+  ] },
+  management: { icon: "mdi:cog-outline", views: [
+    "device-management", "setup-wizard", "device-compatibility", "safety-shadow", "resources-compute", "health-center",
+    "notification-center", "update-manager", "export-center", "diagnostics", "system",
+  ] },
+};
+const VIEWS = Object.fromEntries(Object.entries(VIEW_GROUPS).flatMap(([group, { views }]) => views.map((view) => [view, group])));
+const DATA_VIEWS = new Set(["overview", "energy-flow", "data-quality", "optimize", "decision-history"]);
+const WORKING_VIEWS = new Set([...DATA_VIEWS, "tariffs", "diagnostics", "system"]);
+const ROUTE_PREFIX = "#ehx/";
+const REQUEST_LIMIT = 40;
+const REQUEST_COMMANDS = new Set([
+  ...["dashboard", "evaluate", "history", "preview", "configure", "record", "stop", "resume"].map((command) => COMMAND + command),
+  ...["dashboard", "preview", "configure", "forecast"].map((command) => TARIFF_COMMAND + command), DEVELOPMENT_COMMAND,
+]);
+const REPORT_STATUSES = new Set([
+  "baseline", "functional", "complete", "stub", "unavailable",
+  "pass", "fail", "not_run", "passed", "failed", "verified", "pending", "not_tested",
+  "fast_gate_verified", "unit_tested", "integration_tested", "simulation_tested",
+  "hardware_validation_pending", "hardware_validated", "production_qualified",
+  "connected", "not_configured", "disabled", "degraded", "ready", "unknown",
+]);
+const ERROR_CODES = new Set([
+  "unauthorized", "invalid_format", "invalid_settings", "invalid_configuration", "stale_configuration",
+  "unavailable", "not_found", "storage_error", "setup_failed", "startup_error", "panel_failed",
+]);
+const REPORT_LIMIT = 128;
+const DISPLAY_REPORT_ID = /^[a-z0-9][a-z0-9_.-]{0,80}$/i;
+const BUILD_FIELDS = ["product", "integration", "engine", "api", "frontend", "id", "git_revision"];
+const BUILD_LABELS = [
+  "diagnosticProduct", "diagnosticIntegration", "diagnosticEngine", "diagnosticApi",
+  "diagnosticFrontend", "diagnosticBuildId", "diagnosticGit",
+];
+const VERSION = /^v?\d+(?:\.\d+){1,3}(?:[-+._][a-z0-9.]+)?$/i;
+const BUILD_ID = /^(?:dev-v?\d+(?:\.\d+){1,3}|(?:ehx-)?v?\d+(?:\.\d+){1,3}[-+._][a-f0-9]{7,64}|[a-f0-9]{7,64})$/i;
+const PROFILE_CHOICES = new Set(["ultra_low", "low", "balanced", "performance", "auto", "unknown"]);
+const THEMES = ["light", "ha", "dark", "contrast"];
+const PANEL_URL = new URL(import.meta.url);
+const THEME_STORAGE = "effihavex-ai:theme";
+const REFRESH_INTERVAL = 45_000;
+const TARIFF_REFRESH_INTERVAL = 30_000;
+const MAX_TARIFF_PROFILES = 8;
+const MAX_TARIFF_WINDOWS = 24;
+const TARIFF_FORECAST_PAGE_SIZE = 8;
+const WEEKDAYS = [0, 1, 2, 3, 4, 5, 6];
+const PRICE_FIELDS = { import_price: "tariffImport", export_price: "tariffExport" };
+const TARIFF_LABELS = {
+  active_profile_id: "tariffActive", name: "tariffName", currency: "tariffCurrency", max_age_seconds: "tariffAge",
+  calendar: "tariffCalendar",
+  ...PRICE_FIELDS,
+};
+
+function assetUrl(name) {
+  const asset = new URL(name, PANEL_URL);
+  asset.search = PANEL_URL.search;
+  return asset.href;
+}
+
+function safeIdentifier(value) {
+  return typeof value === "string" && DISPLAY_REPORT_ID.test(value) ? value : null;
+}
+
+function reportStatus(value) {
+  const key = typeof value === "string" ? value.toLowerCase().replace(/[ -]/g, "_") : "";
+  return REPORT_STATUSES.has(key) ? key : null;
+}
+
+function developmentReport(data) {
+  if (data?.schema_version !== 1 || data.non_actuating !== true || !Array.isArray(data.views)
+      || !Array.isArray(data.modules)) throw new Error("invalid diagnostics response");
+  const build = Object.fromEntries(BUILD_FIELDS.map((key) => {
+    const raw = data.build?.[key];
+    const value = typeof raw === "number" && Number.isSafeInteger(raw) ? String(raw) : raw;
+    const pattern = ["git_revision", "frontend", "id"].includes(key) ? BUILD_ID : key === "api" ? /^\d{1,8}$/ : VERSION;
+    return [key, typeof value === "string" && value.length <= 80 && pattern.test(value) ? value : null];
+  }));
+  const modules = data.modules.slice(0, REPORT_LIMIT).flatMap((record) => {
+    const id = safeIdentifier(record?.id);
+    if (!id) return [];
+    return [{
+      id,
+      implementation_status: reportStatus(record.implementation_status),
+      validation_status: reportStatus(record.validation_status),
+      feature_level: typeof record.feature_level === "string" ? record.feature_level.slice(0, 120) : null,
+    }];
+  });
+  const views = Object.fromEntries(data.views.slice(0, REPORT_LIMIT).filter((view) =>
+    view && Object.hasOwn(VIEWS, view.id)).map((view) => [view.id, {
+    available: view.available === true,
+    reason: typeof view.reason === "string" ? view.reason.slice(0, 256) : null,
+    limitations: data.modules.find((module) => module?.id === view.module_id)?.limitations,
+  }]));
+  const fast_gate = {
+    status: reportStatus(data.fast_gate?.status),
+    checks: (Array.isArray(data.fast_gate?.checks) ? data.fast_gate.checks.slice(0, REPORT_LIMIT) : [])
+      .flatMap((check) => {
+        const id = safeIdentifier(check?.id);
+        return id ? [{ id, status: reportStatus(check.status) }] : [];
+      }),
+  };
+  const queued = data.resources?.queued_tasks;
+  const resources = {
+    profile: PROFILE_CHOICES.has(data.resources?.profile) ? data.resources.profile : null,
+    queued_tasks: Number.isSafeInteger(queued) && queued >= 0 ? queued : null,
+  };
+  const worker = { status: reportStatus(data.worker?.status) };
+  const backend_errors = (Array.isArray(data.backend_errors) ? data.backend_errors.slice(0, REQUEST_LIMIT) : [])
+    .map((item) => ERROR_CODES.has(item?.code) ? item.code : "unknown");
+  return { schema_version: 1, non_actuating: true, build, modules, views, fast_gate, resources, worker, backend_errors };
+}
+
+const LANG = {
+  pl: {
+    overview: "Monitorowanie", optimize: "Optymalizacja", tariffs: "Taryfy", system: "Ustawienia", navigation: "Nawigacja EffiHavex",
+    optimization: "Optymalizacja", intelligence: "Inteligencja", laboratory: "Laboratorium", management: "System",
+    "energy-flow": "Przepływ energii", forecasts: "Prognozy", "data-quality": "Jakość danych", "meter-intelligence": "Analiza liczników",
+    "strategy-studio": "Edytor strategii", "battery-health": "Stan akumulatora", "thermal-intelligence": "Analiza cieplna",
+    "decision-history": "Historia decyzji", "digital-twin": "Cyfrowy bliźniak", "ai-learning": "AI i uczenie",
+    "model-selection": "Wybór modelu", "model-benchmark": "Ocena modeli", "device-signatures": "Profile poboru urządzeń",
+    "predictive-maintenance": "Prognozowanie usterek", "what-if": "Analiza wariantów", backtesting: "Testy historyczne",
+    "simulation-lab": "Laboratorium symulacji", "block-studio": "Edytor bloków", "energy-savings-verification": "Weryfikacja oszczędności",
+    "device-management": "Zarządzanie urządzeniami", "setup-wizard": "Konfiguracja krok po kroku",
+    "device-compatibility": "Zgodność urządzeń", "safety-shadow": "Bezpieczeństwo i obserwacja", "resources-compute": "Zasoby i obliczenia",
+    "health-center": "Stan systemu", "notification-center": "Powiadomienia", "update-manager": "Aktualizacje",
+    "export-center": "Eksport danych", diagnostics: "Diagnostyka",
+    nonActuating: "Wersja deweloperska bez sterowania urządzeniami", viewUnavailable: "Funkcja niedostępna",
+    viewUnavailableHelp: "Ten widok nie udostępnia jeszcze działania w tej wersji.",
+    availabilityLoading: "Sprawdzanie dostępności funkcji…", diagnosticFailed: "Nie udało się odczytać diagnostyki.",
+    diagnosticLoading: "Odczytywanie diagnostyki…", diagnosticBuild: "Informacje o kompilacji", diagnosticModules: "Status modułów",
+    diagnosticRuntime: "Stan pracy", diagnosticGate: "Automatyczne sprawdzenia", diagnosticErrors: "Ostatnie błędy",
+    diagnosticTiming: "Czasy odpowiedzi API", diagnosticCopy: "Kopiuj raport błędu", diagnosticExport: "Zapisz diagnostykę (JSON)",
+    diagnosticCopied: "Skopiowano raport.", diagnosticCopyFallback: "Zaznaczony raport możesz skopiować ręcznie.",
+    diagnosticNoErrors: "Brak zarejestrowanych błędów.", diagnosticNoMetrics: "Brak pomiarów.",
+    diagnosticReport: "Raport do ręcznego skopiowania", diagnosticAction: "Żądanie", diagnosticElapsed: "Czas",
+    diagnosticProduct: "Produkt", diagnosticIntegration: "Integracja", diagnosticEngine: "Silnik", diagnosticApi: "API",
+    diagnosticFrontend: "Interfejs", diagnosticBuildId: "Identyfikator kompilacji", diagnosticGit: "Rewizja Git",
+    diagnosticWorker: "Proces obliczeniowy", diagnosticProfile: "Profil zasobów", diagnosticQueue: "Zadania w kolejce",
+    diagnosticModule: "Moduł", diagnosticImplementation: "Implementacja", diagnosticValidation: "Weryfikacja",
+    tariffCurrent: "Bieżące stawki", tariffSettings: "Profil taryfy", tariffName: "Nazwa profilu", tariffCurrency: "Waluta (kod ISO)",
+    tariffImport: "Cena zakupu energii", tariffExport: "Cena sprzedaży energii", tariffSource: "Źródło stawki",
+    tariffManual: "Ręcznie", tariffEntity: "Encja Home Assistant", tariffRate: "Stawka za kWh",
+    tariffPriceSensor: "Encja ze stawką", tariffAge: "Maks. wiek stawki (s)",
+    tariffNoProfile: "Skonfiguruj profil taryfy, aby wyświetlić stawki.", tariffUnavailable: "Stawka niedostępna",
+    tariffSave: "Zapisz profil", tariffSaved: "Zapisano profil taryfy.", tariffInvalid: "Sprawdź walutę, stawki i wybrane encje.",
+    tariffConflict: "Profil zmienił się w Home Assistant. Odśwież go przed kolejnym zapisem.",
+    tariffObserved: "Odczytano", tariffRevision: "Rewizja profilu",
+    tariffCalendar: "Harmonogram stawek", tariffTimeZone: "Strefa czasowa",
+    tariffWindow: "Okno taryfowe", tariffWindowName: "Nazwa okna", tariffWindowAdd: "Dodaj okno", tariffWindowRemove: "Usuń okno",
+    tariffWindowDays: "Dni tygodnia", tariffWindowStart: "Godzina rozpoczęcia", tariffWindowEnd: "Godzina zakończenia",
+    tariffWindowFrom: "Obowiązuje od", tariffWindowUntil: "Obowiązuje do (bez tego dnia)",
+    tariffWindowBase: "Stawki podstawowe", tariffWindowActive: "Bieżące okno taryfowe",
+    tariffWindowNext: "Następna zmiana harmonogramu",
+    tariffWindowInvalid: "Sprawdź dni, przedział czasowy, daty i stawki okien.",
+    tariffWindowHours: "Użyj formatu GG:MM. Koniec dnia zapisz jako 24:00, a okno przez północ podziel na dwa.",
+    tariffWindowBaseRate: "Użyj stawki podstawowej", tariffWindowOrigin: "Stawka z harmonogramu",
+    tariffWindowPending: "Oczekiwanie na stawkę po zmianie okna",
+    tariffPreview: "Podgląd profilu i stawek", tariffPreviewAction: "Sprawdź i pokaż zmiany",
+    tariffAdd: "Dodaj profil", tariffRemove: "Usuń profil", tariffEdit: "Edytowany profil",
+    tariffActive: "Aktywny profil", tariffInactive: "Brak aktywnego profilu", tariffDraft: "Nowy profil",
+    tariffReset: "Przywróć zapisane profile", tariffChooseEntity: "Wybierz encję", tariffUnconfigured: "Nieustawiona",
+    tariffUnit: "Wybierz encję z ceną w tej samej walucie za kWh lub MWh.",
+    tariffQuoteError: "Nie udało się odczytać taryf. Odśwież widok i spróbuj ponownie.",
+    tariffSavedInvalid: "Zapisane ustawienia taryf są nieprawidłowe. Sprawdź je w profilu taryfy.",
+    tariffEstimate: "Szacunkowy koszt energii",
+    tariffEstimateHelp: "Przy stałej mocy z ostatniego odczytu i bieżących stawkach przez {minutes} min.",
+    tariffCost: "Koszt poboru", tariffValue: "Wartość oddawania", tariffNet: "Koszt netto",
+    tariffPlan: "Stawki z harmonogramu na 24 godziny", tariffPlanLoad: "Sprawdź przedziały", tariffPlanLoading: "Odczytywanie przedziałów…",
+    tariffPlanFailed: "Nie udało się odczytać przedziałów cenowych.", tariffPlanPartial: "Brak stawek w części przedziałów.",
+    tariffPlanNoProfile: "Wybierz zapisany profil taryfy.", tariffPlanNoPublication: "Brak czasu zapisania profilu. Zapisz profil ponownie.",
+    tariffPlanFuture: "Zapis profilu ma datę w przyszłości.", tariffPlanEntity: "Brak potwierdzonego okresu obowiązywania ceny z encji.",
+    tariffPlanNone: "Harmonogram nie zawiera stawek ręcznych w tym okresie.",
+    tariffPlanUnset: "Stawka nieustawiona.", tariffPlanPrevious: "Poprzednie przedziały", tariffPlanNext: "Następne przedziały",
+    tariff_missing: "Brak encji", tariff_unavailable: "Encja niedostępna", tariff_invalid_unit: "Nieobsługiwana jednostka",
+    tariff_currency_mismatch: "Inna waluta niż w profilu", tariff_invalid_value: "Nieprawidłowa wartość",
+    tariff_stale: "Odczyt jest zbyt stary", tariff_future: "Czas odczytu jest w przyszłości",
+    tariff_not_configured: "Stawka nieustawiona",
+    evaluate: "Oceń teraz", evaluating: "Ocenianie…", retry: "Ponów połączenie", refresh: "Odśwież",
+    menu: "Menu Home Assistant", loading: "Ładowanie doradcy…", administrator: "Panel jest dostępny dla administratorów.",
+    advisory: "Tryb doradczy", monitor: "Monitorowanie", simulation: "Symulacja", shadow: "Tryb obserwacji",
+    recommendation: "Bieżąca propozycja", noDecision: "Brak oceny",
+    start: "W ustawieniach wybierz źródła i włącz rekomendacje.", proposedPower: "Proponowana moc",
+    evaluatedAt: "Oceniono", validUntil: "Ważna do", expired: "Propozycja wygasła", saved: "Zapisano ustawienia.",
+    manual: "Zapisz ręczne wykonanie", dismiss: "Odrzuć propozycję",
+    manualHelp: "Zapis dotyczy działania wykonanego przez Ciebie. Doradca nie steruje urządzeniami.",
+    inputs: "Odczyty z ostatniej oceny", grid: "Sieć", gridBalance: "Bilans sieci", gridDerived: "Obliczony z poboru i oddawania",
+    battery: "Akumulator", soc: "Naładowanie",
+    importing: "Pobór z sieci", exporting: "Oddawanie do sieci", discharging: "Rozładowanie", charging: "Ładowanie",
+    settings: "Źródła i limity", enabled: "Włącz rekomendacje", strategy: "Strategia",
+    flexibleLoad: "Elastyczny odbiornik", batteryStrategy: "Magazyn energii", gridSource: "Czujnik mocy na przyłączu",
+    gridSourceType: "Pomiar mocy na przyłączu", signed: "Jeden czujnik (moc ze znakiem)", split: "Osobny pomiar poboru i oddawania",
+    gridImportSource: "Czujnik mocy pobieranej z sieci", gridExportSource: "Czujnik mocy oddawanej do sieci",
+    splitHelp: "Wybierz dwa różne czujniki mocy. Każdy podaje zero albo wartość dodatnią.",
+    gridPolarity: "Dodatnia moc oznacza pobór z sieci", loadPower: "Moc odbiornika (kW)", margin: "Margines mocy (kW)",
+    age: "Maks. wiek pomiaru (s)", batteryPowerSource: "Czujnik mocy akumulatora", batterySocSource: "Czujnik naładowania",
+    batteryPolarity: "Dodatnia moc oznacza rozładowanie", batteryCapacity: "Pojemność akumulatora (kWh)",
+    minSoc: "Min. naładowanie (%)", maxSoc: "Maks. naładowanie (%)", maxCharge: "Maks. ładowanie (kW)",
+    maxDischarge: "Maks. rozładowanie (kW)", efficiency: "Sprawność rozładowania (ułamek)",
+    preview: "Sprawdź i pokaż zmiany", apply: "Zastosuj ustawienia", discard: "Odrzuć podgląd", changeList: "Podgląd zmian",
+    previewEffect: "Zmiany dotyczą rekomendacji i używanych odczytów.", noChanges: "Brak zmian.",
+    stale_preview: "Podgląd stracił ważność. Sprawdź ustawienia ponownie.", yes: "Tak", no: "Nie",
+    noSource: "Wybierz czujnik", missingSource: "Niedostępny czujnik",
+    history: "Dziennik decyzji", noHistory: "Brak wpisów w dzienniku.", fallbackReason: "Szczegóły oceny są niedostępne.",
+    disabled: "Wyłączony", standby: "Bez zmian", unavailable: "Brak oceny", proposed: "Propozycja gotowa",
+    evaluation: "Ocena", settings_changed: "Zmiana ustawień", manual_applied: "Zgłoszono ręczne wykonanie", dismissed: "Odrzucono propozycję",
+    enable_flexible_load: "Włącz elastyczny odbiornik", charge_battery: "Naładuj akumulator", discharge_battery: "Rozładuj akumulator",
+    policy_disabled: "Rekomendacje są wyłączone lub tryb doradczy jest nieaktywny.",
+    missing_measurement: "Brakuje jednego z wymaganych odczytów.", invalid_measurement: "Jeden z wymaganych odczytów jest nieprawidłowy.",
+    stale_measurement: "Jeden z odczytów jest starszy niż ustawiony limit.", future_measurement: "Jeden z odczytów pochodzi z przyszłości.",
+    configuration_revision_mismatch: "Pomiary pochodzą z innej wersji ustawień.", incoherent_measurements: "Czasy odczytów są zbyt odległe.",
+    insufficient_export: "Nadwyżka jest za mała względem mocy odbiornika i marginesu.", export_surplus: "Wykryto nadwyżkę ponad ustawiony margines.",
+    import_deficit: "Pobór z sieci przekracza ustawiony margines.", within_guard_margin: "Przepływ mieści się w marginesie mocy.",
+    soc_outside_bounds: "Naładowanie jest poza skonfigurowanym zakresem.", soc_limit_reached: "Osiągnięto granicę naładowania.",
+    battery_at_target: "Akumulator pracuje już z docelową mocą.", battery_direction_change: "Akumulator musiałby zmienić kierunek pracy.",
+    battery_power_limit: "Osiągnięto skonfigurowany limit mocy akumulatora.",
+    invalid_settings: "Sprawdź źródła i limity, a następnie spróbuj ponownie.",
+    setup: "Konfiguracja doradcy", setupHelp: "Wybierz sposób pomiaru, czujniki i limity przed włączeniem rekomendacji.",
+    readiness: "Gotowość danych", ready: "Dane gotowe do oceny", blocked: "Ocena zablokowana", readinessUnknown: "Gotowość niedostępna",
+    configuration_required: "Uzupełnij wymagane źródła i limity w ustawieniach.",
+    grid_power: "Moc na przyłączu", grid_import: "Moc pobierana z sieci", grid_export: "Moc oddawana do sieci",
+    battery_power: "Moc akumulatora", measured: "Pomiary z Home Assistant",
+    recorderHistory: "Pokrycie historii w Recorder", checkRecorder: "Sprawdź historię", checkingRecorder: "Sprawdzanie historii…",
+    recorderHelp: "Sprawdź dostępność średnich dla zapisanych czujników z ostatnich 168 zakończonych godzin UTC.",
+    recorder_not_configured: "Zapisz źródła w ustawieniach, aby sprawdzić historię.",
+    recorder_recorder_unavailable: "Recorder jest niedostępny.",
+    recorder_query_failed: "Nie udało się odczytać statystyk z Recorder.",
+    recorderHours: "godzin ze średnią", recorderChecked: "Liczba godzin ze średnią w badanym okresie",
+    sourceUnavailable: "Brak ważnych pomiarów z ostatniej oceny.", safety: "Bezpieczeństwo",
+    safetyHelp: "Programowe zatrzymanie wstrzymuje rekomendacje. Urządzeniami sterujesz w Home Assistant.",
+    advisoryOnly: "Wyłącznie rekomendacje", stopped: "Rekomendacje wstrzymane", stop: "Wstrzymaj rekomendacje", resume: "Wznów rekomendacje",
+    stopHelp: "Wstrzymano publikowanie nowych rekomendacji.", resumed: "Wznowiono rekomendacje.",
+    advisory_stopped: "Wstrzymano rekomendacje", advisory_resumed: "Wznowiono rekomendacje", advisory_resume_requested: "Zlecono wznowienie rekomendacji",
+    not_configured: "Silnik obliczeń bez połączenia", version: "Wersja integracji",
+    storage_error: "Dziennik lokalny jest niedostępny. Zalecenia są wstrzymane.",
+    theme: "Motyw panelu", light: "EffiHavex jasny", ha: "Motyw Home Assistant", dark: "EffiHavex ciemny", contrast: "Wysoki kontrast",
+    unauthorized: "Ta czynność wymaga uprawnień administratora.", requestError: "Home Assistant nie przyjął polecenia. Spróbuj ponownie.",
+  },
+  en: {
+    overview: "Monitor", optimize: "Optimize", tariffs: "Tariffs", system: "Settings", navigation: "EffiHavex navigation",
+    optimization: "Optimize", intelligence: "Intelligence", laboratory: "Laboratory", management: "System",
+    "energy-flow": "Energy flow", forecasts: "Forecasts", "data-quality": "Data quality", "meter-intelligence": "Meter intelligence",
+    "strategy-studio": "Strategy Studio", "battery-health": "Battery health", "thermal-intelligence": "Thermal intelligence",
+    "decision-history": "Decision history", "digital-twin": "Digital twin", "ai-learning": "AI & learning",
+    "model-selection": "Model selection", "model-benchmark": "Model benchmark", "device-signatures": "Device signatures",
+    "predictive-maintenance": "Predictive maintenance", "what-if": "What If Lab", backtesting: "Backtesting",
+    "simulation-lab": "Simulation Lab", "block-studio": "Block Studio", "energy-savings-verification": "Energy savings verification",
+    "device-management": "Device management", "setup-wizard": "Setup wizard", "device-compatibility": "Device compatibility",
+    "safety-shadow": "Safety & Shadow Mode", "resources-compute": "Resources & compute", "health-center": "Health Center",
+    "notification-center": "Notification Center", "update-manager": "Update Manager", "export-center": "Export Center",
+    diagnostics: "Diagnostics",
+    nonActuating: "Non-actuating development build", viewUnavailable: "Feature unavailable",
+    viewUnavailableHelp: "This view has no active functionality in this build.",
+    availabilityLoading: "Checking capability availability…", diagnosticFailed: "Could not read diagnostics.",
+    diagnosticLoading: "Reading diagnostics…", diagnosticBuild: "Build information", diagnosticModules: "Module status",
+    diagnosticRuntime: "Runtime status", diagnosticGate: "Automated checks", diagnosticErrors: "Recent errors",
+    diagnosticTiming: "API response times", diagnosticCopy: "Copy bug report", diagnosticExport: "Save diagnostics (JSON)",
+    diagnosticCopied: "Report copied.", diagnosticCopyFallback: "Copy the selected report manually.",
+    diagnosticNoErrors: "No errors recorded.", diagnosticNoMetrics: "No measurements yet.",
+    diagnosticReport: "Report for manual copying", diagnosticAction: "Request", diagnosticElapsed: "Time",
+    diagnosticProduct: "Product", diagnosticIntegration: "Integration", diagnosticEngine: "Engine", diagnosticApi: "API",
+    diagnosticFrontend: "Frontend", diagnosticBuildId: "Build identifier", diagnosticGit: "Git revision",
+    diagnosticWorker: "Compute worker", diagnosticProfile: "Resource profile", diagnosticQueue: "Queued tasks",
+    diagnosticModule: "Module", diagnosticImplementation: "Implementation", diagnosticValidation: "Validation",
+    tariffCurrent: "Current rates", tariffSettings: "Tariff profile", tariffName: "Profile name", tariffCurrency: "Currency (ISO code)",
+    tariffImport: "Import price", tariffExport: "Export price", tariffSource: "Rate source",
+    tariffManual: "Manual", tariffEntity: "Home Assistant entity", tariffRate: "Rate per kWh",
+    tariffPriceSensor: "Price entity", tariffAge: "Maximum rate age (s)",
+    tariffNoProfile: "Configure a tariff profile to view rates.", tariffUnavailable: "Rate unavailable",
+    tariffSave: "Save profile", tariffSaved: "Tariff profile saved.", tariffInvalid: "Check the currency, rates and selected entities.",
+    tariffConflict: "The profile changed in Home Assistant. Refresh it before saving again.",
+    tariffObserved: "Reported at", tariffRevision: "Profile revision",
+    tariffCalendar: "Rate schedule", tariffTimeZone: "Time zone",
+    tariffWindow: "Tariff window", tariffWindowName: "Window name", tariffWindowAdd: "Add window", tariffWindowRemove: "Remove window",
+    tariffWindowDays: "Days of the week", tariffWindowStart: "Start time", tariffWindowEnd: "End time",
+    tariffWindowFrom: "Effective from", tariffWindowUntil: "Effective until (excluding this date)",
+    tariffWindowBase: "Base rates", tariffWindowActive: "Current tariff window",
+    tariffWindowNext: "Next scheduled change",
+    tariffWindowInvalid: "Check the days, times, dates and rates in the schedule.",
+    tariffWindowHours: "Use HH:MM and enter 24:00 for the end of the day. Split an overnight window in two.",
+    tariffWindowBaseRate: "Use base price", tariffWindowOrigin: "Scheduled rate",
+    tariffWindowPending: "Waiting for rates after the scheduled change",
+    tariffPreview: "Review tariff profiles and rates", tariffPreviewAction: "Validate and preview changes",
+    tariffAdd: "Add profile", tariffRemove: "Remove profile", tariffEdit: "Profile to edit",
+    tariffActive: "Active profile", tariffInactive: "No active profile", tariffDraft: "New profile",
+    tariffReset: "Restore saved profiles", tariffChooseEntity: "Choose an entity", tariffUnconfigured: "Not configured",
+    tariffUnit: "Choose an entity with a price in the same currency per kWh or MWh.",
+    tariffQuoteError: "Could not read tariffs. Refresh the view and try again.",
+    tariffSavedInvalid: "The saved tariff settings are invalid. Review the tariff profile.",
+    tariffEstimate: "Estimated energy cost",
+    tariffEstimateHelp: "Assumes the last measured power and current rates hold for {minutes} min.",
+    tariffCost: "Import cost", tariffValue: "Export value", tariffNet: "Net cost",
+    tariffPlan: "Rates from the next 24 hours of the schedule", tariffPlanLoad: "Check price windows", tariffPlanLoading: "Reading price windows…",
+    tariffPlanFailed: "Could not read the price windows.", tariffPlanPartial: "Some price windows have missing rates.",
+    tariffPlanNoProfile: "Choose a saved tariff profile.", tariffPlanNoPublication: "The profile has no save timestamp. Save the profile again.",
+    tariffPlanFuture: "The profile save timestamp is in the future.", tariffPlanEntity: "Entity price validity has not been verified.",
+    tariffPlanNone: "The profile has no manually priced windows in this period.",
+    tariffPlanUnset: "Rate is not configured.", tariffPlanPrevious: "Previous windows", tariffPlanNext: "Next windows",
+    tariff_missing: "Entity missing", tariff_unavailable: "Entity unavailable", tariff_invalid_unit: "Unsupported unit",
+    tariff_currency_mismatch: "Currency differs from the profile", tariff_invalid_value: "Invalid value",
+    tariff_stale: "Reading is too old", tariff_future: "Reading is dated in the future",
+    tariff_not_configured: "Rate is not configured",
+    evaluate: "Evaluate now", evaluating: "Evaluating…", retry: "Reconnect", refresh: "Refresh",
+    menu: "Home Assistant menu", loading: "Loading the advisor…", administrator: "This panel is available to administrators.",
+    advisory: "Advisory", monitor: "Monitoring", simulation: "Simulation", shadow: "Shadow mode",
+    recommendation: "Current recommendation", noDecision: "Waiting for an evaluation",
+    start: "Open Settings to select your sources and enable recommendations.", proposedPower: "Proposed power",
+    evaluatedAt: "Evaluated", validUntil: "Valid until", expired: "Recommendation expired", saved: "Settings saved.",
+    manual: "Record manual action", dismiss: "Dismiss recommendation",
+    manualHelp: "Record an action you took yourself. The advisor does not control devices.",
+    inputs: "Readings from the last evaluation", grid: "Grid", gridBalance: "Net grid power", gridDerived: "Calculated from import and export",
+    battery: "Battery", soc: "State of charge",
+    importing: "Grid import", exporting: "Grid export", discharging: "Discharging", charging: "Charging",
+    settings: "Sources and limits", enabled: "Enable recommendations", strategy: "Strategy",
+    flexibleLoad: "Flexible load", batteryStrategy: "Battery storage", gridSource: "Grid power sensor",
+    gridSourceType: "Grid power measurement", signed: "One sensor (signed power)", split: "Separate import and export readings",
+    gridImportSource: "Grid import power sensor", gridExportSource: "Grid export power sensor",
+    splitHelp: "Choose two different power sensors. Each reports zero or a positive value.",
+    gridPolarity: "Positive power means grid import", loadPower: "Load power (kW)", margin: "Power margin (kW)",
+    age: "Maximum reading age (s)", batteryPowerSource: "Battery power sensor", batterySocSource: "Battery state of charge sensor",
+    batteryPolarity: "Positive power means battery discharge", batteryCapacity: "Battery capacity (kWh)",
+    minSoc: "Minimum state of charge (%)", maxSoc: "Maximum state of charge (%)", maxCharge: "Maximum charge (kW)",
+    maxDischarge: "Maximum discharge (kW)", efficiency: "Discharge efficiency (fraction)",
+    preview: "Validate and preview changes", apply: "Apply settings", discard: "Discard preview", changeList: "Proposed changes",
+    previewEffect: "The changes affect recommendations and the readings used to produce them.", noChanges: "No changes.",
+    stale_preview: "This preview is out of date. Preview your settings again.", yes: "Yes", no: "No",
+    noSource: "Choose a sensor", missingSource: "Unavailable sensor",
+    history: "Decision log", noHistory: "The log is empty.", fallbackReason: "Details for this evaluation are unavailable.",
+    disabled: "Disabled", standby: "Hold", unavailable: "Waiting for readings", proposed: "Recommendation available",
+    evaluation: "Evaluation", settings_changed: "Settings changed", manual_applied: "Manual action recorded", dismissed: "Recommendation dismissed",
+    enable_flexible_load: "Turn on the flexible load", charge_battery: "Charge the battery", discharge_battery: "Discharge the battery",
+    policy_disabled: "Recommendations are disabled or advisory mode is inactive.",
+    missing_measurement: "One of the required readings is missing.", invalid_measurement: "One of the required readings is invalid.",
+    stale_measurement: "A reading is older than its configured limit.", future_measurement: "A reading is dated in the future.",
+    configuration_revision_mismatch: "Readings belong to a different configuration revision.", incoherent_measurements: "Readings were taken too far apart.",
+    insufficient_export: "Export is below the load power plus the configured margin.", export_surplus: "Export exceeds the configured margin.",
+    import_deficit: "Grid import exceeds the configured margin.", within_guard_margin: "Power flow is inside the configured margin.",
+    soc_outside_bounds: "State of charge is outside the configured range.", soc_limit_reached: "The state of charge limit was reached.",
+    battery_at_target: "The battery is already operating at the target power.", battery_direction_change: "The battery would need to reverse direction.",
+    battery_power_limit: "The configured battery power limit was reached.",
+    invalid_settings: "Check the sources and limits, then try again.",
+    setup: "Advisor setup", setupHelp: "Choose the measurement type, sensors and limits before enabling recommendations.",
+    readiness: "Data readiness", ready: "Data ready for evaluation", blocked: "Evaluation blocked", readinessUnknown: "Readiness unavailable",
+    configuration_required: "Set the required sources and limits in Settings.",
+    grid_power: "Grid power", grid_import: "Grid import power", grid_export: "Grid export power",
+    battery_power: "Battery power", measured: "Home Assistant measurements",
+    recorderHistory: "Recorder history coverage", checkRecorder: "Check history", checkingRecorder: "Checking history…",
+    recorderHelp: "Check hourly averages for the saved sensors over the last 168 completed UTC hours.",
+    recorder_not_configured: "Save the sources in Settings to check history.",
+    recorder_recorder_unavailable: "Recorder is unavailable.",
+    recorder_query_failed: "Unable to read statistics from Recorder.",
+    recorderHours: "hours with an average", recorderChecked: "Hours with an average in this period",
+    sourceUnavailable: "There are no valid measurements from the last evaluation.", safety: "Safety",
+    safetyHelp: "The software stop suspends recommendations. You control devices through Home Assistant.",
+    advisoryOnly: "Recommendations only", stopped: "Recommendations suspended", stop: "Suspend recommendations", resume: "Resume recommendations",
+    stopHelp: "Publishing of new recommendations is suspended.", resumed: "Recommendations resumed.",
+    advisory_stopped: "Recommendations suspended", advisory_resumed: "Recommendations resumed", advisory_resume_requested: "Resume requested",
+    not_configured: "Compute engine unconfigured", version: "Integration version",
+    storage_error: "The local log is unavailable. Recommendations are suspended.",
+    theme: "Panel theme", light: "EffiHavex Light", ha: "Home Assistant theme", dark: "EffiHavex Dark", contrast: "High contrast",
+    unauthorized: "This operation requires administrator access.", requestError: "Home Assistant did not accept the request. Try again.",
+  },
+};
+
+class EffiHavexAdvisoryPanel extends HTMLElement {
+  constructor() {
+    super();
+    this.attachShadow({ mode: "open" });
+    this._language = "en";
+    this._view = "overview";
+    this._session = 0;
+    this._tariffSession = 0;
+    this._diagnosticSession = 0;
+    this._requests = [];
+    this._restoreView = () => {
+      const hash = window.location.hash;
+      const route = hash.startsWith(ROUTE_PREFIX) ? hash.slice(ROUTE_PREFIX.length) : "overview";
+      if (route !== this._view) this._setView(route);
+    };
+    this._busy = false;
+    this._theme = "light";
+    try {
+      const theme = localStorage.getItem(THEME_STORAGE);
+      if (THEMES.includes(theme)) this._theme = theme;
+    } catch { /* Storage is optional for browser-local preferences. */ }
+  }
+
+  set hass(value) {
+    const changed = !this._hass || this._hass.connection !== value.connection || this._hass.user?.id !== value.user?.id
+      || this._hass.user?.is_admin !== value.user?.is_admin;
+    const language = String(value.locale?.language ?? value.language ?? "en").toLowerCase().startsWith("pl") ? "pl" : "en";
+    const localeChanged = language !== this._language;
+    this._hass = value;
+    this._language = language;
+    if (changed) {
+      this._session += 1;
+      this._dashboard = null;
+      this._preview = null;
+      this._historyCoverage = null;
+      this._busy = false;
+      this._connected = false;
+      this._clearTariffs();
+      this._clearDevelopment();
+    }
+    if (!this.isConnected) return;
+    if (changed || localeChanged || !this._element("content")) this._mount();
+    if (changed) this._load();
+  }
+
+  connectedCallback() {
+    window.addEventListener("hashchange", this._restoreView);
+    window.addEventListener("popstate", this._restoreView);
+    this._mount();
+    this._restoreView();
+    this._load();
+    this._pollTimer = setInterval(() => {
+      if (!document.hidden && DATA_VIEWS.has(this._view) && this._dashboard && this._connected) this._load(true);
+    }, REFRESH_INTERVAL);
+    this._tariffPollTimer = setInterval(() => {
+      if (!document.hidden && this._view === "tariffs" && this._tariffDashboard) this._sendTariff("dashboard");
+    }, TARIFF_REFRESH_INTERVAL);
+  }
+
+  disconnectedCallback() {
+    window.removeEventListener("hashchange", this._restoreView);
+    window.removeEventListener("popstate", this._restoreView);
+    this._session += 1;
+    this._dashboard = null;
+    this._preview = null;
+    this._historyCoverage = null;
+    this._busy = false;
+    this._clearTariffs();
+    this._clearDevelopment();
+    clearTimeout(this._expiryTimer);
+    clearTimeout(this._previewTimer);
+    clearInterval(this._pollTimer);
+    clearInterval(this._tariffPollTimer);
+  }
+
+  _element(id) { return this.shadowRoot.getElementById(id); }
+  _text(id, value) { this._element(id).textContent = value; }
+  _translation(key, fallback = "") {
+    const strings = LANG[this._language];
+    return Object.hasOwn(strings, key) ? strings[key] : fallback;
+  }
+
+  _mount() {
+    const t = (key) => this._translation(key);
+    const sensor = (name, label) => `<label class="wide">${t(label)}<select name="${name}"></select></label>`;
+    const number = (name, label, range = 'min="0"', step = "any") =>
+      `<label>${t(label)}<input name="${name}" type="number" ${range} step="${step}" required></label>`;
+    const checkbox = (name, label) =>
+      `<label class="toggle wide"><input name="${name}" type="checkbox">${t(label)}</label>`;
+    const icon = (name) => `<ha-icon icon="${name}" aria-hidden="true"></ha-icon>`;
+    const navigation = Object.entries(VIEW_GROUPS);
+    const groupButton = ([name, group]) => `<button type="button" data-group="${name}" aria-controls="section-${name}"
+      aria-expanded="false">${icon(group.icon)}<span>${t(name)}</span></button>`;
+    const viewButtons = ([name, group]) => `<div class="nav-views" id="section-${name}" hidden>${group.views.map((view) =>
+      `<button type="button" data-view="${view}">${t(view)}</button>`).join("")}</div>`;
+    const readiness = (id) => `<div class="compact"><p id="${id}-state"></p><ul class="issue-list" id="${id}-issues"></ul></div>`;
+    const priceFields = ([role, label], prefix = "") => `<fieldset class="tariff-rate fields">
+      <legend>${t(label)}</legend>
+      <label>${t("tariffSource")}<select name="${prefix}${role}_mode">
+        ${prefix ? `<option value="base">${t("tariffWindowBaseRate")}</option>` : ""}
+        <option value="unconfigured">${t("tariffUnconfigured")}</option><option value="manual">${t("tariffManual")}</option>
+        <option value="entity">${t("tariffEntity")}</option>
+      </select></label>
+      <label hidden>${t("tariffRate")}<input name="${prefix}${role}_value" type="text" inputmode="decimal" maxlength="48" required></label>
+      <label hidden>${t("tariffPriceSensor")}<select name="${prefix}${role}_entity_id" required aria-describedby="tariff-unit"></select></label>
+    </fieldset>`;
+    const tariffQuote = (id) => `<div class="metrics" id="${id}" hidden>${Object.entries(PRICE_FIELDS).map(([role, label]) =>
+      `<div class="metric tariff-rate-card"><p class="metric-label">${t(label)}</p>
+        <strong id="${id}-${role}-value"></strong><small id="${id}-${role}-source"></small>
+        <small id="${id}-${role}-status"></small><small id="${id}-${role}-time" hidden>${t("tariffObserved")}
+          <time id="${id}-${role}-observed"></time></small></div>`).join("")}</div>`;
+    const tariffPeriod = (id) => `<dl id="${id}" class="tariff-period-state compact" hidden>
+      <div><dt>${t("tariffWindowActive")}</dt><dd id="${id}-active"></dd></div>
+      <div id="${id}-change" hidden><dt>${t("tariffWindowNext")}</dt>
+        <dd><time id="${id}-next"></time> <small id="${id}-zone"></small></dd></div>
+    </dl>`;
+    const calendarDate = (key, label) => `<label>${t(label)}<input name="rule_${key}" type="date"></label>`;
+    const calendarTime = (key, label) => `<label>${t(label)}
+      <input name="rule_${key}" type="text" maxlength="5" aria-describedby="tariff-window-hours" required>
+    </label>`;
+    this.shadowRoot.innerHTML = `
+      <link rel="stylesheet" href="${assetUrl("tokens.css")}">
+      <link rel="stylesheet" href="${assetUrl("panel.css")}">
+      <div class="shell" id="shell" lang="${this._language}" data-theme="${this._theme}">
+        <aside class="rail">
+          <div>
+            <div class="brand"><span class="brand-mark">${icon("mdi:home-lightning-bolt-outline")}</span><span class="brand-name">EffiHavex AI</span></div>
+            <nav class="nav" aria-label="${t("navigation")}">
+              <div class="nav-groups">${navigation.map(groupButton).join("")}</div>
+              ${navigation.map(viewButtons).join("")}
+            </nav>
+          </div>
+          <p class="development-banner" id="development-banner">${icon("mdi:shield-outline")}${t("nonActuating")}</p>
+        </aside>
+        <main>
+          <header>
+            <div class="heading-group"><button type="button" class="menu" id="menu" aria-label="${t("menu")}">${icon("mdi:menu")}</button>
+              <h1 id="page-title"></h1></div>
+            <button type="button" id="refresh" hidden>${t("refresh")}</button>
+            <button type="button" class="primary" id="evaluate" hidden>${t("evaluate")}</button>
+          </header>
+          <div class="statusbar" id="statusbar" hidden>
+            <span class="chip">${icon("mdi:information-outline")}<span id="mode"></span></span>
+            <span class="chip" id="readiness-chip">${icon("mdi:database-outline")}<span id="readiness-label"></span></span>
+            <span class="chip" id="worker-chip" hidden>${icon("mdi:server-outline")}<span id="worker-label"></span></span>
+            <span class="chip" id="safety-chip">${icon("mdi:shield-outline")}<span id="safety-label"></span></span>
+            <button type="button" class="critical" id="safety-toggle"></button>
+          </div>
+          <p id="notice" class="feedback" role="status" hidden></p>
+          <div class="loader" id="loading"><span id="loading-text">${t("loading")}</span><button type="button" id="retry" hidden>${t("retry")}</button></div>
+          <div id="content" hidden>
+            <div class="body" id="view-overview">
+              <section id="overview-measurements" aria-labelledby="inputs-heading">
+                <div class="section-head"><h2 id="inputs-heading">${t("inputs")}</h2>
+                  <span class="measured" id="measured" hidden>${t("measured")} · <time id="reading-time"></time></span></div>
+                <p class="muted" id="no-measurements">${t("sourceUnavailable")}</p>
+                <div class="metrics" id="measurements" hidden>
+                  <div class="metric" id="grid-metric"><p class="metric-label">${icon("mdi:transmission-tower")}<span id="grid-label"></span></p>
+                    <strong id="grid"></strong><small id="grid-direction"></small><small class="metric-origin" id="grid-origin" hidden>${t("gridDerived")}</small></div>
+                  <div class="metric" id="grid-import-metric" hidden><p class="metric-label">${icon("mdi:arrow-down-left")}${t("importing")}</p><strong id="grid-import"></strong></div>
+                  <div class="metric" id="grid-export-metric" hidden><p class="metric-label">${icon("mdi:arrow-up-right")}${t("exporting")}</p><strong id="grid-export"></strong></div>
+                  <div class="metric" id="battery-metric"><p class="metric-label">${icon("mdi:battery-charging-outline")}${t("battery")}</p>
+                    <strong id="battery"></strong><small id="battery-direction"></small></div>
+                  <div class="metric" id="soc-metric"><p class="metric-label">${icon("mdi:gauge")}${t("soc")}</p><strong id="soc"></strong></div>
+                </div>
+              </section>
+              <section class="card" id="overview-readiness" aria-labelledby="readiness-heading">
+                <div class="section-head"><h2 id="readiness-heading">${t("readiness")}</h2></div>
+                ${readiness("live")}
+              </section>
+              <section class="card" id="overview-recorder" aria-labelledby="recorder-heading">
+                <div class="section-head">
+                  <h2 id="recorder-heading">${t("recorderHistory")}</h2>
+                  <button type="button" id="check-recorder">${t("checkRecorder")}</button>
+                </div>
+                <div class="compact"><p class="muted">${t("recorderHelp")}</p>
+                  <p id="recorder-status" role="status" hidden></p>
+                  <p id="recorder-range" class="muted" hidden><time id="recorder-start"></time> – <time id="recorder-end"></time> UTC</p>
+                  <dl id="recorder-signals" class="diff" hidden></dl>
+                </div>
+              </section>
+            </div>
+            <div class="body" id="view-optimize" hidden>
+              <section id="optimization-recommendation" aria-label="${t("recommendation")}">
+                <div class="hero">
+                  <div><p class="status" id="status">${t("advisory")}</p><h2 id="decision"></h2><p id="reason"></p>
+                    <div class="hero-footer" id="evaluated" hidden>
+                      <span class="deadline"><small>${t("evaluatedAt")}</small> <time id="created"></time></span>
+                      <span class="deadline" id="validity"><small>${t("validUntil")}</small> <time id="valid-until"></time></span>
+                    </div>
+                  </div>
+                  <div class="hero-power" id="proposed-power" hidden><small>${t("proposedPower")}</small><strong id="power"></strong></div>
+                </div>
+                <div id="review" hidden>
+                  <div class="actions">
+                    <button type="button" id="manual">${t("manual")}</button><button type="button" id="dismiss">${t("dismiss")}</button>
+                  </div>
+                  <p class="action-note">${t("manualHelp")}</p>
+                </div>
+              </section>
+              <section class="card" id="optimization-history" aria-labelledby="history-heading">
+                <div class="section-head"><h2 id="history-heading">${t("history")}</h2></div>
+                <p class="empty" id="empty">${t("noHistory")}</p><ul class="log" id="log"></ul>
+              </section>
+            </div>
+            <div class="tariff-layout" id="view-tariffs" hidden>
+              <section class="card compact" aria-labelledby="tariff-current-heading">
+                <h2 id="tariff-current-heading">${t("tariffCurrent")}</h2>
+                <p id="tariff-context" class="muted" hidden></p>
+                <p id="tariff-wait" class="muted">${t("loading")}</p>
+                ${tariffPeriod("tariff-schedule")}
+                ${tariffQuote("tariff-quote")}
+                <section id="tariff-estimate" class="tariff-estimate compact" aria-labelledby="tariff-estimate-heading" hidden>
+                  <h3 id="tariff-estimate-heading">${t("tariffEstimate")}</h3>
+                  <p class="muted" id="tariff-estimate-help"></p>
+                  <dl class="tariff-estimate-details">
+                    <div><dt>${t("tariffCost")}</dt><dd id="estimate-import"></dd></div>
+                    <div><dt>${t("tariffValue")}</dt><dd id="estimate-export"></dd></div>
+                    <div><dt>${t("tariffNet")}</dt><dd id="estimate-net"></dd></div>
+                  </dl>
+                </section>
+                <section class="tariff-estimate compact" aria-labelledby="tariff-plan-heading">
+                  <h3 id="tariff-plan-heading">${t("tariffPlan")}</h3>
+                  <div class="actions"><button type="button" id="tariff-plan-load">${t("tariffPlanLoad")}</button></div>
+                  <p id="tariff-plan-status" class="muted" role="status" hidden></p>
+                  <ul id="tariff-plan-list" class="diagnostic-list" hidden></ul>
+                  <div class="actions" id="tariff-plan-pages" hidden>
+                    <button type="button" id="tariff-plan-previous">${t("tariffPlanPrevious")}</button>
+                    <button type="button" id="tariff-plan-next">${t("tariffPlanNext")}</button>
+                  </div>
+                </section>
+              </section>
+              <section class="card" aria-labelledby="tariff-settings-heading">
+                <h2 id="tariff-settings-heading">${t("tariffSettings")}</h2>
+                <p id="tariff-notice" class="feedback" role="status" hidden></p>
+                <form id="tariff-form">
+                  <fieldset id="tariff-fields" class="tariff-fields" disabled>
+                    <div class="fields" id="tariff-selectors" hidden>
+                      <label>${t("tariffActive")}<select id="tariff-active"></select></label>
+                      <label>${t("tariffEdit")}<select id="tariff-edit"></select></label>
+                    </div>
+                    <div id="tariff-editor" class="tariff-fields" hidden>
+                      <div class="fields">
+                        <label class="wide">${t("tariffName")}<input name="name" type="text" maxlength="64" required></label>
+                        <label>${t("tariffCurrency")}<input name="currency" type="text" pattern="[A-Za-z]{3}" maxlength="3"
+                          autocapitalize="characters" spellcheck="false" required></label>
+                        ${number("max_age_seconds", "tariffAge", 'min="5" max="86400"', 1)}
+                      </div>
+                      <div class="fields">${Object.entries(PRICE_FIELDS).map((entry) => priceFields(entry)).join("")}</div>
+                      <p class="muted" id="tariff-unit">${t("tariffUnit")}</p>
+                      <section id="tariff-calendar-editor" class="tariff-calendar compact" aria-labelledby="tariff-calendar-heading">
+                        <div class="tariff-calendar-header"><h3 id="tariff-calendar-heading">${t("tariffCalendar")}</h3>
+                          <button type="button" id="tariff-window-add">${t("tariffWindowAdd")}</button></div>
+                        <div id="tariff-calendar-rules" class="tariff-fields" hidden>
+                          <div class="fields">
+                            <label>${t("tariffTimeZone")}<input name="time_zone" type="text" maxlength="64" spellcheck="false" required></label>
+                            <label>${t("tariffWindow")}<select id="tariff-window-select"></select></label>
+                            <label class="wide">${t("tariffWindowName")}<input name="rule_name" type="text" maxlength="64" required></label>
+                          </div>
+                          <fieldset class="tariff-window-days"><legend>${t("tariffWindowDays")}</legend>
+                            ${WEEKDAYS.map((day) => `<label class="toggle"><input type="checkbox" data-weekday="${day}"
+                              aria-label="${this._tariffWeekday(day, "long")}">${this._tariffWeekday(day, "short")}</label>`).join("")}
+                          </fieldset>
+                          <div class="fields">
+                            ${calendarTime("start", "tariffWindowStart")}${calendarTime("end", "tariffWindowEnd")}
+                            ${calendarDate("effective_from", "tariffWindowFrom")}${calendarDate("effective_until", "tariffWindowUntil")}
+                          </div>
+                          <p id="tariff-window-hours" class="muted">${t("tariffWindowHours")}</p>
+                          <div class="fields">${Object.entries(PRICE_FIELDS).map((entry) => priceFields(entry, "rule_")).join("")}</div>
+                          <div class="actions"><button type="button" id="tariff-window-remove">${t("tariffWindowRemove")}</button></div>
+                        </div>
+                      </section>
+                    </div>
+                    <div class="actions">
+                      <button type="button" id="tariff-add">${t("tariffAdd")}</button>
+                      <button type="button" id="tariff-remove" hidden>${t("tariffRemove")}</button>
+                      <button type="button" id="tariff-reset" hidden>${t("tariffReset")}</button>
+                      <button type="submit" class="primary" id="tariff-review" disabled>${t("tariffPreviewAction")}</button>
+                    </div>
+                  </fieldset>
+                </form>
+                <section id="tariff-preview" class="preview-card compact" aria-labelledby="tariff-preview-heading" hidden>
+                  <h3 id="tariff-preview-heading" tabindex="-1">${t("tariffPreview")}</h3>
+                  <dl class="diff" id="tariff-diff"></dl>
+                  ${tariffPeriod("tariff-draft-schedule")}
+                  ${tariffQuote("tariff-draft-quote")}
+                  <p class="muted">${t("validUntil")} <time id="tariff-preview-expiry"></time></p>
+                  <div class="actions"><button type="button" class="primary" id="tariff-apply">${t("tariffSave")}</button>
+                    <button type="button" id="tariff-discard">${t("discard")}</button></div>
+                </section>
+              </section>
+            </div>
+            <div class="two-column" id="view-system" hidden>
+              <section class="card" aria-labelledby="settings-heading">
+                <div class="section-head compact"><h2 id="settings-heading">${t("setup")}</h2><p class="muted">${t("setupHelp")}</p></div>
+                <form id="settings"><fieldset id="fields" disabled>
+                  <div class="fields">
+                    ${checkbox("enabled", "enabled")}
+                    <label class="wide">${t("strategy")}<select name="strategy"><option value="flexible_load">${t("flexibleLoad")}</option><option value="battery">${t("batteryStrategy")}</option></select></label>
+                    <label class="wide">${t("gridSourceType")}<select name="grid_source_type"><option value="signed">${t("signed")}</option><option value="split">${t("split")}</option></select></label>
+                  </div>
+                  <div class="fields" id="signed-grid-fields">
+                    ${sensor("grid_entity_id", "gridSource")}${checkbox("grid_positive_import", "gridPolarity")}
+                  </div>
+                  <div class="fields" id="split-grid-fields" hidden>
+                    ${sensor("grid_import_entity_id", "gridImportSource")}${sensor("grid_export_entity_id", "gridExportSource")}
+                    <p class="muted grid-source-help">${t("splitHelp")}</p>
+                  </div>
+                  <div class="fields">
+                    ${number("margin_kw", "margin", 'min="0" max="10000"')}${number("max_age_seconds", "age", 'min="5" max="600"', 1)}
+                  </div>
+                  <div class="fields" id="flexible-fields">${number("flexible_load_kw", "loadPower", 'min="0" max="10000"')}</div>
+                  <div class="fields" id="battery-fields" hidden>
+                    ${sensor("battery_power_entity_id", "batteryPowerSource")}${sensor("battery_soc_entity_id", "batterySocSource")}
+                    ${checkbox("battery_positive_discharge", "batteryPolarity")}${number("battery_capacity_kwh", "batteryCapacity", 'min="0" max="100000"')}
+                    ${number("min_soc", "minSoc", 'min="0" max="100"')}${number("max_soc", "maxSoc", 'min="0" max="100"')}
+                    ${number("max_charge_kw", "maxCharge", 'min="0" max="10000"')}${number("max_discharge_kw", "maxDischarge", 'min="0" max="10000"')}
+                    ${number("discharge_efficiency", "efficiency", 'min="0" max="1"')}
+                  </div>
+                  <div class="actions"><button type="submit" class="primary">${t("preview")}</button></div>
+                </fieldset></form>
+                <section class="preview-card" id="preview" aria-labelledby="preview-title" hidden>
+                  <h3 id="preview-title" tabindex="-1">${t("changeList")}</h3>
+                  <p class="muted">${t("previewEffect")}</p>
+                  <p class="empty" id="preview-empty">${t("noChanges")}</p><dl class="diff" id="diff"></dl>
+                  ${readiness("preview")}
+                  <p><small>${t("validUntil")}</small> <time id="preview-expiry"></time></p>
+                  <div class="actions"><button type="button" class="primary" id="apply">${t("apply")}</button>
+                    <button type="button" id="discard">${t("discard")}</button></div>
+                </section>
+              </section>
+              <div class="body">
+                <section class="card compact" aria-labelledby="safety-heading">
+                  <h2 id="safety-heading">${t("safety")}</h2><p class="muted">${t("safetyHelp")}</p>
+                </section>
+                <section class="card compact">
+                  <label>${t("theme")}<select id="theme">${THEMES.map((name) => `<option value="${name}">${t(name)}</option>`).join("")}</select></label>
+                  <p class="muted" id="version"></p>
+                </section>
+              </div>
+            </div>
+            <div class="body" id="view-unavailable" hidden>
+              <section class="card compact" aria-labelledby="availability-heading">
+                <h2 id="availability-heading">${t("viewUnavailable")}</h2>
+                <p id="availability-description" role="status"></p>
+                <ul id="availability-limitations" class="issue-list" hidden></ul>
+              </section>
+            </div>
+            <div class="body" id="view-diagnostics" hidden>
+              <p id="diagnostic-notice" class="feedback" role="status" hidden></p>
+              <div id="diagnostic-content" class="body" hidden>
+                <section class="card compact" aria-labelledby="diagnostic-build-heading">
+                  <h2 id="diagnostic-build-heading">${t("diagnosticBuild")}</h2>
+                  <dl id="diagnostic-build" class="diff"></dl>
+                </section>
+                <section class="card compact" aria-labelledby="diagnostic-runtime-heading">
+                  <h2 id="diagnostic-runtime-heading">${t("diagnosticRuntime")}</h2>
+                  <dl id="diagnostic-runtime" class="diff"></dl>
+                  <p id="diagnostic-gate-status"></p><ul id="diagnostic-gate" class="issue-list"></ul>
+                </section>
+                <section class="card compact" aria-labelledby="diagnostic-modules-heading">
+                  <h2 id="diagnostic-modules-heading">${t("diagnosticModules")}</h2>
+                  <ul id="diagnostic-modules" class="diagnostic-list"></ul>
+                </section>
+                <section class="card compact" aria-labelledby="diagnostic-timing-heading">
+                  <h2 id="diagnostic-timing-heading">${t("diagnosticTiming")}</h2>
+                  <dl id="diagnostic-timings" class="diff"></dl>
+                  <p class="muted" id="diagnostic-timing-empty">${t("diagnosticNoMetrics")}</p>
+                  <h3>${t("diagnosticErrors")}</h3>
+                  <ul class="issue-list" id="diagnostic-errors"></ul>
+                  <p class="muted" id="diagnostic-errors-empty">${t("diagnosticNoErrors")}</p>
+                </section>
+                <div class="actions">
+                  <button type="button" id="diagnostic-copy">${t("diagnosticCopy")}</button>
+                  <button type="button" id="diagnostic-export">${t("diagnosticExport")}</button>
+                </div>
+                <label id="diagnostic-report-fallback" hidden>${t("diagnosticReport")}
+                  <textarea id="diagnostic-report" readonly rows="8"></textarea>
+                </label>
+              </div>
+            </div>
+          </div>
+        </main>
+      </div>`;
+    this._element("menu").addEventListener("click", () => this.dispatchEvent(new CustomEvent("hass-toggle-menu", { bubbles: true, composed: true })));
+    for (const button of this.shadowRoot.querySelectorAll("button[data-view]")) {
+      button.addEventListener("click", () => this._setView(button.dataset.view, true));
+    }
+    for (const button of this.shadowRoot.querySelectorAll("button[data-group]")) {
+      button.addEventListener("click", () => this._setView(VIEW_GROUPS[button.dataset.group].views[0], true));
+    }
+    this._element("evaluate").addEventListener("click", () => this._send("evaluate"));
+    this._element("refresh").addEventListener("click", () => {
+      if (this._view === "tariffs") this._sendTariff("dashboard");
+      else if (this._view === "diagnostics" || !WORKING_VIEWS.has(this._view)) this._sendDevelopment();
+      else this._load();
+    });
+    this._element("retry").addEventListener("click", () => this._load());
+    this._element("check-recorder").addEventListener("click", () => this._send("history"));
+    this._element("manual").addEventListener("click", () => this._record("manual_applied"));
+    this._element("dismiss").addEventListener("click", () => this._record("dismissed"));
+    this._element("safety-toggle").addEventListener("click", () => this._toggleSafety());
+    this._element("apply").addEventListener("click", () => this._send("configure", { preview_id: this._preview.preview_id }));
+    this._element("discard").addEventListener("click", () => this._setPreview(null));
+    this._element("theme").value = this._theme;
+    this._element("theme").addEventListener("change", (event) => this._setTheme(event.currentTarget.value));
+    this._input("strategy").addEventListener("change", () => this._updateStrategy());
+    this._input("grid_source_type").addEventListener("change", () => {
+      this._updateGridSources();
+      this._setPreview(null);
+    });
+    this._element("settings").addEventListener("input", () => this._setPreview(null));
+    this._element("settings").addEventListener("submit", (event) => this._previewSettings(event));
+    this._element("tariff-form").addEventListener("input", (event) => this._editTariff(event.target));
+    this._element("tariff-form").addEventListener("submit", (event) => this._previewTariffs(event));
+    this._element("tariff-add").addEventListener("click", () => this._addTariff());
+    this._element("tariff-remove").addEventListener("click", () => this._removeTariff());
+    this._element("tariff-window-add").addEventListener("click", () => this._addTariffWindow());
+    this._element("tariff-window-remove").addEventListener("click", () => this._removeTariffWindow());
+    this._element("tariff-reset").addEventListener("click", () => {
+      this._resetTariffDraft();
+      this._sendTariff("dashboard");
+    });
+    this._element("tariff-apply").addEventListener("click", () =>
+      this._tariffPreview && this._sendTariff("configure", { preview_id: this._tariffPreview.preview_id }));
+    this._element("tariff-discard").addEventListener("click", () => this._setTariffPreview(null));
+    this._element("tariff-plan-load").addEventListener("click", () => this._loadTariffForecast());
+    this._element("tariff-plan-previous").addEventListener("click", () => this._moveTariffForecast(-1));
+    this._element("tariff-plan-next").addEventListener("click", () => this._moveTariffForecast(1));
+    this._element("diagnostic-copy").addEventListener("click", () => this._copyDevelopment());
+    this._element("diagnostic-export").addEventListener("click", () => this._exportDevelopment());
+    this._setView(this._view);
+    if (this._dashboard) this._renderDashboard(true);
+    if (this._tariffDashboard) {
+      this._renderTariffEditor();
+      this._renderTariffSummary();
+    }
+    if (this._tariffPreview) this._setTariffPreview(this._tariffPreview);
+    this._setPreview(null);
+  }
+
+  _setView(view, push = false) {
+    if (!Object.hasOwn(VIEWS, view)) view = "overview";
+    this._view = view;
+    if (push && window.location.hash !== ROUTE_PREFIX + view) {
+      window.history.pushState(window.history.state, "", ROUTE_PREFIX + view);
+    }
+    this._text("page-title", this._translation(view));
+    const group = VIEWS[view];
+    for (const button of this.shadowRoot.querySelectorAll("button[data-group]")) {
+      const active = button.dataset.group === group;
+      button.setAttribute("aria-expanded", String(active));
+      this._element("section-" + button.dataset.group).hidden = !active;
+    }
+    for (const button of this.shadowRoot.querySelectorAll("button[data-view]")) {
+      const active = button.dataset.view === view;
+      if (active) button.setAttribute("aria-current", "page");
+      else button.removeAttribute("aria-current");
+    }
+    const overview = ["overview", "energy-flow", "data-quality"].includes(view);
+    const optimize = ["optimize", "decision-history"].includes(view);
+    this._element("view-overview").hidden = !overview;
+    this._element("overview-measurements").hidden = view === "data-quality";
+    this._element("overview-readiness").hidden = view === "energy-flow";
+    this._element("overview-recorder").hidden = view === "energy-flow";
+    this._element("view-optimize").hidden = !optimize;
+    this._element("optimization-recommendation").hidden = view === "decision-history";
+    this._element("view-system").hidden = view !== "system";
+    this._element("view-tariffs").hidden = view !== "tariffs";
+    this._element("view-diagnostics").hidden = view !== "diagnostics";
+    this._element("view-unavailable").hidden = WORKING_VIEWS.has(view);
+    this._renderAvailability();
+    this._renderDevelopment();
+    this._syncControls();
+    if (view === "tariffs" && this._dashboard) this._sendTariff("dashboard");
+    if ((view === "diagnostics" || !WORKING_VIEWS.has(view)) && this._dashboard && !this._development) this._sendDevelopment();
+  }
+
+  _setTheme(theme) {
+    if (!THEMES.includes(theme)) return;
+    this._theme = theme;
+    this._element("shell").dataset.theme = theme;
+    try { localStorage.setItem(THEME_STORAGE, theme); } catch { /* The selected theme still applies. */ }
+  }
+
+  _toggleSafety() {
+    if (!this._dashboard || this._running === "stop") return;
+    if (this._dashboard.stopped) {
+      this._send("resume");
+      return;
+    }
+    // Supersede an earlier request so its response cannot restore an obsolete proposal.
+    this._session += 1;
+    this._busy = false;
+    this._send("stop");
+  }
+
+  _clearDevelopment() {
+    this._diagnosticSession += 1;
+    this._diagnosticBusy = false;
+    this._diagnosticError = false;
+    this._development = null;
+    this._requests = [];
+  }
+
+  async _callTimed(type, fields = {}) {
+    const session = this._diagnosticSession;
+    const started = performance.now();
+    let status = "pass";
+    let code = null;
+    try {
+      return await this._hass.callWS({ type, ...fields });
+    } catch (error) {
+      status = "fail";
+      code = ERROR_CODES.has(error?.code) ? error.code : "unknown";
+      throw error;
+    } finally {
+      if (session === this._diagnosticSession && REQUEST_COMMANDS.has(type)) {
+        this._requests = [...this._requests.slice(-(REQUEST_LIMIT - 1)), {
+          command: type, status, code, milliseconds: Math.round(performance.now() - started),
+        }];
+        if (this._view === "diagnostics" && this._development) this._renderRequestMetrics();
+      }
+    }
+  }
+
+  async _sendDevelopment() {
+    if (this._diagnosticBusy || this._hass?.user?.is_admin !== true || !this._dashboard) return;
+    const session = this._diagnosticSession;
+    this._diagnosticBusy = true;
+    this._diagnosticError = false;
+    this._renderAvailability();
+    this._renderDevelopment();
+    this._syncControls();
+    try {
+      const response = await this._callTimed(DEVELOPMENT_COMMAND);
+      if (session !== this._diagnosticSession) return;
+      this._development = developmentReport(response);
+    } catch {
+      if (session !== this._diagnosticSession) return;
+      this._development = null;
+      this._diagnosticError = true;
+    } finally {
+      if (session === this._diagnosticSession && this.isConnected) {
+        this._diagnosticBusy = false;
+        this._renderAvailability();
+        this._renderDevelopment();
+        this._syncControls();
+      }
+    }
+  }
+
+  _renderAvailability() {
+    const selected = this._development?.views[this._view];
+    const t = (key) => this._translation(key);
+    const explanation = selected?.available === false && selected.reason ? selected.reason
+      : this._diagnosticBusy ? t("availabilityLoading") : t("viewUnavailableHelp");
+    this._text("availability-description", explanation);
+    const list = this._element("availability-limitations");
+    const details = Array.isArray(selected?.limitations) ? selected.limitations.slice(0, 4)
+      .filter((item) => typeof item === "string").map((item) => item.slice(0, 256)) : [];
+    this._replaceList(list, details);
+    list.hidden = details.length === 0;
+  }
+
+  _diagnosticNotice(key, error = false) {
+    const notice = this._element("diagnostic-notice");
+    notice.hidden = !key;
+    notice.classList.toggle("error", error);
+    notice.textContent = this._translation(key);
+  }
+
+  _replaceList(list, rows) {
+    list.replaceChildren(...rows.map((row) => {
+      const item = document.createElement("li");
+      item.textContent = row;
+      return item;
+    }));
+  }
+
+  _replaceDetails(list, entries) {
+    list.replaceChildren(...entries.map(([key, value]) => {
+      const row = document.createElement("div");
+      const title = document.createElement("dt");
+      const detail = document.createElement("dd");
+      title.textContent = key;
+      detail.textContent = value ?? "—";
+      row.append(title, detail);
+      return row;
+    }));
+  }
+
+  _displayStatus(value) {
+    return value ? this._translation(value, value.replace(/_/g, " ")) : "—";
+  }
+
+  _renderDevelopment() {
+    if (this._view !== "diagnostics") return;
+    const data = this._development;
+    this._element("diagnostic-content").hidden = !data;
+    this._element("diagnostic-report-fallback").hidden = true;
+    if (this._diagnosticError) this._diagnosticNotice("diagnosticFailed", true);
+    else this._diagnosticNotice(this._diagnosticBusy ? "diagnosticLoading" : "");
+    if (!data) return;
+    const t = (key) => this._translation(key);
+    this._replaceDetails(this._element("diagnostic-build"), BUILD_FIELDS.map((key, index) =>
+      [t(BUILD_LABELS[index]), data.build[key]]));
+    this._replaceDetails(this._element("diagnostic-runtime"), [
+      [t("diagnosticWorker"), this._displayStatus(data.worker.status)], [t("diagnosticProfile"), this._displayStatus(data.resources.profile)],
+      [t("diagnosticQueue"), data.resources.queued_tasks],
+    ]);
+    this._text("diagnostic-gate-status", t("diagnosticGate") + " · " + this._displayStatus(data.fast_gate.status));
+    this._replaceList(this._element("diagnostic-gate"), data.fast_gate.checks.map((check) =>
+      check.id + " · " + this._displayStatus(check.status)));
+    this._replaceList(this._element("diagnostic-modules"), data.modules.map((module) => [
+      module.id,
+      t("diagnosticImplementation") + " " + this._displayStatus(module.implementation_status),
+      t("diagnosticValidation") + " " + this._displayStatus(module.validation_status),
+      module.feature_level,
+    ].filter(Boolean).join(" · ")));
+    this._renderRequestMetrics();
+  }
+
+  _renderRequestMetrics() {
+    const mostRecent = new Map(this._requests.map((item) => [item.command, item]));
+    this._replaceDetails(this._element("diagnostic-timings"), [...mostRecent.values()].reverse().map((item) =>
+      [item.command.replace("effihavex_ai/", ""), item.milliseconds + " ms"]));
+    this._element("diagnostic-timing-empty").hidden = mostRecent.size > 0;
+    const errors = [...this._development.backend_errors, ...this._requests.filter((item) => item.status === "fail")
+      .map((item) => item.command.replace("effihavex_ai/", "") + " · " + item.code)].slice(-REQUEST_LIMIT);
+    this._replaceList(this._element("diagnostic-errors"), errors.reverse());
+    this._element("diagnostic-errors-empty").hidden = errors.length > 0;
+  }
+
+  _exportableReport() {
+    if (this._hass?.user?.is_admin !== true || !this._development) return null;
+    const { schema_version, non_actuating, build, modules, fast_gate, resources, worker, backend_errors } = this._development;
+    return JSON.stringify({
+      schema_version, non_actuating, build, fast_gate, resources, worker, backend_errors,
+      modules: modules.map(({ id, implementation_status, validation_status }) => ({ id, implementation_status, validation_status })),
+      frontend_requests: this._requests,
+    }, null, 2);
+  }
+
+  async _copyDevelopment() {
+    const report = this._exportableReport();
+    if (!report) return;
+    const session = this._diagnosticSession;
+    try {
+      if (!navigator.clipboard?.writeText) throw new Error("clipboard unavailable");
+      await navigator.clipboard.writeText(report);
+      if (session === this._diagnosticSession) this._diagnosticNotice("diagnosticCopied");
+    } catch {
+      if (session !== this._diagnosticSession) return;
+      const target = this._element("diagnostic-report");
+      target.value = report;
+      this._element("diagnostic-report-fallback").hidden = false;
+      target.focus();
+      target.select();
+      this._diagnosticNotice("diagnosticCopyFallback");
+    }
+  }
+
+  _exportDevelopment() {
+    const report = this._exportableReport();
+    if (!report) return;
+    const url = URL.createObjectURL(new Blob([report], { type: "application/json" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "effihavex-diagnostics.json";
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  _input(name) { return this._element("settings").elements.namedItem(name); }
+
+  _load(quiet = false) {
+    if (typeof this._hass?.callWS !== "function" || !this.isConnected) return;
+    if (this._hass.user?.is_admin === false) {
+      this._text("loading-text", this._translation("administrator"));
+      return;
+    }
+    this._send("dashboard", {}, quiet);
+  }
+
+  async _send(command, fields = {}, quiet = false) {
+    if (this._busy || this._hass?.user?.is_admin === false) return;
+    const session = this._session;
+    this._busy = true;
+    this._running = command;
+    if (!quiet) {
+      this._element("notice").hidden = true;
+      this._syncControls();
+    }
+    try {
+      const result = await this._callTimed(COMMAND + command, fields);
+      if (session !== this._session) return;
+      this._connected = true;
+      if (command === "preview") {
+        if (typeof result?.preview_id !== "string" || !Array.isArray(result.changes)) throw new Error("preview");
+        this._setPreview(result);
+        this._element("preview-title").focus();
+        return;
+      }
+      if (command === "history") {
+        if (result?.schema_version !== 1 || typeof result.status !== "string") throw new Error("history");
+        this._historyCoverage = result;
+        this._renderRecorderHistory();
+        return;
+      }
+      if (!result?.settings || !result.sources || !Array.isArray(result.history)) throw new Error("dashboard");
+      const hydrate = !this._dashboard || command === "configure";
+      this._dashboard = result;
+      this._renderDashboard(hydrate);
+      if (["configure", "stop", "resume"].includes(command)) {
+        this._setPreview(null);
+        const health = result.health?.message;
+        if (health) this._notice(health, true);
+        else this._notice({ configure: "saved", stop: "stopHelp", resume: "resumed" }[command]);
+      }
+    } catch (error) {
+      if (session !== this._session) return;
+      if (command === "history" && this._dashboard && error?.code !== "unauthorized") {
+        this._historyCoverage = {
+          configuration_revision: this._dashboard.configuration_revision, status: "query_failed",
+        };
+        this._renderRecorderHistory();
+        return;
+      }
+      if (error?.code === "invalid_configuration") {
+        if (command === "configure") this._setPreview(null);
+        this._notice(command === "configure" ? "stale_preview" : "invalid_settings", true);
+      } else {
+        this._connected = false;
+        this._notice(error?.code === "unauthorized" ? "unauthorized" : "requestError", true);
+      }
+      if (!this._dashboard) {
+        this._text("loading-text", "");
+        this._element("retry").hidden = false;
+      }
+    } finally {
+      if (session === this._session) {
+        this._busy = false;
+        this._running = null;
+        this._syncControls();
+      }
+    }
+  }
+
+  _notice(key, error = false) {
+    const notice = this._element("notice");
+    notice.classList.toggle("error", error);
+    notice.textContent = this._translation(key);
+    notice.hidden = false;
+  }
+
+  _syncControls() {
+    const dashboard = this._dashboard;
+    const blocked = this._busy || !dashboard || !this._connected;
+    const optimize = this._view === "optimize";
+    this._element("evaluate").hidden = !optimize || !this._connected || !dashboard;
+    this._element("refresh").hidden = !dashboard || (optimize && this._connected);
+    this._element("evaluate").disabled = blocked || !dashboard?.settings.enabled || dashboard?.stopped;
+    this._text("evaluate", this._translation(this._running === "evaluate" ? "evaluating" : "evaluate"));
+    this._element("check-recorder").disabled = blocked;
+    this._text("check-recorder", this._translation(this._running === "history" ? "checkingRecorder" : "checkRecorder"));
+    for (const id of ["fields", "manual", "dismiss"]) this._element(id).disabled = blocked;
+    this._element("safety-toggle").disabled = !dashboard || this._running === "stop" || (dashboard.stopped && blocked);
+    this._element("apply").disabled = blocked || !this._preview || Date.parse(this._preview.expires_at) <= Date.now();
+    this._element("discard").disabled = this._busy;
+    const development = this._view === "diagnostics" || !WORKING_VIEWS.has(this._view);
+    this._element("refresh").disabled = this._view === "tariffs" ? !!this._tariffBusy : development ? !!this._diagnosticBusy : this._busy;
+    this._element("retry").disabled = this._busy;
+    this._element("content").setAttribute("aria-busy", String(this._busy));
+    this._syncTariffControls();
+  }
+
+  _previewSettings(event) {
+    event.preventDefault();
+    if (!this._dashboard || this._busy) return;
+    const settings = {};
+    for (const key of Object.keys(SETTING_LABELS)) {
+      const field = this._input(key);
+      if (field.type === "checkbox") settings[key] = field.checked;
+      else if (field.type === "number") {
+        settings[key] = field.disabled ? this._dashboard.settings[key] : field.valueAsNumber;
+        if (!Number.isFinite(settings[key])) {
+          this._notice("invalid_settings", true);
+          return;
+        }
+      } else settings[key] = field.value;
+    }
+    this._send("preview", { settings });
+  }
+
+  _setPreview(preview) {
+    this._preview = preview;
+    this._element("preview").hidden = !preview;
+    clearTimeout(this._previewTimer);
+    if (preview) {
+      const diff = this._element("diff");
+      diff.replaceChildren();
+      this._element("preview-empty").hidden = preview.changes.length > 0;
+      for (const change of preview.changes) {
+        if (!Object.hasOwn(SETTING_LABELS, change.field)) continue;
+        const row = document.createElement("div");
+        const name = document.createElement("dt");
+        const values = document.createElement("dd");
+        name.textContent = this._translation(SETTING_LABELS[change.field]);
+        values.textContent = `${this._settingValue(change.previous)} → ${this._settingValue(change.value)}`;
+        row.append(name, values);
+        diff.append(row);
+      }
+      this._renderReadiness("preview", preview.readiness);
+      this._writeTime(this._element("preview-expiry"), preview.expires_at);
+      const remaining = Date.parse(preview.expires_at) - Date.now();
+      if (Number.isFinite(remaining)) {
+        this._previewTimer = setTimeout(() => {
+          this._setPreview(null);
+          this._notice("stale_preview", true);
+        }, Math.min(Math.max(0, remaining) + 25, 2_147_483_647));
+      }
+    }
+    this._syncControls();
+  }
+
+  _settingValue(value) {
+    if (typeof value === "boolean") return this._translation(value ? "yes" : "no");
+    if (typeof value === "number") return new Intl.NumberFormat(this._language, { maximumFractionDigits: 6 }).format(value);
+    if (value === "flexible_load") return this._translation("flexibleLoad");
+    if (value === "battery") return this._translation("batteryStrategy");
+    if (value === "signed" || value === "split") return this._translation(value);
+    return typeof value === "string" && value ? value : "—";
+  }
+
+  _record(disposition) {
+    const recommendation = this._dashboard?.recommendation;
+    if (recommendation?.status === "proposed" && recommendation.id
+        && Date.parse(recommendation.expires_at) > Date.now() && !this._disposition()) {
+      this._send("record", { recommendation_id: recommendation.id, disposition });
+    }
+  }
+
+  _disposition() {
+    const recommendation = this._dashboard?.recommendation;
+    if (DISPOSITIONS.includes(recommendation?.disposition)) return recommendation.disposition;
+    return this._dashboard.history.find((entry) => entry.recommendation_id === recommendation?.id && DISPOSITIONS.includes(entry.kind))?.kind;
+  }
+
+  _setSources(key, candidates, value) {
+    const select = this._input(key);
+    select.replaceChildren(new Option(this._translation("noSource"), ""));
+    const seen = new Set([""]);
+    for (const source of Array.isArray(candidates) ? candidates.slice(0, 515) : []) {
+      if (typeof source?.entity_id !== "string" || seen.has(source.entity_id)) continue;
+      const name = source.name || source.entity_id;
+      const label = source.unit ? `${name} (${source.unit})` : name;
+      select.add(new Option(label, source.entity_id));
+      seen.add(source.entity_id);
+    }
+    if (value && !seen.has(value)) select.add(new Option(`${this._translation("missingSource")} (${value})`, value));
+    select.value = value || "";
+  }
+
+  _hydrateSettings() {
+    const { settings, sources, settings_schema: schema } = this._dashboard;
+    for (const key of ["grid_entity_id", "grid_import_entity_id", "grid_export_entity_id", "battery_power_entity_id"]) {
+      this._setSources(key, sources.power, settings[key]);
+    }
+    this._setSources("battery_soc_entity_id", sources.percent, settings.battery_soc_entity_id);
+    for (const key of Object.keys(SETTING_LABELS)) {
+      if (key.endsWith("_entity_id")) continue;
+      const field = this._input(key);
+      if (field.type === "number") {
+        const bounds = schema?.[key];
+        if (typeof bounds?.minimum === "number") field.min = bounds.minimum;
+        if (typeof bounds?.maximum === "number") field.max = bounds.maximum;
+      }
+      if (field.type === "checkbox") field.checked = settings[key] === true;
+      else if (key === "grid_source_type") field.value = settings[key] === "split" ? "split" : "signed";
+      else field.value = settings[key] ?? "";
+    }
+    this._updateStrategy();
+    this._updateGridSources();
+  }
+
+  _updateGridSources() {
+    const split = this._input("grid_source_type").value === "split";
+    for (const [id, hidden] of [["signed-grid-fields", split], ["split-grid-fields", !split]]) {
+      const fields = this._element(id);
+      fields.hidden = hidden;
+      for (const field of fields.querySelectorAll("input, select")) field.disabled = hidden;
+    }
+  }
+
+  _updateStrategy() {
+    const useBattery = this._input("strategy").value === "battery";
+    this._element("battery-fields").hidden = !useBattery;
+    this._element("flexible-fields").hidden = useBattery;
+    for (const [id, hidden] of [["battery-fields", !useBattery], ["flexible-fields", useBattery]]) {
+      for (const field of this._element(id).querySelectorAll('input[type="number"]')) field.disabled = hidden;
+    }
+  }
+
+  _numeric(value) {
+    if ((typeof value !== "number" && typeof value !== "string") || value === "") return null;
+    const result = Number(value);
+    return Number.isFinite(result) ? result : null;
+  }
+
+  _format(value, units) {
+    const numeric = this._numeric(value);
+    if (numeric === null) return "—";
+    return `${new Intl.NumberFormat(this._language, { maximumFractionDigits: 3 }).format(numeric)} ${units}`;
+  }
+
+  _writeTime(target, source, timeZone = this._hass?.config?.time_zone) {
+    target.removeAttribute("datetime");
+    target.textContent = "—";
+    if (typeof source !== "string") return;
+    const date = new Date(source);
+    if (!Number.isFinite(date.getTime())) return;
+    target.dateTime = date.toISOString();
+    const options = { dateStyle: "medium", timeStyle: "medium", timeZone };
+    try { target.textContent = new Intl.DateTimeFormat(this._language, options).format(date); }
+    catch { delete options.timeZone; target.textContent = new Intl.DateTimeFormat(this._language, options).format(date); }
+  }
+
+  _clearTariffs() {
+    this._tariffSession += 1;
+    this._tariffForecast = null;
+    this._tariffForecastBusy = false;
+    this._tariffForecastFailed = false;
+    this._tariffForecastPage = 0;
+    this._tariffDashboard = null;
+    this._tariffDraft = null;
+    this._tariffPreview = null;
+    this._tariffEditingId = null;
+    this._tariffWindowEditingId = null;
+    this._tariffBusy = false;
+    this._tariffDirty = false;
+    this._tariffConflict = false;
+    clearTimeout(this._tariffQuoteTimer);
+    clearTimeout(this._tariffPreviewTimer);
+  }
+
+  async _sendTariff(command, fields = {}) {
+    if (this._tariffBusy || this._hass?.user?.is_admin === false || !this._dashboard) return;
+    const session = this._tariffSession;
+    this._tariffBusy = command;
+    this._syncControls();
+    try {
+      const result = await this._callTimed(TARIFF_COMMAND + command, fields);
+      if (session !== this._tariffSession) return;
+      if (command === "preview") {
+        if (typeof result?.preview_id !== "string" || !Array.isArray(result.changes)) throw new Error("tariff preview");
+        this._setTariffPreview(result);
+        this._element("tariff-preview-heading").focus();
+        return;
+      }
+      if (result?.schema_version !== 1 || typeof result.configuration_revision !== "string"
+          || !Array.isArray(result.settings?.profiles) || !Array.isArray(result.sources)) throw new Error("tariff dashboard");
+      if (this._tariffDashboard?.configuration_revision !== result.configuration_revision) {
+        this._tariffForecast = null;
+        this._tariffForecastFailed = false;
+        this._tariffForecastPage = 0;
+      }
+      this._tariffDashboard = result;
+      if (!this._tariffDraft || command === "configure"
+          || (!this._tariffDirty && result.configuration_revision !== this._tariffDraftRevision)) {
+        this._resetTariffDraft();
+      } else if (result.configuration_revision !== this._tariffDraftRevision) {
+        this._tariffConflict = true;
+        this._setTariffPreview(null);
+        this._tariffNotice("tariffConflict", true);
+      }
+      if (command === "configure") this._tariffNotice("tariffSaved");
+      this._renderTariffSummary();
+    } catch (error) {
+      if (session !== this._tariffSession) return;
+      if (error?.code === "stale_configuration") {
+        this._tariffConflict = true;
+        this._setTariffPreview(null);
+        this._tariffNotice("tariffConflict", true);
+      } else {
+        const key = error?.code === "unauthorized" ? "unauthorized"
+          : command === "dashboard" ? "tariffQuoteError"
+            : fields.settings?.profiles.some((profile) => profile.calendar) ? "tariffWindowInvalid" : "tariffInvalid";
+        this._tariffNotice(key, true);
+      }
+      if (command === "dashboard" && !this._tariffDashboard) this._element("tariff-wait").hidden = true;
+    } finally {
+      if (session === this._tariffSession) {
+        this._tariffBusy = false;
+        this._syncControls();
+      }
+    }
+  }
+
+  _tariffNotice(key, error = false) {
+    const notice = this._element("tariff-notice");
+    notice.hidden = !key;
+    notice.classList.toggle("error", error);
+    notice.textContent = this._translation(key);
+  }
+
+  async _loadTariffForecast() {
+    const revision = this._tariffDashboard?.configuration_revision;
+    if (this._hass?.user?.is_admin !== true || !revision || this._tariffForecastBusy) return;
+    const session = this._tariffSession;
+    this._tariffForecastBusy = true;
+    this._tariffForecastFailed = false;
+    this._tariffForecast = null;
+    this._tariffForecastPage = 0;
+    this._renderTariffForecast();
+    try {
+      const result = await this._callTimed(TARIFF_COMMAND + "forecast", { hours: 24 });
+      if (session !== this._tariffSession || revision !== this._tariffDashboard?.configuration_revision) return;
+      if (result?.schema_version !== 1 || !["complete", "partial", "unavailable"].includes(result.status)
+          || !Array.isArray(result.windows)) throw new Error("invalid price windows response");
+      this._tariffForecast = { ...result, windows: result.windows.slice(0, 1440) };
+    } catch {
+      if (session === this._tariffSession && revision === this._tariffDashboard?.configuration_revision) {
+        this._tariffForecastFailed = true;
+      }
+    } finally {
+      if (session === this._tariffSession && this.isConnected) {
+        this._tariffForecastBusy = false;
+        this._renderTariffForecast();
+      }
+    }
+  }
+
+  _moveTariffForecast(step) {
+    const page = this._tariffForecastPage + step;
+    const max = Math.ceil((this._tariffForecast?.windows.length ?? 0) / TARIFF_FORECAST_PAGE_SIZE);
+    if (page < 0 || page >= max) return;
+    this._tariffForecastPage = page;
+    this._renderTariffForecast();
+  }
+
+  _renderTariffForecast() {
+    const t = (key) => this._translation(key);
+    const report = this._tariffForecast;
+    const text = this._tariffForecastBusy ? t("tariffPlanLoading") : this._tariffForecastFailed ? t("tariffPlanFailed")
+      : report?.status === "partial" ? t("tariffPlanPartial") : report?.status === "unavailable"
+        ? t(({ no_active_profile: "tariffPlanNoProfile", publication_missing: "tariffPlanNoPublication",
+          publication_in_future: "tariffPlanFuture", no_manual_rates: "tariffPlanNone" })[report.reason] ?? "tariffPlanFailed") : "";
+    this._element("tariff-plan-load").disabled = !!this._tariffForecastBusy || !this._tariffDashboard?.settings.active_profile_id;
+    this._text("tariff-plan-status", text);
+    this._element("tariff-plan-status").hidden = !text;
+    const list = this._element("tariff-plan-list");
+    const start = this._tariffForecastPage * TARIFF_FORECAST_PAGE_SIZE;
+    const total = report?.windows.length ?? 0;
+    this._element("tariff-plan-pages").hidden = total <= TARIFF_FORECAST_PAGE_SIZE;
+    this._element("tariff-plan-previous").disabled = start === 0;
+    this._element("tariff-plan-next").disabled = start + TARIFF_FORECAST_PAGE_SIZE >= total;
+    list.hidden = total === 0;
+    list.replaceChildren();
+    const formattedRate = (rate, reason) => {
+      if (this._numeric(rate) === null) return t(reason === "entity_validity_unverified" ? "tariffPlanEntity" : "tariffPlanUnset");
+      return this._tariffNumber(rate) + " " + report.currency + "/kWh";
+    };
+    for (const window of report?.windows.slice(start, start + TARIFF_FORECAST_PAGE_SIZE) ?? []) {
+      const row = document.createElement("li");
+      const heading = document.createElement("p");
+      const open = document.createElement("time");
+      const close = document.createElement("time");
+      const zone = this._tariffDashboard.quote?.calendar?.time_zone;
+      this._writeTime(open, window.start, zone);
+      this._writeTime(close, window.end, zone);
+      heading.append(open, " – ", close);
+      if (zone) heading.append(" · " + zone);
+      const prices = document.createElement("p");
+      prices.textContent = t("tariffImport") + " " + formattedRate(window.import_rate, window.import_reason)
+        + " · " + t("tariffExport") + " " + formattedRate(window.export_rate, window.export_reason);
+      row.append(heading, prices);
+      list.append(row);
+    }
+  }
+
+  _tariffField(name) { return this._element("tariff-form").elements.namedItem(name); }
+
+  _editedTariff() { return this._tariffDraft?.profiles.find(({ id }) => id === this._tariffEditingId); }
+
+  _editedTariffWindow() {
+    return this._editedTariff()?.calendar?.rules.find(({ id }) => id === this._tariffWindowEditingId);
+  }
+
+  _tariffWeekday(day, width) {
+    return new Intl.DateTimeFormat(this._language, { weekday: width, timeZone: "UTC" })
+      .format(new Date(Date.UTC(2024, 0, 1 + day)));
+  }
+
+  _createTariffId(prefix) {
+    const bytes = crypto.getRandomValues(new Uint8Array(8));
+    return `${prefix}-${Array.from(bytes, (part) => part.toString(16).padStart(2, "0")).join("")}`;
+  }
+
+  _resetTariffDraft() {
+    const { settings, configuration_revision: revision } = this._tariffDashboard;
+    this._tariffDraft = structuredClone(settings);
+    this._tariffDraftRevision = revision;
+    this._tariffDirty = false;
+    this._tariffConflict = false;
+    if (!this._editedTariff()) this._tariffEditingId = settings.active_profile_id ?? settings.profiles[0]?.id;
+    this._tariffNotice("");
+    this._setTariffPreview(null);
+    this._renderTariffEditor();
+  }
+
+  _addTariff() {
+    if (this._tariffBusy || !this._tariffDraft || this._tariffDraft.profiles.length >= MAX_TARIFF_PROFILES) return;
+    const id = this._createTariffId("profile");
+    const rate = () => ({ mode: "unconfigured", value: null, entity_id: null });
+    const homeCurrency = this._hass?.config?.currency;
+    this._tariffDraft.profiles.push({
+      id, name: "", currency: /^[A-Z]{3}$/.test(homeCurrency) ? homeCurrency : "",
+      max_age_seconds: 3600, import_price: rate(), export_price: rate(),
+    });
+    if (this._tariffDraft.profiles.length === 1) this._tariffDraft.active_profile_id = id;
+    this._tariffEditingId = id;
+    this._changeTariffDraft();
+    this._renderTariffEditor();
+    this._tariffField("name").focus();
+  }
+
+  _removeTariff() {
+    if (this._tariffBusy || !this._editedTariff()) return;
+    const removed = this._tariffEditingId;
+    this._tariffDraft.profiles = this._tariffDraft.profiles.filter(({ id }) => id !== removed);
+    if (removed === this._tariffDraft.active_profile_id) this._tariffDraft.active_profile_id = null;
+    this._tariffEditingId = this._tariffDraft.active_profile_id ?? this._tariffDraft.profiles[0]?.id;
+    this._changeTariffDraft();
+    this._renderTariffEditor();
+    this._element("tariff-add").focus();
+  }
+
+  _editTariff(field) {
+    if (this._tariffMutationPending() || !this._tariffDraft) return;
+    if (field.id === "tariff-edit") {
+      this._tariffEditingId = field.value;
+      this._tariffWindowEditingId = null;
+      this._renderTariffEditor();
+      return;
+    }
+    if (field.id === "tariff-active") {
+      this._tariffDraft.active_profile_id = field.value || null;
+      this._changeTariffDraft();
+      return;
+    }
+    const profile = this._editedTariff();
+    if (!profile) return;
+    if (field.id === "tariff-window-select") {
+      this._tariffWindowEditingId = field.value;
+      this._renderTariffCalendar(profile);
+      return;
+    }
+    if (field.dataset.weekday !== undefined || field.name?.startsWith("rule_") || field.name === "time_zone") {
+      this._editTariffCalendar(profile, field);
+      return;
+    }
+    if (!field.name) return;
+    if (field.name === "name") {
+      profile.name = field.value;
+      this._renderTariffSelectors();
+    } else if (field.name === "currency") {
+      profile.currency = field.value.toUpperCase();
+      this._renderTariffSources(profile, profile.currency);
+      if (this._editedTariffWindow()) this._renderTariffSources(this._editedTariffWindow(), profile.currency, "rule_");
+    } else if (field.name === "max_age_seconds") {
+      profile.max_age_seconds = field.valueAsNumber;
+    } else {
+      const match = /^(import_price|export_price)_(mode|value|entity_id)$/.exec(field.name);
+      if (!match) return;
+      const [, role, key] = match;
+      profile[role][key] = field.value;
+      if (key === "mode") this._renderTariffSourceMode(role, field.value);
+    }
+    this._changeTariffDraft();
+  }
+
+  _addTariffWindow() {
+    const profile = this._editedTariff();
+    if (this._tariffBusy || !profile || profile.calendar?.rules.length >= MAX_TARIFF_WINDOWS) return;
+    const id = this._createTariffId("window");
+    profile.calendar ??= {
+      time_zone: this._tariffDashboard.default_time_zone || this._hass?.config?.time_zone || "UTC",
+      rules: [],
+    };
+    profile.calendar.rules.push({
+      id, name: "", weekdays: [...WEEKDAYS], start: "00:00", end: "24:00",
+      effective_from: null, effective_until: null, import_price: null, export_price: null,
+    });
+    this._tariffWindowEditingId = id;
+    this._changeTariffDraft();
+    this._renderTariffCalendar(profile);
+    this._tariffField("rule_name").focus();
+  }
+
+  _removeTariffWindow() {
+    const profile = this._editedTariff();
+    if (this._tariffBusy || !this._editedTariffWindow()) return;
+    const remaining = profile.calendar.rules.filter(({ id }) => id !== this._tariffWindowEditingId);
+    profile.calendar = remaining.length ? { ...profile.calendar, rules: remaining } : null;
+    this._tariffWindowEditingId = remaining[0]?.id ?? null;
+    this._changeTariffDraft();
+    this._renderTariffCalendar(profile);
+    this._element("tariff-window-add").focus();
+  }
+
+  _editTariffCalendar(profile, field) {
+    const rule = this._editedTariffWindow();
+    if (!rule) return;
+    if (field.name === "time_zone") {
+      profile.calendar.time_zone = field.value;
+    } else if (field.dataset.weekday !== undefined) {
+      const day = Number(field.dataset.weekday);
+      rule.weekdays = field.checked
+        ? [...new Set([...rule.weekdays, day])].sort()
+        : rule.weekdays.filter((current) => current !== day);
+    } else {
+      const input = field.name.slice("rule_".length);
+      const price = /^(import_price|export_price)_(mode|value|entity_id)$/.exec(input);
+      if (price) {
+        const [, role, key] = price;
+        if (key === "mode" && field.value === "base") rule[role] = null;
+        else rule[role] = { mode: "unconfigured", value: null, entity_id: null, ...rule[role], [key]: field.value };
+        if (key === "mode") this._renderTariffSourceMode(role, field.value, "rule_");
+      } else {
+        rule[input] = field.value;
+        if (input === "name") this._renderTariffWindowChoices(profile);
+      }
+    }
+    this._changeTariffDraft();
+  }
+
+  _changeTariffDraft() {
+    this._tariffDirty = true;
+    if (!this._tariffConflict) this._tariffNotice("");
+    this._setTariffPreview(null);
+  }
+
+  _syncTariffControls() {
+    const count = this._tariffDraft?.profiles.length ?? 0;
+    const blocked = this._tariffBusy || !this._tariffDraft;
+    this._element("tariff-fields").disabled = this._tariffMutationPending() || !this._tariffDraft;
+    this._element("tariff-add").disabled = !!blocked || count >= MAX_TARIFF_PROFILES;
+    const profile = this._editedTariff();
+    this._element("tariff-window-add").disabled = !!blocked || !profile || profile.calendar?.rules.length >= MAX_TARIFF_WINDOWS;
+    this._element("tariff-remove").hidden = !this._editedTariff();
+    this._element("tariff-reset").hidden = !this._tariffDirty;
+    this._element("tariff-review").disabled = !!blocked || !this._tariffDirty || !!this._tariffConflict;
+    this._element("tariff-apply").disabled = !!blocked || !this._tariffPreview || !!this._tariffConflict
+      || Date.parse(this._tariffPreview.expires_at) <= Date.now();
+    this._element("tariff-discard").disabled = !!blocked;
+    this._element("view-tariffs").setAttribute("aria-busy", String(!!this._tariffBusy));
+  }
+
+  _tariffMutationPending() { return !!this._tariffBusy && this._tariffBusy !== "dashboard"; }
+
+  _renderTariffSelectors() {
+    const { profiles, active_profile_id: active } = this._tariffDraft;
+    const title = (profile) => profile.name.trim() || this._translation("tariffDraft");
+    const options = () => profiles.map((profile) => new Option(title(profile), profile.id));
+    const activeSelect = this._element("tariff-active");
+    const editor = this._element("tariff-edit");
+    activeSelect.replaceChildren(new Option(this._translation("tariffInactive"), ""), ...options());
+    editor.replaceChildren(...options());
+    activeSelect.value = active ?? "";
+    editor.value = this._tariffEditingId ?? "";
+    this._element("tariff-selectors").hidden = !profiles.length;
+  }
+
+  _renderTariffEditor() {
+    this._renderTariffSelectors();
+    const profile = this._editedTariff();
+    this._element("tariff-editor").hidden = !profile;
+    for (const field of this._element("tariff-editor").querySelectorAll("input, select")) field.disabled = !profile;
+    if (profile) {
+      for (const key of ["name", "currency", "max_age_seconds"]) this._tariffField(key).value = profile[key];
+      this._hydrateTariffPrices(profile);
+      this._renderTariffSources(profile, profile.currency);
+    }
+    this._renderTariffCalendar(profile);
+    this._syncControls();
+  }
+
+  _hydrateTariffPrices(record, prefix = "") {
+    for (const role of Object.keys(PRICE_FIELDS)) {
+      const mode = record[role]?.mode ?? "base";
+      const value = record[role]?.value ?? "";
+      const control = `${prefix}${role}`;
+      this._tariffField(`${control}_mode`).value = mode;
+      this._tariffField(`${control}_value`).value = this._language === "pl" ? value.replace(".", ",") : value;
+      this._renderTariffSourceMode(role, mode, prefix);
+    }
+  }
+
+  _renderTariffWindowChoices(profile) {
+    const selector = this._element("tariff-window-select");
+    const options = profile.calendar?.rules.map(({ name, id }) =>
+      new Option(name.trim() || this._translation("tariffWindow"), id)) ?? [];
+    selector.replaceChildren(...options);
+    selector.value = this._tariffWindowEditingId ?? "";
+  }
+
+  _renderTariffCalendar(profile) {
+    if (!this._editedTariffWindow()) this._tariffWindowEditingId = profile?.calendar?.rules[0]?.id ?? null;
+    const rule = this._editedTariffWindow();
+    const fields = this._element("tariff-calendar-rules");
+    fields.hidden = !rule;
+    for (const input of fields.querySelectorAll("input, select, button")) input.disabled = !rule;
+    if (rule) {
+      this._renderTariffWindowChoices(profile);
+      this._tariffField("time_zone").value = profile.calendar.time_zone;
+      for (const key of ["name", "start", "end", "effective_from", "effective_until"]) {
+        this._tariffField(`rule_${key}`).value = rule[key] ?? "";
+      }
+      for (const input of fields.querySelectorAll("[data-weekday]")) {
+        input.checked = rule.weekdays.includes(Number(input.dataset.weekday));
+      }
+      this._hydrateTariffPrices(rule, "rule_");
+      this._renderTariffSources(rule, profile.currency, "rule_");
+    }
+    this._syncTariffControls();
+  }
+
+  _renderTariffSourceMode(role, mode, prefix = "") {
+    for (const [key, active] of [["value", mode === "manual"], ["entity_id", mode === "entity"]]) {
+      const field = this._tariffField(`${prefix}${role}_${key}`);
+      field.closest("label").hidden = !active;
+      field.disabled = !active;
+    }
+  }
+
+  _renderTariffSources(record, currency, prefix = "") {
+    const candidates = this._tariffDashboard.sources.filter((source) => source.currency === currency);
+    for (const role of Object.keys(PRICE_FIELDS)) {
+      const select = this._tariffField(`${prefix}${role}_entity_id`);
+      select.replaceChildren(new Option(this._translation("tariffChooseEntity"), ""));
+      for (const { entity_id, name, unit } of candidates) select.add(new Option(`${name || entity_id} (${unit})`, entity_id));
+      const current = record[role]?.entity_id;
+      if (current && !candidates.some(({ entity_id }) => entity_id === current)) select.add(new Option(current, current));
+      select.value = current ?? "";
+    }
+  }
+
+  _previewTariffs(event) {
+    event.preventDefault();
+    if (this._tariffBusy || !this._tariffDraft || !this._tariffDirty || this._tariffConflict) return;
+    const settings = structuredClone(this._tariffDraft);
+    for (const profile of settings.profiles) {
+      profile.name = profile.name.trim();
+      const { name, currency, max_age_seconds: age } = profile;
+      if (!name || !/^[A-Z]{3}$/.test(currency) || !Number.isInteger(age) || age < 5 || age > 86400) {
+        this._tariffNotice("tariffInvalid", true);
+        return;
+      }
+      if (!this._normalizeTariffPrices(profile)) {
+        this._tariffNotice("tariffInvalid", true);
+        return;
+      }
+      if (profile.calendar && !this._normalizeTariffCalendar(profile.calendar)) {
+        this._tariffNotice("tariffWindowInvalid", true);
+        return;
+      }
+    }
+    this._tariffNotice("");
+    this._sendTariff("preview", { settings, configuration_revision: this._tariffDraftRevision });
+  }
+
+  _normalizeTariffPrices(record) {
+    for (const role of Object.keys(PRICE_FIELDS)) {
+      const source = record[role];
+      if (source === null) continue;
+      source.value = source.mode === "manual" ? source.value?.trim().replace(",", ".") : null;
+      source.entity_id = source.mode === "entity" ? source.entity_id : null;
+      if ((source.mode === "manual" && !/^[+-]?(?:\d+(?:\.\d+)?|\.\d+)$/.test(source.value))
+          || (source.mode === "entity" && !source.entity_id)) return false;
+    }
+    return true;
+  }
+
+  _normalizeTariffCalendar(calendar) {
+    const time = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
+    calendar.time_zone = calendar.time_zone.trim();
+    if (!calendar.time_zone) return false;
+    for (const rule of calendar.rules) {
+      rule.name = rule.name.trim();
+      rule.start = rule.start.trim();
+      rule.end = rule.end.trim();
+      rule.effective_from ||= null;
+      rule.effective_until ||= null;
+      if (!rule.name || !rule.weekdays.length || !time.test(rule.start) || (!time.test(rule.end) && rule.end !== "24:00")
+          || rule.start >= rule.end || (rule.effective_from && rule.effective_until && rule.effective_from >= rule.effective_until)
+          || !this._normalizeTariffPrices(rule)) return false;
+    }
+    return true;
+  }
+
+  _setTariffPreview(preview) {
+    this._tariffPreview = preview;
+    this._element("tariff-preview").hidden = !preview;
+    clearTimeout(this._tariffPreviewTimer);
+    if (preview) {
+      const diff = this._element("tariff-diff");
+      diff.replaceChildren();
+      for (const change of preview.changes) {
+        const [scope, profileId, key] = change.field.split(".");
+        const profile = this._tariffProfile(profileId);
+        const label = this._translation(TARIFF_LABELS[key ?? scope] ?? "tariffSettings");
+        const row = document.createElement("div");
+        const description = document.createElement("dt");
+        const values = document.createElement("dd");
+        description.textContent = profileId && key ? `${profile?.name || profileId} · ${label}` : label;
+        const previous = this._describeTariffChange(change.previous, scope === "active_profile_id");
+        const value = this._describeTariffChange(change.value, scope === "active_profile_id");
+        values.textContent = `${previous} → ${value}`;
+        row.append(description, values);
+        diff.append(row);
+      }
+      if (!preview.changes.length) {
+        const empty = document.createElement("dd");
+        empty.textContent = this._translation("noChanges");
+        diff.append(empty);
+      }
+      this._writeTime(this._element("tariff-preview-expiry"), preview.expires_at);
+      const remaining = Date.parse(preview.expires_at) - Date.now();
+      if (Number.isFinite(remaining)) this._tariffPreviewTimer = setTimeout(() => {
+        this._setTariffPreview(null);
+        this._tariffNotice("stale_preview", true);
+      }, Math.min(Math.max(0, remaining) + 25, 2_147_483_647));
+    }
+    this._renderTariffSummary();
+    this._syncControls();
+  }
+
+  _tariffProfile(id) {
+    return this._tariffDraft?.profiles.find((profile) => profile.id === id)
+      ?? this._tariffDashboard?.settings.profiles.find((profile) => profile.id === id);
+  }
+
+  _describeTariffChange(value, activeProfile = false) {
+    if (activeProfile) return this._tariffProfile(value)?.name || this._translation("tariffInactive");
+    if (Array.isArray(value?.rules)) {
+      const rules = value.rules.map((rule) => {
+        const time = `${rule.weekdays.map((day) => this._tariffWeekday(day, "short")).join(", ")} ${rule.start}–${rule.end}`;
+        const dates = rule.effective_from || rule.effective_until
+          ? `${rule.effective_from ?? "…"} – ${rule.effective_until ?? "…"}` : "";
+        const prices = Object.entries(PRICE_FIELDS).map(([role, label]) => `${this._translation(label)} ${rule[role] === null
+          ? this._translation("tariffWindowBaseRate") : this._describeTariffChange(rule[role])}`);
+        return [rule.name, time, dates, ...prices].filter(Boolean).join(" · ");
+      });
+      return [value.time_zone, ...rules].join(" | ");
+    }
+    if (value?.import_price && value?.export_price) {
+      const rates = Object.entries(PRICE_FIELDS).map(([role, label]) =>
+        `${this._translation(label)} ${this._describeTariffChange(value[role])}`);
+      if (value.calendar) rates.push(this._describeTariffChange(value.calendar));
+      return [value.name, value.currency, ...rates].join(" · ");
+    }
+    if (value?.mode === "manual") return `${this._translation("tariffManual")} ${this._tariffNumber(value.value)}`;
+    if (value?.mode === "entity") return value.entity_id || "—";
+    if (value?.mode === "unconfigured") return this._translation("tariffUnconfigured");
+    return this._settingValue(value);
+  }
+
+  _tariffNumber(value) {
+    return this._numeric(value) === null ? "—"
+      : new Intl.NumberFormat(this._language, { maximumFractionDigits: 20 }).format(value);
+  }
+
+  _tariffPriceStatus(rate) {
+    if (rate?.status === "ready" && Date.parse(rate.valid_until) <= Date.now()) return "stale";
+    return rate?.status;
+  }
+
+  _tariffScheduleChanged(quote) {
+    return Date.parse(quote?.calendar?.next_change_at) <= Date.now();
+  }
+
+  _renderTariffSchedule(id, quote) {
+    const calendar = quote?.calendar;
+    this._element(id).hidden = !calendar;
+    if (!calendar) return;
+    const changed = this._tariffScheduleChanged(quote);
+    this._text(`${id}-active`, changed ? this._translation("tariffWindowPending")
+      : calendar.active_rule_name || this._translation("tariffWindowBase"));
+    this._element(`${id}-change`).hidden = changed || !calendar.next_change_at;
+    this._writeTime(this._element(`${id}-next`), calendar.next_change_at, calendar.time_zone);
+    this._text(`${id}-zone`, calendar.time_zone);
+  }
+
+  _renderTariffQuote(id, quote, profile) {
+    this._element(id).hidden = !quote;
+    if (!quote) return;
+    const activeId = quote.calendar?.active_rule_id;
+    const rule = profile?.calendar?.rules.find(({ id: ruleId }) => ruleId === activeId);
+    for (const role of Object.keys(PRICE_FIELDS)) {
+      const rate = quote[role];
+      const changed = this._tariffScheduleChanged(quote);
+      const status = changed ? "schedule_changed" : this._tariffPriceStatus(rate);
+      const field = `${id}-${role}`;
+      const value = this._tariffNumber(rate?.value);
+      const usable = status === "ready" && value !== "—";
+      const figure = this._element(`${field}-value`);
+      figure.textContent = usable ? `${value} ${quote.currency}/kWh` : "—";
+      figure.title = usable ? `${rate.value} ${quote.currency}/kWh` : "";
+      const entity = (rule?.[role] ?? profile?.[role])?.entity_id;
+      const source = rate?.mode === "manual" ? this._translation("tariffManual")
+        : rate?.mode === "entity" ? entity || this._translation("tariffEntity") : "";
+      const origin = rule?.[role] ? this._translation("tariffWindowOrigin") : "";
+      this._text(`${field}-source`, changed ? "" : [source, origin].filter(Boolean).join(" · "));
+      this._text(`${field}-status`, changed ? this._translation("tariffWindowPending") : status === "ready" ? ""
+        : this._translation(`tariff_${status}`, this._translation("tariffUnavailable")));
+      this._element(`${field}-time`).hidden = !rate?.observed_at;
+      this._writeTime(this._element(`${field}-observed`), rate?.observed_at);
+    }
+  }
+
+  _renderTariffSummary() {
+    clearTimeout(this._tariffQuoteTimer);
+    this._renderTariffForecast();
+    if (!this._tariffDashboard) return;
+    const { configuration_revision: revision, configuration_error: configurationError, settings, quote, estimate } = this._tariffDashboard;
+    const profile = settings.profiles.find(({ id }) => id === settings.active_profile_id);
+    this._element("tariff-context").hidden = !profile;
+    this._text("tariff-context", profile ? `${profile.name} · ${this._translation("tariffRevision")} ${revision.slice(0, 8)}` : "");
+    this._element("tariff-wait").hidden = !!quote;
+    this._text("tariff-wait", this._translation(configurationError ? "tariffSavedInvalid" : "tariffNoProfile"));
+    this._renderTariffSchedule("tariff-schedule", quote);
+    this._renderTariffSchedule("tariff-draft-schedule", this._tariffPreview?.quote);
+    this._renderTariffQuote("tariff-quote", quote, profile);
+    this._renderTariffQuote(
+      "tariff-draft-quote", this._tariffPreview?.quote, this._tariffProfile(this._tariffDraft?.active_profile_id),
+    );
+    const estimateValid = estimate && !this._tariffScheduleChanged(quote) && !(Date.parse(estimate.valid_until) <= Date.now());
+    this._element("tariff-estimate").hidden = !estimateValid;
+    if (estimateValid) {
+      this._text("tariff-estimate-help", this._translation("tariffEstimateHelp")
+        .replace("{minutes}", this._tariffNumber(estimate.duration_minutes)));
+      const priceLost = (role, quantity) =>
+        this._tariffPriceStatus(quote?.[role]) !== "ready" && Number(quantity) > 0;
+      const importLost = priceLost("import_price", estimate.import_kwh);
+      const exportLost = priceLost("export_price", estimate.export_kwh);
+      const formatted = (cost) => {
+        const value = this._tariffNumber(cost);
+        return value === "—" ? value : `${value} ${estimate.currency}`;
+      };
+      this._text("estimate-import", formatted(importLost ? null : estimate.import_cost));
+      this._text("estimate-export", formatted(exportLost ? null : estimate.export_value));
+      this._text("estimate-net", formatted(importLost || exportLost ? null : estimate.net_cost));
+    }
+    const now = Date.now();
+    const expiries = [Date.parse(estimate?.valid_until), ...[quote, this._tariffPreview?.quote].flatMap((set) => [
+      Date.parse(set?.calendar?.next_change_at), ...Object.keys(PRICE_FIELDS).map((role) => Date.parse(set?.[role]?.valid_until)),
+    ])].filter((date) => date > now);
+    if (expiries.length) {
+      this._tariffQuoteTimer = setTimeout(() => {
+        this._renderTariffSummary();
+        if (this._tariffScheduleChanged(quote) && this._view === "tariffs" && !document.hidden) this._sendTariff("dashboard");
+      }, Math.min(Math.min(...expiries) - now + 25, 2_147_483_647));
+    }
+  }
+
+  _renderDashboard(hydrate) {
+    this._element("loading").hidden = true;
+    this._element("content").hidden = false;
+    this._element("statusbar").hidden = false;
+    if (hydrate) this._hydrateSettings();
+    this._renderStatus();
+    this._renderReadiness("live", this._dashboard.readiness);
+    this._renderRecorderHistory();
+    this._renderRecommendation();
+    this._renderLog();
+    if (this._view === "tariffs" && !this._tariffDashboard) this._sendTariff("dashboard");
+    if ((this._view === "diagnostics" || !WORKING_VIEWS.has(this._view)) && !this._development && !this._diagnosticError) {
+      this._sendDevelopment();
+    }
+  }
+
+  _renderStatus() {
+    const t = (key, fallback = "") => this._translation(key, fallback);
+    const { mode, readiness, stopped, health, worker, integration_version: version } = this._dashboard;
+    this._text("mode", t(mode, t("unavailable")));
+    this._text("readiness-label", t(readiness?.status, t("readinessUnknown")));
+    this._element("readiness-chip").dataset.state = readiness?.status === "ready" ? "ok" : "neutral";
+    const unsafe = stopped || Boolean(health?.message);
+    this._text("safety-label", t(health?.message, t(stopped ? "stopped" : "advisoryOnly")));
+    this._element("safety-chip").dataset.state = unsafe ? "critical" : "neutral";
+    this._text("safety-toggle", t(stopped ? "resume" : "stop"));
+    const workerStatus = t(worker?.status);
+    this._element("worker-chip").hidden = !workerStatus;
+    this._text("worker-label", workerStatus);
+    this._text("version", typeof version === "string" ? `${t("version")} ${version}` : "");
+  }
+
+  _renderReadiness(id, report) {
+    const t = (key, fallback = "") => this._translation(key, fallback);
+    this._text(`${id}-state`, t(report?.status, t("readinessUnknown")));
+    const list = this._element(`${id}-issues`);
+    list.replaceChildren();
+    for (const issue of Array.isArray(report?.issues) ? report.issues.slice(0, 25) : []) {
+      const row = document.createElement("li");
+      const reason = t(issue.code, t("fallbackReason"));
+      const signal = t(issue.signal);
+      row.textContent = signal ? `${signal} · ${reason}` : reason;
+      list.append(row);
+    }
+    list.hidden = list.childElementCount === 0;
+  }
+
+  _renderRecorderHistory() {
+    const t = (key, fallback = "") => this._translation(key, fallback);
+    if (this._historyCoverage?.configuration_revision !== this._dashboard.configuration_revision) {
+      this._historyCoverage = null;
+    }
+    const report = this._historyCoverage;
+    const checked = report?.status === "checked";
+    const message = checked ? t("recorderChecked") : report ? t(`recorder_${report.status}`, t("requestError")) : "";
+    this._text("recorder-status", message);
+    this._element("recorder-status").hidden = !message;
+    this._element("recorder-range").hidden = !checked;
+    this._writeTime(this._element("recorder-start"), report?.start, "UTC");
+    this._writeTime(this._element("recorder-end"), report?.end, "UTC");
+    const list = this._element("recorder-signals");
+    list.replaceChildren();
+    const formatter = new Intl.NumberFormat(this._language);
+    if (checked && Number.isInteger(report.expected_buckets) && report.expected_buckets > 0) {
+      for (const signal of Array.isArray(report.signals) ? report.signals.slice(0, 4) : []) {
+        const label = t(signal.role);
+        const count = signal.buckets;
+        if (!label || !Number.isInteger(count) || count < 0 || count > report.expected_buckets) continue;
+        const row = document.createElement("div");
+        const name = document.createElement("dt");
+        const value = document.createElement("dd");
+        name.textContent = label;
+        value.textContent = `${formatter.format(count)} / ${formatter.format(report.expected_buckets)} ${t("recorderHours")}`;
+        row.append(name, value);
+        list.append(row);
+      }
+    }
+    list.hidden = list.childElementCount === 0;
+  }
+
+  _renderRecommendation() {
+    clearTimeout(this._expiryTimer);
+    const t = (key, fallback = "") => this._translation(key, fallback);
+    const { settings, recommendation, health, stopped } = this._dashboard;
+    const disposition = this._disposition();
+    const expiry = Date.parse(recommendation?.expires_at);
+    const remaining = expiry - Date.now();
+    const expired = recommendation?.status === "proposed" && remaining <= 0;
+    let status = recommendation?.status ?? (settings.enabled ? "unavailable" : "disabled");
+    if (disposition) status = disposition;
+    else if (expired) status = "expired";
+    if (stopped) status = "stopped";
+    const statusText = t(status, t("advisory"));
+    this._element("status").dataset.state = status;
+    this._text("status", statusText);
+    this._text("decision", recommendation?.action ? t(recommendation.action, statusText) : t("recommendation"));
+    const noDecision = stopped ? "stopHelp" : settings.enabled ? "noDecision" : "start";
+    this._text("reason", recommendation ? t(recommendation.reason, t("fallbackReason")) : t(health?.message, t(noDecision)));
+    this._text("power", this._format(recommendation?.proposed_kw, "kW"));
+    this._element("proposed-power").hidden = this._numeric(recommendation?.proposed_kw) === null || expired || stopped;
+    this._element("evaluated").hidden = !recommendation;
+    this._element("validity").hidden = !recommendation?.expires_at;
+    this._writeTime(this._element("created"), recommendation?.created_at);
+    this._writeTime(this._element("valid-until"), recommendation?.expires_at);
+    this._element("review").hidden = !(recommendation?.status === "proposed" && recommendation.id && !disposition && !expired && !stopped);
+    if (recommendation?.status === "proposed" && !disposition && remaining > 0) {
+      this._expiryTimer = setTimeout(() => this._renderRecommendation(), Math.min(remaining + 25, 2_147_483_647));
+    }
+    const readings = recommendation?.readings;
+    const grid = this._numeric(readings?.grid_kw);
+    const gridImport = this._numeric(readings?.grid_import_kw);
+    const gridExport = this._numeric(readings?.grid_export_kw);
+    const battery = this._numeric(readings?.battery_kw);
+    const soc = this._numeric(readings?.battery_soc_percent);
+    const hasReadings = [grid, gridImport, gridExport, battery, soc].some((value) => value !== null);
+    this._text("grid-label", t(gridImport !== null || gridExport !== null ? "gridBalance" : "grid"));
+    this._text("grid", this._format(grid === null ? null : Math.abs(grid), "kW"));
+    this._text("grid-direction", grid > 0 ? t("importing") : grid < 0 ? t("exporting") : "");
+    this._element("grid-origin").hidden = grid === null || (gridImport === null && gridExport === null);
+    this._text("grid-import", this._format(gridImport, "kW"));
+    this._text("grid-export", this._format(gridExport, "kW"));
+    this._text("battery", this._format(battery === null ? null : Math.abs(battery), "kW"));
+    this._text("battery-direction", battery > 0 ? t("discharging") : battery < 0 ? t("charging") : "");
+    this._text("soc", this._format(soc, "%"));
+    this._element("grid-metric").hidden = grid === null;
+    this._element("grid-import-metric").hidden = gridImport === null;
+    this._element("grid-export-metric").hidden = gridExport === null;
+    this._element("battery-metric").hidden = battery === null;
+    this._element("soc-metric").hidden = soc === null;
+    this._element("measurements").hidden = !hasReadings;
+    this._element("measured").hidden = !hasReadings;
+    this._element("no-measurements").hidden = hasReadings;
+    this._writeTime(this._element("reading-time"), recommendation?.created_at);
+  }
+
+  _renderLog() {
+    const history = this._dashboard.history.slice(0, 100);
+    const log = this._element("log");
+    log.replaceChildren();
+    this._element("empty").hidden = history.length > 0;
+    for (const event of history) {
+      const row = document.createElement("li");
+      const heading = document.createElement("h3");
+      const time = document.createElement("time");
+      const details = document.createElement("p");
+      const status = this._translation(event.details?.status);
+      const action = this._translation(event.details?.action);
+      const reason = this._translation(event.details?.reason);
+      const power = this._numeric(event.details?.proposed_kw);
+      heading.textContent = this._translation(event.kind, this._translation("evaluation"));
+      details.textContent = [action || status, power === null ? "" : this._format(power, "kW"), reason].filter(Boolean).join(" · ");
+      this._writeTime(time, event.at);
+      row.append(heading, time);
+      if (details.textContent) row.append(details);
+      log.append(row);
+    }
+  }
+}
+
+if (!customElements.get(ELEMENT)) customElements.define(ELEMENT, EffiHavexAdvisoryPanel);

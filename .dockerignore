@@ -1,0 +1,8 @@
+**
+!Dockerfile
+!ehx_worker/
+!ehx_worker/*.py
+!custom_components/
+!custom_components/effihavex_ai/
+!custom_components/effihavex_ai/ehx_core/
+!custom_components/effihavex_ai/ehx_core/*.py

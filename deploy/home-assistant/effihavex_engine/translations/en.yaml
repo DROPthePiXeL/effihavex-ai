@@ -1,0 +1,13 @@
+configuration:
+  enable_private_tls:
+    name: Enable private TLS
+    description: Allow the configured same-host Core peer using this app's dedicated certificate and key.
+  same_host_peer:
+    name: Core peer IPv4 address
+    description: Literal private IPv4 address of the one allowed Core peer. Required when private TLS is enabled.
+  workers:
+    name: Concurrent CPU jobs
+    description: Maximum concurrent jobs. The engine validates this against the capacity available to the app.
+  log_level:
+    name: Log level
+    description: Minimum severity for engine messages. INFO includes the version and startup status.

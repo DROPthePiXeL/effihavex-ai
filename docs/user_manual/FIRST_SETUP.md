@@ -1,0 +1,79 @@
+# First setup with live Home Assistant sensors
+
+Install the integration on the test Home Assistant instance following the
+[local installation steps](../../README.md#try-the-integration). Sign in as an
+administrator and open **EffiHavex AI** in the sidebar. The initial setting
+can be Monitor.
+
+## If EffiHavex AI is missing from the sidebar
+
+1. Open **Settings → Devices & services → Integrations → EffiHavex AI**
+   and check the version below its name. The sidebar panel first shipped
+   in version 0.4.0. Use the latest integration ZIP to update from 0.3.x
+   or 0.4.0. Back up the configuration, replace the integration directory
+   under `custom_components/effihavex_ai`, then restart Home Assistant
+   Core. The installed files should include `manifest.json` and
+   `panel/advisory-panel.js` directly under that directory and its
+   `panel/` subdirectory respectively. The existing config entry is
+   reused after restart.
+2. Sign in with a Home Assistant administrator account and open
+   `/effihavex-ai` on your usual Home Assistant address. The integration
+   page can also show an **Open EffiHavex AI** button when the panel has
+   been registered for that account.
+3. If the direct address opens, restore the shortcut using **Profile →
+   Appearance → Edit sidebar**. [Home Assistant sidebar instructions](https://www.home-assistant.io/dashboards/customizing-the-sidebar/)
+4. If the direct address fails for an administrator, check **Settings →
+   System → Logs** for `effihavex_ai`. Since 0.4.1 the integration diagnostics
+   also report the server-side `data.panel.status`. It can be
+   `registered`, `waiting_for_frontend`, or `registration_failed`. Share
+   the installed version, status and any single relevant log line when
+   troubleshooting.
+
+## Set up recommendations
+
+1. In **Settings**, choose how your grid connection reports power.
+   **One signed power sensor** uses the direction you set as positive.
+   Check its sign against a known import or export period.
+   **Separate import and export measurements** uses two distinct sensors
+   for the same connection. Each reports a nonnegative power magnitude.
+   A cumulative energy counter in kWh has a different purpose. Select
+   instantaneous power sensors in W or kW.
+2. With separate sensors, check that they report within 10 seconds of
+   one another. The panel shows each measured direction and calculates
+   net power as import minus export. Existing single-sensor settings
+   remain valid after updating.
+3. For a flexible load, enter its expected additional draw and a reserve in
+   kW. A recommendation becomes possible when measured export covers both.
+   For a battery, also select battery power and state of charge, verify power
+   direction, and enter usable capacity, SOC bounds, power caps and discharge
+   efficiency for the battery. The proposal expresses an absolute AC setpoint
+   magnitude with a charge or discharge direction.
+4. Enable advisory, preview the revision and apply. The readiness report
+   explains missing or stale inputs. For battery recommendations, all
+   required grid, battery power, and SOC measurements must report within
+   10 seconds of each other.
+5. Read the proposal and its expiry. You can acknowledge having acted
+   independently or reject the proposal. The journal labels the acknowledgment
+   as an administrator report. It also shows evaluations without a proposal.
+
+The freshness window uses the time each state was reported to Home
+Assistant. Check the source integration's reporting behavior during setup.
+The software stop in the panel suspends advisory and stops the virtual
+gateway. The stop state survives an integration reload. It has no connection
+to external equipment shutdown procedures.
+
+## Check Recorder coverage
+
+Open **Monitor → Recorder history coverage → Check history**. This reads
+hourly statistics from the previous 168 completed hours for the saved
+measurements. It shows an available-hour count for each role. A power or
+SOC entity needs compatible long-term measurement statistics in Recorder
+to contribute. Zero hours can mean the sensor is new or lacks compatible
+statistics. Live recommendations use their own readiness check and work
+with Recorder unavailable. [Home Assistant long-term statistics](https://www.home-assistant.io/docs/configuration/long-term-statistics/).
+
+## Set up electricity prices
+
+Use the **Tariffs** view to configure manual or entity-sourced import and
+export prices. [Tariff profiles](TARIFF_PROFILES.md) explains accepted
+units, freshness and the indicative cost estimate.

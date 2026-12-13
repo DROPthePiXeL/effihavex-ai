@@ -1,0 +1,9 @@
+{
+  "manifest_schema_version": 1,
+  "product_version": "0.8.1",
+  "build_id": "dev-0.8.1",
+  "non_actuating": true,
+  "channel": "developer",
+  "project_license": "UNDECIDED",
+  "publication_authorized": false
+}

@@ -1,0 +1,103 @@
+/* EffiHavex Light, token schema 1 */
+:host {
+  --ehx-page-background: #F7F4ED;
+  --ehx-card-background: #FFFFFF;
+  --ehx-sidebar-background: #EAE3D4;
+  --ehx-navigation-background: #F0EBDF;
+  --ehx-text-primary: #1C2340;
+  --ehx-text-secondary: #5E6485;
+  --ehx-accent-primary: #3B3FD8;
+  --ehx-data-measured: #3B3FD8;
+  --ehx-data-estimated: #A64F00;
+  --ehx-data-forecast: #0B7A84;
+  --ehx-data-simulated: #9B2D8E;
+  --ehx-status-success: #1F9D63;
+  --ehx-status-critical: #C62B3A;
+  --ehx-status-warning: #85500B;
+  --ehx-status-information: #384D99;
+  --ehx-success-text: #166B43;
+  --ehx-critical-text: #9C2033;
+  --ehx-critical-surface: #FBEAEC;
+  --ehx-on-accent: #FFFFFF;
+  --ehx-hover: #EAEAFF;
+  --ehx-active: #2A2EA9;
+  --ehx-selected: #E5E5FF;
+  --ehx-disabled-text: #6A6C80;
+  --ehx-border: #D8D1C4;
+  --ehx-input-border: #82819A;
+  --ehx-shadow: 0 2px 6px #1C23400D;
+  --ehx-card-radius: 12px;
+  --ehx-spacing-base: 8px;
+  color-scheme: light;
+}
+
+.shell {
+  --ehx-focus: var(--ehx-accent-primary);
+  --ehx-input-background: var(--ehx-card-background);
+  --ehx-tooltip: var(--ehx-text-primary);
+  --ehx-chart-grid: var(--ehx-border);
+}
+
+.shell[data-theme="ha"] {
+  --ehx-page-background: var(--primary-background-color);
+  --ehx-card-background: var(--card-background-color, var(--secondary-background-color));
+  --ehx-sidebar-background: var(--sidebar-background-color, var(--card-background-color));
+  --ehx-navigation-background: var(--secondary-background-color);
+  --ehx-text-primary: var(--primary-text-color);
+  --ehx-text-secondary: var(--secondary-text-color);
+  --ehx-accent-primary: var(--primary-color, #3B3FD8);
+  --ehx-on-accent: var(--text-primary-color, #FFFFFF);
+  --ehx-success-text: var(--primary-text-color);
+  --ehx-critical-text: var(--primary-text-color);
+  --ehx-critical-surface: var(--secondary-background-color);
+  --ehx-status-warning: var(--primary-text-color);
+  --ehx-hover: var(--secondary-background-color);
+  --ehx-selected: var(--secondary-background-color);
+  --ehx-active: var(--primary-color, #3B3FD8);
+  --ehx-input-border: var(--secondary-text-color);
+  --ehx-border: var(--divider-color);
+  color-scheme: normal;
+}
+
+.shell[data-theme="dark"] {
+  --ehx-page-background: #191B30;
+  --ehx-card-background: #212440;
+  --ehx-sidebar-background: #242744;
+  --ehx-navigation-background: #282B4E;
+  --ehx-text-primary: #F6F2E9;
+  --ehx-text-secondary: #C4C7E4;
+  --ehx-accent-primary: #B5B6FF;
+  --ehx-data-measured: #B5B6FF;
+  --ehx-on-accent: #191B30;
+  --ehx-success-text: #9AE5BC;
+  --ehx-critical-text: #FFB6BD;
+  --ehx-critical-surface: #451F38;
+  --ehx-status-warning: #FED390;
+  --ehx-hover: #353867;
+  --ehx-selected: #353867;
+  --ehx-active: #D4D4FF;
+  --ehx-border: #454964;
+  --ehx-input-border: #A4A7C9;
+  color-scheme: dark;
+}
+
+.shell[data-theme="contrast"] {
+  --ehx-page-background: #FFFFFF;
+  --ehx-card-background: #FFFFFF;
+  --ehx-sidebar-background: #FFFFFF;
+  --ehx-navigation-background: #FFFFFF;
+  --ehx-text-primary: #000000;
+  --ehx-text-secondary: #202020;
+  --ehx-accent-primary: #18188A;
+  --ehx-data-measured: #18188A;
+  --ehx-on-accent: #FFFFFF;
+  --ehx-success-text: #075326;
+  --ehx-critical-text: #820E23;
+  --ehx-status-warning: #5E3600;
+  --ehx-hover: #F0F0FA;
+  --ehx-selected: #E4E4FF;
+  --ehx-active: #101045;
+  --ehx-border: #202020;
+  --ehx-input-border: #202020;
+  --ehx-shadow: none;
+}

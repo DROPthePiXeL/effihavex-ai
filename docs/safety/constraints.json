@@ -1,0 +1,379 @@
+{
+  "schema_version": 1,
+  "specification": "EHX-MDP-003 v1.3",
+  "qualification_scope": "E01 simulated virtual load with supplemental static isolation checks",
+  "constraints": [
+    {
+      "id": "EHX-S01",
+      "scope": "Operating mode",
+      "source": "EHX-MDP-003 §13 EHX-216, §§15.1 and 15.9",
+      "severity": "hard",
+      "rationale": "Allow virtual dispatch only in Simulation. The state machine rejects transitions into Assisted Control and Autonomous Control.",
+      "applicable_device_classes": [
+        "virtual_load"
+      ],
+      "implementation": "custom_components/effihavex_ai/safety.py::SafetyManager.validate",
+      "positive_tests": [
+        "tests/test_foundation.py::SafetyTests::test_only_simulation_can_dispatch_and_leave_safe"
+      ],
+      "negative_tests": [
+        "tests/test_foundation.py::SafetyTests::test_only_simulation_can_dispatch_and_leave_safe",
+        "tests/test_foundation.py::SafetyTests::test_generated_scope_revision_availability_lease_and_value_cases",
+        "tests/test_foundation.py::SafetyTests::test_authorization_artifact_is_immutable_and_grants_no_device_access"
+      ],
+      "status": "simulation_tested"
+    },
+    {
+      "id": "EHX-S02",
+      "scope": "Emergency stop",
+      "source": "EHX-MDP-003 §15.12",
+      "severity": "hard",
+      "rationale": "Latch the in-memory stop, release the virtual load and reject new commands in that runtime.",
+      "applicable_device_classes": [
+        "virtual_load"
+      ],
+      "implementation": "custom_components/effihavex_ai/safety.py::ExecutionGateway.emergency_stop",
+      "positive_tests": [
+        "tests/test_foundation.py::SafetyTests::test_only_simulation_can_dispatch_and_leave_safe"
+      ],
+      "negative_tests": [
+        "tests/test_foundation.py::SafetyTests::test_only_simulation_can_dispatch_and_leave_safe"
+      ],
+      "status": "simulation_tested"
+    },
+    {
+      "id": "EHX-S03",
+      "scope": "Virtual device, owner and command scope",
+      "source": "EHX-MDP-003 §§15.1, 15.2 and 15.10",
+      "severity": "hard",
+      "rationale": "Require virtual_load, simulation ownership and the load_enable command class. The gateway constructor requires the built-in simulated actuator.",
+      "applicable_device_classes": [
+        "virtual_load"
+      ],
+      "implementation": "custom_components/effihavex_ai/safety.py::SafetyManager.validate",
+      "positive_tests": [
+        "tests/test_foundation.py::SafetyTests::test_generated_scope_revision_availability_lease_and_value_cases"
+      ],
+      "negative_tests": [
+        "tests/test_foundation.py::SafetyTests::test_generated_scope_revision_availability_lease_and_value_cases",
+        "tests/test_foundation.py::SafetyTests::test_replay_budget_and_expiry"
+      ],
+      "status": "partially_simulation_tested",
+      "pending_tests": [
+        "Scope mismatch for owner and command class independently of device ID"
+      ]
+    },
+    {
+      "id": "EHX-S04",
+      "scope": "Configuration revision",
+      "source": "EHX-MDP-003 §§15.1 and 15.9",
+      "severity": "hard",
+      "rationale": "Match the lease revision to the active configuration before accepting a write.",
+      "applicable_device_classes": [
+        "virtual_load"
+      ],
+      "implementation": "custom_components/effihavex_ai/safety.py::SafetyManager.validate",
+      "positive_tests": [
+        "tests/test_foundation.py::SafetyTests::test_replay_budget_and_expiry",
+        "tests/test_foundation.py::SafetyTests::test_generated_scope_revision_availability_lease_and_value_cases"
+      ],
+      "negative_tests": [
+        "tests/test_foundation.py::SafetyTests::test_replay_budget_and_expiry",
+        "tests/test_foundation.py::SafetyTests::test_generated_scope_revision_availability_lease_and_value_cases"
+      ],
+      "status": "simulation_tested"
+    },
+    {
+      "id": "EHX-S05",
+      "scope": "Lease window",
+      "source": "EHX-MDP-003 §§15.1, 15.2 and 15.5",
+      "severity": "hard",
+      "rationale": "Require issuance at or before dispatch and exclusive expiry afterward. Cap lease duration at five minutes.",
+      "applicable_device_classes": [
+        "virtual_load"
+      ],
+      "implementation": "custom_components/effihavex_ai/safety.py::SafetyManager.validate",
+      "positive_tests": [
+        "tests/test_foundation.py::SafetyTests::test_replay_budget_and_expiry",
+        "tests/test_foundation.py::SafetyTests::test_generated_scope_revision_availability_lease_and_value_cases"
+      ],
+      "negative_tests": [
+        "tests/test_foundation.py::SafetyTests::test_replay_budget_and_expiry",
+        "tests/test_foundation.py::SafetyTests::test_generated_scope_revision_availability_lease_and_value_cases"
+      ],
+      "status": "partially_simulation_tested",
+      "pending_tests": [
+        "Explicit future issuance and overlong lease cases"
+      ]
+    },
+    {
+      "id": "EHX-S06",
+      "scope": "Command identity and deduplication",
+      "source": "EHX-MDP-003 §§15.2 and 15.8",
+      "severity": "hard",
+      "rationale": "Refuse a command ID or idempotency key already recorded within the simulated rolling write window.",
+      "applicable_device_classes": [
+        "virtual_load"
+      ],
+      "implementation": "custom_components/effihavex_ai/safety.py::ExecutionGateway.submit",
+      "positive_tests": [
+        "tests/test_foundation.py::SafetyTests::test_replay_budget_and_expiry"
+      ],
+      "negative_tests": [
+        "tests/test_foundation.py::SafetyTests::test_replay_budget_and_expiry"
+      ],
+      "status": "partially_simulation_tested",
+      "pending_tests": [
+        "Independently change just the command ID or just the idempotency key on replay"
+      ]
+    },
+    {
+      "id": "EHX-S07",
+      "scope": "Virtual device availability",
+      "source": "EHX-MDP-003 §15.1",
+      "severity": "hard",
+      "rationale": "Require the simulated actuator to report available before dispatch.",
+      "applicable_device_classes": [
+        "virtual_load"
+      ],
+      "implementation": "custom_components/effihavex_ai/safety.py::SafetyManager.validate",
+      "positive_tests": [
+        "tests/test_foundation.py::SafetyTests::test_generated_scope_revision_availability_lease_and_value_cases"
+      ],
+      "negative_tests": [
+        "tests/test_foundation.py::SafetyTests::test_generated_scope_revision_availability_lease_and_value_cases"
+      ],
+      "status": "simulation_tested"
+    },
+    {
+      "id": "EHX-S08",
+      "scope": "Virtual write budget",
+      "source": "EHX-MDP-003 §§15.2 and 15.8",
+      "severity": "hard",
+      "rationale": "Limit accepted writes over a rolling 24-hour window. The constructor accepts a budget from 1 through 4,096, with 1,024 as the default.",
+      "applicable_device_classes": [
+        "virtual_load"
+      ],
+      "implementation": "custom_components/effihavex_ai/safety.py::ExecutionGateway.submit",
+      "positive_tests": [
+        "tests/test_foundation.py::SafetyTests::test_replay_budget_and_expiry"
+      ],
+      "negative_tests": [
+        "tests/test_foundation.py::SafetyTests::test_replay_budget_and_expiry"
+      ],
+      "status": "simulation_tested"
+    },
+    {
+      "id": "EHX-S09",
+      "scope": "Virtual command value",
+      "source": "EHX-MDP-003 §15.1",
+      "severity": "hard",
+      "rationale": "Accept only a Boolean load state. Reject integer substitutes and other value types.",
+      "applicable_device_classes": [
+        "virtual_load"
+      ],
+      "implementation": "custom_components/effihavex_ai/safety.py::SafetyManager.validate",
+      "positive_tests": [
+        "tests/test_foundation.py::SafetyTests::test_generated_scope_revision_availability_lease_and_value_cases"
+      ],
+      "negative_tests": [
+        "tests/test_foundation.py::SafetyTests::test_generated_scope_revision_availability_lease_and_value_cases"
+      ],
+      "status": "simulation_tested"
+    },
+    {
+      "id": "EHX-S10",
+      "scope": "Simulated state verification",
+      "source": "EHX-MDP-003 §15.2",
+      "severity": "hard",
+      "rationale": "Check the actual simulated state immediately after assignment before recording an applied decision.",
+      "applicable_device_classes": [
+        "virtual_load"
+      ],
+      "implementation": "custom_components/effihavex_ai/safety.py::ExecutionGateway.submit",
+      "positive_tests": [
+        "tests/test_foundation.py::SafetyTests::test_replay_budget_and_expiry"
+      ],
+      "negative_tests": [],
+      "status": "positive_test_only",
+      "pending_tests": [
+        "Inject a readback mismatch once a realistic verified-state fault seam exists"
+      ]
+    },
+    {
+      "id": "EHX-S11",
+      "scope": "Backward dispatch clock",
+      "source": "EHX-MDP-003 §§15.1 and 26.1",
+      "severity": "hard",
+      "rationale": "Reject submissions timestamped before the newest observed submission, preserving the rolling write budget across a backward time jump.",
+      "applicable_device_classes": [
+        "virtual_load"
+      ],
+      "implementation": "custom_components/effihavex_ai/safety.py::ExecutionGateway.submit",
+      "positive_tests": [
+        "tests/test_foundation.py::SafetyTests::test_replay_budget_and_expiry"
+      ],
+      "negative_tests": [
+        "tests/test_foundation.py::SafetyTests::test_replay_budget_and_expiry"
+      ],
+      "status": "simulation_tested"
+    }
+  ],
+  "isolation_checks": [
+    {
+      "invariant_ids": [
+        "I1",
+        "I4",
+        "I5"
+      ],
+      "source": "EHX-MDP-003 §§7.4 and 15.10",
+      "tests": [
+        "tests/test_architecture.py::DependencyBoundaries::test_worker_and_shared_core_have_no_ha_or_control_imports",
+        "tests/test_architecture.py::DependencyBoundaries::test_integration_has_no_worker_imports_or_ha_service_dispatch",
+        "tests/test_foundation.py::BlockGraphTests::test_cycle_missing_wrong_units_and_proposal_boundary"
+      ],
+      "rationale": "Static tests check imports and Home Assistant service-call syntax. Runtime tests permit only the built-in simulated actuator. Graph validation permits proposal-only outputs."
+    }
+  ],
+  "physical_qualification": {
+    "status": "pending",
+    "requirements": [
+      {
+        "id": "15.1.authorization",
+        "scope": "Authorization, scope and control ownership",
+        "source": "EHX-MDP-003 §§15.1, 15.2, 15.5, 15.7 and 15.9",
+        "severity": "hard",
+        "rationale": "Bind physical control to the active approved owner, device, command scope, limits and configuration revision.",
+        "applicable_device_classes": [
+          "A",
+          "B",
+          "C"
+        ],
+        "status": "physical_qualification_pending",
+        "positive_tests": [],
+        "negative_tests": [],
+        "planned_positive_test": "Dispatch an approved, qualified command within its active scope and revalidate it before dispatch.",
+        "planned_negative_test": "Revoke approval, change profiles or ownership, or submit an obsolete, expired, conflicting or duplicated command."
+      },
+      {
+        "id": "15.1.measurement",
+        "scope": "Critical readings and device communication",
+        "source": "EHX-MDP-003 §15.1 and §13 EHX-215",
+        "severity": "hard",
+        "rationale": "Require fresh, valid, mapped sensor evidence and current device communication for dependent physical commands.",
+        "applicable_device_classes": [
+          "A",
+          "B",
+          "C"
+        ],
+        "status": "physical_qualification_pending",
+        "positive_tests": [],
+        "negative_tests": [],
+        "planned_positive_test": "Accept a qualified command using available, fresh, valid measurements and the confirmed device mapping.",
+        "planned_negative_test": "Lose device communication or supply missing, stale, invalid or incorrectly mapped critical data."
+      },
+      {
+        "id": "15.1.limits",
+        "scope": "Device, BMS, electrical, thermal and grid limits",
+        "source": "EHX-MDP-003 §§15.1 and 15.3",
+        "severity": "hard",
+        "rationale": "Keep physical requests within every applicable device-profile and infrastructure constraint.",
+        "applicable_device_classes": [
+          "A",
+          "B",
+          "C"
+        ],
+        "status": "physical_qualification_pending",
+        "positive_tests": [],
+        "negative_tests": [],
+        "planned_positive_test": "Dispatch a qualified setpoint within all live limits.",
+        "planned_negative_test": "Submit requests outside a manufacturer, BMS, grid, electrical, thermal or allowed-setpoint bound."
+      },
+      {
+        "id": "15.1.timing",
+        "scope": "Minimum operating times and physical write limits",
+        "source": "EHX-MDP-003 §§15.1, 15.3 and 15.8",
+        "severity": "hard",
+        "rationale": "Respect minimum run time, minimum downtime, write-rate limits and flash-backed register protections.",
+        "applicable_device_classes": [
+          "A",
+          "B",
+          "C"
+        ],
+        "status": "physical_qualification_pending",
+        "positive_tests": [],
+        "negative_tests": [],
+        "planned_positive_test": "Dispatch within timing and device write budgets.",
+        "planned_negative_test": "Try early restart, premature shutdown or an excessive write rate."
+      },
+      {
+        "id": "15.2.confirmation",
+        "scope": "Physical dispatch, acknowledgement and confirmation",
+        "source": "EHX-MDP-003 §15.2",
+        "severity": "hard",
+        "rationale": "Trace each dispatch and verify physical state using the qualified mechanism in the device profile.",
+        "applicable_device_classes": [
+          "A",
+          "B",
+          "C"
+        ],
+        "status": "physical_qualification_pending",
+        "positive_tests": [],
+        "negative_tests": [],
+        "planned_positive_test": "Observe a confirmed physical state change with a complete audit trail.",
+        "planned_negative_test": "Exercise a gateway acknowledgement without state confirmation, loss of communication, or retry exhaustion."
+      },
+      {
+        "id": "15.4.recovery",
+        "scope": "Independent fallback and conditional restoration",
+        "source": "EHX-MDP-003 §§15.4 to 15.6",
+        "severity": "hard",
+        "rationale": "Qualify fallback for each capability and restore captured settings only when ownership and current conditions permit.",
+        "applicable_device_classes": [
+          "A",
+          "B",
+          "C"
+        ],
+        "status": "physical_qualification_pending",
+        "positive_tests": [],
+        "negative_tests": [],
+        "planned_positive_test": "Verify recovery independently after loss of Home Assistant and confirm restoration under unchanged ownership and safety conditions.",
+        "planned_negative_test": "Remove communications, invalidate a watchdog or change settings manually before restoration."
+      },
+      {
+        "id": "15.7.override",
+        "scope": "Manual changes and conflicting controllers",
+        "source": "EHX-MDP-003 §§15.6 and 15.7",
+        "severity": "hard",
+        "rationale": "Respect manual overrides and isolate a capability when control ownership becomes uncertain.",
+        "applicable_device_classes": [
+          "A",
+          "B",
+          "C"
+        ],
+        "status": "physical_qualification_pending",
+        "positive_tests": [],
+        "negative_tests": [],
+        "planned_positive_test": "Release control safely after a legitimate override and preserve the user setting.",
+        "planned_negative_test": "Inject another controller write or an unexpected state change with uncertain attribution."
+      },
+      {
+        "id": "15.12.stop",
+        "scope": "Physical software stop policy, cancellation and authorization revocation",
+        "source": "EHX-MDP-003 §15.12",
+        "severity": "hard",
+        "rationale": "Block pending and new dispatches and apply the configured qualified release policy.",
+        "applicable_device_classes": [
+          "A",
+          "B",
+          "C"
+        ],
+        "status": "physical_qualification_pending",
+        "positive_tests": [],
+        "negative_tests": [],
+        "planned_positive_test": "Stop a qualified supervised pilot and verify revocation, cancellation, release and audit.",
+        "planned_negative_test": "Interrupt software or communications mid-command and verify the independently qualified recovery behavior."
+      }
+    ]
+  }
+}

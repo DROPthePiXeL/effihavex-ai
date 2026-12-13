@@ -1,0 +1,908 @@
+"""Exercise the component through the official Home Assistant harness."""
+
+from asyncio import Event
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
+import json
+from unittest.mock import patch
+
+import pytest
+
+pytest.importorskip("pytest_homeassistant", reason="requires the Home Assistant test environment")
+
+from homeassistant.components import websocket_api
+from homeassistant.components.frontend import (
+    DATA_PANELS,
+    DATA_PANELS_CONFIG,
+    async_panel_exists,
+    websocket_get_panels,
+)
+from homeassistant.components.recorder.models import StatisticMeanType
+from homeassistant.components.recorder.statistics import async_import_statistics
+from homeassistant.config_entries import SOURCE_USER, ConfigEntryState
+from homeassistant.const import EVENT_COMPONENT_LOADED, STATE_ON, STATE_UNAVAILABLE
+from homeassistant.core import HomeAssistant
+from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import device_registry as dr, entity_registry as er
+from homeassistant.setup import EventComponentLoaded, async_setup_component
+from homeassistant.util import dt as dt_util
+from pytest_homeassistant.common import MockConfigEntry
+from pytest_homeassistant.components.recorder.common import async_recorder_block_till_done
+
+from custom_components.effihavex_ai.const import (
+    CONFIG_MINOR_VERSION,
+    CONF_ADVISORY,
+    CONF_OPERATING_MODE,
+    CONF_RESOURCE_PROFILE,
+    CONF_SIMULATION_STEP,
+    CONF_SOURCES,
+    CONF_TARIFFS,
+    CONF_TARIFFS_SAVED_AT,
+    DOMAIN,
+    RESOURCE_PROFILES,
+)
+from custom_components.effihavex_ai.diagnostics import async_get_config_entry_diagnostics
+from custom_components.effihavex_ai.advisory_panel import PANEL_ASSET_PATH, PANEL_PATH
+from custom_components.effihavex_ai.ehx_core import QualityFlag, TimeInterval, Unit
+from custom_components.effihavex_ai.ehx_core.compute_capability import ComputeCapabilityReport, GIB
+from custom_components.effihavex_ai.sources import discover_sources
+from custom_components.effihavex_ai.storage import OperationalStore
+from custom_components.effihavex_ai.switch import VirtualLoadSwitch
+
+pytestmark = pytest.mark.asyncio
+
+
+async def _advisory_call(client, command, **arguments):
+    await client.send_json_auto_id({"type": f"{DOMAIN}/advisory/{command}", **arguments})
+    return await client.receive_json()
+
+
+async def _configure_advisory(client, **settings):
+    preview = await _advisory_call(client, "preview", settings=settings)
+    assert preview["success"], preview
+    result = await _advisory_call(client, "configure", preview_id=preview["result"]["preview_id"])
+    assert result["success"], result
+    return result["result"]
+
+
+async def _tariff_call(client, command, **arguments):
+    await client.send_json_auto_id({"type": f"{DOMAIN}/tariff/{command}", **arguments})
+    return await client.receive_json()
+
+
+def _tariff_settings(*profiles, active="home"):
+    return {"schema_version": 1, "profiles": list(profiles), "active_profile_id": active}
+
+
+def _tariff_profile(profile_id="home", *, import_value="0.75", export_entity_id="sensor.export_price"):
+    return {
+        "id": profile_id, "name": profile_id.capitalize(), "currency": "PLN", "max_age_seconds": 30,
+        "import_price": {"mode": "manual", "value": import_value, "entity_id": None},
+        "export_price": {"mode": "entity", "value": None, "entity_id": export_entity_id},
+    }
+
+
+async def _save_tariff(client, revision, settings):
+    preview = await _tariff_call(client, "preview", configuration_revision=revision, settings=settings)
+    assert preview["success"], preview
+    result = await _tariff_call(client, "configure", preview_id=preview["result"]["preview_id"])
+    assert result["success"], result
+    return result["result"]
+
+
+@pytest.fixture
+def hass_config_dir(hass_tmp_config_dir):
+    return hass_tmp_config_dir
+
+
+def _entity_id(hass, entry, platform, key):
+    entity_id = er.async_get(hass).async_get_entity_id(platform, DOMAIN, f"{entry.entry_id}:{key}")
+    assert entity_id is not None, (platform, key)
+    return entity_id
+
+
+@pytest.fixture
+def settings():
+    return {
+        CONF_OPERATING_MODE: "monitor",
+        CONF_RESOURCE_PROFILE: "balanced",
+        CONF_SIMULATION_STEP: 15,
+    }
+
+
+async def test_user_flow_defaults_validation_uniqueness_and_diagnostics(hass: HomeAssistant, settings) -> None:
+    form = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_USER})
+    assert form["type"] is FlowResultType.FORM
+    defaults = form["data_schema"]({})
+    assert defaults[CONF_RESOURCE_PROFILE] in [profile.value for profile in RESOURCE_PROFILES]
+    assert defaults[CONF_OPERATING_MODE] == settings[CONF_OPERATING_MODE]
+    assert defaults[CONF_SIMULATION_STEP] == settings[CONF_SIMULATION_STEP]
+
+    invalid = await hass.config_entries.flow.async_configure(
+        form["flow_id"], {**settings, CONF_SIMULATION_STEP: 12.5}
+    )
+    assert invalid["type"] is FlowResultType.FORM
+    assert invalid["errors"] == {"base": "invalid_settings"}
+
+    result = await hass.config_entries.flow.async_configure(form["flow_id"], settings)
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    await hass.async_block_till_done()
+    entry = result["result"]
+    assert entry.state is ConfigEntryState.LOADED
+
+    duplicate = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_USER})
+    assert duplicate["type"] is FlowResultType.ABORT
+    assert duplicate["reason"] in {"already_configured", "single_instance_allowed"}
+
+    snapshot = await async_get_config_entry_diagnostics(hass, entry)
+    assert snapshot["settings"] == settings
+    assert 0 < snapshot["resource_targets"]["ram_mb"] <= 768
+    assert snapshot["compute_capabilities"]["schema_version"] == 1
+    assert snapshot["tier_b_required_for_profile"] is True
+    assert snapshot["physical_control_supported"] is False
+    assert snapshot["worker_configured"] is False
+    assert snapshot["virtual_load"] is None
+    assert snapshot["panel"] == {"path": "/effihavex-ai", "status": "waiting_for_frontend"}
+
+
+async def test_hardware_recommendation_allows_low_override_and_local_simulation(hass: HomeAssistant) -> None:
+    report = ComputeCapabilityReport("amd64", 16, physical_cores=8, memory_bytes=32 * GIB)
+    with (
+        patch("custom_components.effihavex_ai.config_flow.detect_compute_capabilities", return_value=report),
+        patch("custom_components.effihavex_ai.ehx_core.compute_capability.detect_compute_capabilities",
+              return_value=report),
+    ):
+        form = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_USER})
+        assert form["data_schema"]({})[CONF_RESOURCE_PROFILE] == "extended"
+        result = await hass.config_entries.flow.async_configure(form["flow_id"], {
+            CONF_OPERATING_MODE: "simulation", CONF_RESOURCE_PROFILE: "low", CONF_SIMULATION_STEP: 15,
+        })
+        await hass.async_block_till_done()
+    entry = result["result"]
+    snapshot = await async_get_config_entry_diagnostics(hass, entry)
+    assert snapshot["recommended_resource_profile"] == "extended"
+    assert snapshot["effective_resource_profile"] == "low"
+    assert snapshot["tier_b_required_for_profile"] is False
+    runtime = entry.runtime_data
+    assert runtime.apply_virtual_surplus(1.0, 0) is None
+    assert runtime.apply_virtual_surplus(2.0, 0.1).accepted
+    assert runtime.simulation.load_on
+    assert runtime.apply_virtual_surplus(0.5, 0.1).accepted
+    assert not runtime.simulation.load_on
+
+
+async def test_native_entities_execute_only_virtual_commands_and_lifecycle(hass: HomeAssistant, settings) -> None:
+    entry = MockConfigEntry(domain=DOMAIN, data=settings, minor_version=CONFIG_MINOR_VERSION)
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    mode = _entity_id(hass, entry, "select", CONF_OPERATING_MODE)
+    profile = _entity_id(hass, entry, "select", CONF_RESOURCE_PROFILE)
+    step = _entity_id(hass, entry, "number", CONF_SIMULATION_STEP)
+    switch = _entity_id(hass, entry, "switch", "virtual_load_switch")
+    advance = _entity_id(hass, entry, "button", "advance_simulation")
+    energy = _entity_id(hass, entry, "sensor", "simulated_energy")
+    power = _entity_id(hass, entry, "sensor", "simulated_power")
+    clock = _entity_id(hass, entry, "sensor", "simulation_time")
+    physical_control_locked = _entity_id(hass, entry, "binary_sensor", "physical_control_locked")
+
+    devices = dr.async_get(hass)
+    hub = devices.async_get_device_by_identifier((DOMAIN, entry.entry_id), entry.entry_id)
+    virtual = devices.async_get_device_by_identifier((DOMAIN, f"{entry.entry_id}:virtual_load"), entry.entry_id)
+    assert hub is not None and virtual is not None and virtual.via_device_id == hub.id
+    assert hass.states.get(physical_control_locked).state == STATE_ON
+    assert hass.states.get(switch).state == STATE_UNAVAILABLE
+    assert hass.states.get(energy).state == STATE_UNAVAILABLE
+
+    with pytest.raises(HomeAssistantError):
+        await hass.services.async_call(
+            "select", "select_option", {"entity_id": mode, "option": "autonomous_control"}, blocking=True
+        )
+    assert hass.states.get(mode).state == "monitor"
+    await hass.services.async_call("switch", "turn_on", {"entity_id": switch}, blocking=True)
+    with pytest.raises(HomeAssistantError) as error:
+        await VirtualLoadSwitch(entry).async_turn_on()
+    assert error.value.translation_key == "operation_unavailable"
+    assert not entry.runtime_data.simulation.load_on
+
+    await hass.services.async_call("select", "select_option", {"entity_id": mode, "option": "simulation"}, blocking=True)
+    await hass.services.async_call("select", "select_option", {"entity_id": profile, "option": "low"}, blocking=True)
+    await hass.services.async_call("number", "set_value", {"entity_id": step, "value": 30}, blocking=True)
+    await hass.services.async_call("switch", "turn_on", {"entity_id": switch}, blocking=True)
+    await hass.services.async_call("button", "press", {"entity_id": advance}, blocking=True)
+
+    assert hass.states.get(switch).state == STATE_ON
+    assert float(hass.states.get(energy).state) == pytest.approx(0.5)
+    assert "state_class" not in hass.states.get(energy).attributes
+    assert float(hass.states.get(power).state) == pytest.approx(1.0)
+    assert hass.states.get(clock).state.startswith("2026-01-01T00:30:00")
+    assert entry.options[CONF_SIMULATION_STEP] == 30
+
+    await hass.services.async_call("select", "select_option", {"entity_id": mode, "option": "monitor"}, blocking=True)
+    assert hass.states.get(switch).state == STATE_UNAVAILABLE
+    assert not entry.runtime_data.simulation.load_on
+    await hass.services.async_call("select", "select_option", {"entity_id": mode, "option": "simulation"}, blocking=True)
+    assert not entry.runtime_data.simulation.load_on
+    assert float(hass.states.get(energy).state) == pytest.approx(0.5)
+
+    previous_runtime = entry.runtime_data
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert previous_runtime.closed
+    assert entry.runtime_data is not previous_runtime
+    assert hass.states.get(mode).state == "simulation"
+    assert hass.states.get(profile).state == "low"
+    assert float(hass.states.get(energy).state) == 0
+    assert not entry.runtime_data.simulation.load_on
+
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert not hasattr(entry, "runtime_data")
+    assert hass.states.get(energy).state == STATE_UNAVAILABLE
+
+
+async def test_options_reload_and_migration_preserves_data(hass: HomeAssistant, settings) -> None:
+    older_settings = {key: value for key, value in settings.items() if key != CONF_SIMULATION_STEP}
+    entry = MockConfigEntry(domain=DOMAIN, data={**older_settings, "unknown": "keep"}, minor_version=1)
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert entry.minor_version == CONFIG_MINOR_VERSION
+    assert entry.data == {**settings, "unknown": "keep"}
+
+    previous_runtime = entry.runtime_data
+    form = await hass.config_entries.options.async_init(entry.entry_id)
+    assert form["type"] is FlowResultType.FORM
+    result = await hass.config_entries.options.async_configure(
+        form["flow_id"], {**settings, CONF_OPERATING_MODE: "simulation", CONF_RESOURCE_PROFILE: "ultra_low"}
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    await hass.async_block_till_done()
+    assert previous_runtime.closed
+    assert entry.runtime_data.simulation_active
+    assert entry.runtime_data.resources.budget.ram_mb == 256
+
+
+async def test_invalid_stored_mode_fails_closed(hass: HomeAssistant, settings) -> None:
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        data={**settings, CONF_OPERATING_MODE: "autonomous_control"},
+        minor_version=CONFIG_MINOR_VERSION,
+    )
+    entry.add_to_hass(hass)
+    assert not await hass.config_entries.async_setup(entry.entry_id)
+    assert entry.state is ConfigEntryState.SETUP_ERROR
+    assert not hasattr(entry, "runtime_data")
+
+
+async def test_live_advisory_uses_current_state_and_keeps_user_report_local(
+    hass: HomeAssistant, settings, hass_ws_client,
+) -> None:
+    entry = MockConfigEntry(domain=DOMAIN, data=settings, minor_version=CONFIG_MINOR_VERSION)
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    hass.states.async_set("sensor.test_grid", "-2600", {"unit_of_measurement": "W"})
+    client = await hass_ws_client()
+    response = await _advisory_call(client, "dashboard")
+    assert response["success"]
+    assert response["result"]["mode"] == "monitor"
+    assert response["result"]["readiness"]["status"] == "blocked"
+    assert any(sensor["entity_id"] == "sensor.test_grid" for sensor in response["result"]["sources"]["power"])
+
+    with patch.object(type(hass.services), "async_call", autospec=True, wraps=type(hass.services).async_call) as call:
+        dashboard = await _configure_advisory(
+            client, enabled=True, grid_entity_id="sensor.test_grid", flexible_load_kw=1.5, margin_kw=0.2,
+        )
+        call.assert_not_called()
+    assert entry.options[CONF_ADVISORY]["grid_entity_id"] == "sensor.test_grid"
+    assert entry.options[CONF_ADVISORY]["schema_version"] == 2
+    assert dashboard["mode"] == "advisory" and dashboard["readiness"]["status"] == "ready"
+    proposal = dashboard["recommendation"]
+    assert proposal["action"] == "enable_flexible_load"
+    assert proposal["proposed_kw"] == 1.5 and proposal["readings"] == {"grid_kw": -2.6}
+
+    for _ in range(2):
+        response = await _advisory_call(client, "record", recommendation_id=proposal["id"],
+                                        disposition="manual_applied")
+        assert response["success"], response
+        assert response["result"]["recommendation"]["disposition"] == "manual_applied"
+    hass.states.async_set("sensor.test_grid", "800", {"unit_of_measurement": "W"})
+    assert (await _advisory_call(client, "dashboard"))["result"]["recommendation"] is None
+    hass.states.async_set("sensor.test_grid", "unavailable", {"unit_of_measurement": "W"})
+    result = await _advisory_call(client, "evaluate")
+    assert result["success"]
+    assert result["result"]["readiness"]["status"] == "blocked"
+    assert result["result"]["recommendation"]["status"] == "unavailable"
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    response = await _advisory_call(client, "dashboard")
+    reports = [item for item in response["result"]["history"] if item["kind"] == "manual_applied"]
+    assert len(reports) == 1 and reports[0]["recommendation_id"] == proposal["id"]
+
+
+async def test_advisory_permissions_preview_staleness_and_persisted_stop(
+    hass: HomeAssistant, settings, hass_ws_client, hass_read_only_access_token,
+) -> None:
+    entry = MockConfigEntry(domain=DOMAIN, data=settings, minor_version=CONFIG_MINOR_VERSION)
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    hass.states.async_set("sensor.test_grid", "-2.6", {"unit_of_measurement": "kW"})
+    admin = await hass_ws_client()
+    viewer = await hass_ws_client(access_token=hass_read_only_access_token)
+    proposed = {"enabled": True, "grid_entity_id": "sensor.test_grid", "flexible_load_kw": 1.5}
+    for command, args in (
+        ("dashboard", {}), ("history", {}), ("preview", {"settings": proposed}),
+        ("configure", {"preview_id": "0" * 32}), ("evaluate", {}),
+        ("record", {"recommendation_id": "0" * 32, "disposition": "dismissed"}),
+        ("stop", {}), ("resume", {}),
+    ):
+        denied = await _advisory_call(viewer, command, **args)
+        assert not denied["success"] and denied["error"]["code"] == "unauthorized"
+    result = await _advisory_call(admin, "configure", settings=proposed)
+    assert not result["success"]
+    preview = await _advisory_call(admin, "preview", settings=proposed)
+    hass.states.async_set("sensor.test_grid", "2.6", {"unit_of_measurement": "kWh"})
+    changed_source = await _advisory_call(admin, "configure", preview_id=preview["result"]["preview_id"])
+    assert not changed_source["success"]
+    assert CONF_ADVISORY not in entry.options
+    hass.states.async_set("sensor.test_grid", "-2.6", {"unit_of_measurement": "kW"})
+    preview = await _advisory_call(admin, "preview", settings=proposed)
+    selector = _entity_id(hass, entry, "select", CONF_OPERATING_MODE)
+    await hass.services.async_call("select", "select_option", {"entity_id": selector, "option": "simulation"},
+                                   blocking=True)
+    changed_mode = await _advisory_call(admin, "configure", preview_id=preview["result"]["preview_id"])
+    assert not changed_mode["success"]
+    preview = await _advisory_call(admin, "preview", settings=proposed)
+    assert preview["result"]["changes"]
+    preview_id = preview["result"]["preview_id"]
+    blocked = await _advisory_call(admin, "stop")
+    assert blocked["success"] and blocked["result"]["stopped"]
+    expired = await _advisory_call(admin, "configure", preview_id=preview_id)
+    assert not expired["success"]
+
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    dashboard = await _configure_advisory(admin, **proposed)
+    assert dashboard["stopped"] and dashboard["recommendation"] is None
+    result = await _advisory_call(admin, "resume")
+    assert result["success"] and not result["result"]["stopped"]
+    assert result["result"]["recommendation"]["status"] == "proposed"
+    assert any(item["kind"] == "advisory_stopped" for item in result["result"]["history"])
+    assert any(item["kind"] == "advisory_resumed" for item in result["result"]["history"])
+
+
+async def test_live_battery_setpoint_uses_power_direction_and_measured_soc(
+    hass: HomeAssistant, settings, hass_ws_client,
+) -> None:
+    entry = MockConfigEntry(domain=DOMAIN, data=settings, minor_version=CONFIG_MINOR_VERSION)
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    hass.states.async_set("sensor.grid", "-1100", {"unit_of_measurement": "W"})
+    hass.states.async_set("sensor.battery", "-0.5", {"unit_of_measurement": "kW"})
+    hass.states.async_set("sensor.soc", "60", {"unit_of_measurement": "%"})
+    client = await hass_ws_client()
+    result = await _configure_advisory(
+        client, enabled=True, strategy="battery", grid_entity_id="sensor.grid", grid_positive_import=False,
+        battery_power_entity_id="sensor.battery", battery_positive_discharge=False,
+        battery_soc_entity_id="sensor.soc", battery_capacity_kwh=10, max_charge_kw=2, max_discharge_kw=2,
+    )
+    assert result["readiness"]["status"] == "ready"
+    proposal = result["recommendation"]
+    assert proposal["action"] == "discharge_battery"
+    assert proposal["proposed_kw"] == pytest.approx(1.4)
+    assert proposal["readings"] == {"grid_kw": 1.1, "battery_kw": 0.5, "battery_soc_percent": 60}
+
+
+async def test_existing_signed_advisory_settings_keep_their_polarity(
+    hass: HomeAssistant, settings, hass_ws_client,
+) -> None:
+    legacy = {"schema_version": 1, "enabled": True, "grid_entity_id": "sensor.grid",
+              "grid_positive_import": False, "flexible_load_kw": 1.2}
+    entry = MockConfigEntry(domain=DOMAIN, data=settings, minor_version=CONFIG_MINOR_VERSION,
+                            options={CONF_OPERATING_MODE: "advisory", CONF_ADVISORY: legacy})
+    entry.add_to_hass(hass)
+    hass.states.async_set("sensor.grid", "1800", {"unit_of_measurement": "W"})
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    client = await hass_ws_client()
+    dashboard = (await _advisory_call(client, "evaluate"))["result"]
+    assert dashboard["settings"]["grid_source_type"] == "signed"
+    assert dashboard["recommendation"]["proposed_kw"] == 1.2
+    assert dashboard["recommendation"]["readings"] == {"grid_kw": -1.8}
+    assert entry.options[CONF_ADVISORY] == legacy
+    history = await _advisory_call(client, "history")
+    assert history["result"]["status"] == "recorder_unavailable"
+    assert dashboard["readiness"]["status"] == "ready"
+
+
+async def test_split_grid_readings_and_fail_closed_when_channels_disagree(
+    hass: HomeAssistant, settings, hass_ws_client,
+) -> None:
+    entry = MockConfigEntry(domain=DOMAIN, data=settings, minor_version=CONFIG_MINOR_VERSION)
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    client = await hass_ws_client()
+    now = datetime.now(UTC)
+    hass.states.async_set("sensor.import_power", "350", {"unit_of_measurement": "W"}, timestamp=now.timestamp())
+    hass.states.async_set("sensor.export_power", "2.15", {"unit_of_measurement": "kW"}, timestamp=now.timestamp())
+    policy = {"enabled": True, "grid_source_type": "split", "grid_import_entity_id": "sensor.import_power",
+              "grid_export_entity_id": "sensor.export_power", "grid_positive_import": False,
+              "flexible_load_kw": 1.5, "margin_kw": 0.2}
+    duplicate = await _advisory_call(client, "preview",
+                                     settings={**policy, "grid_export_entity_id": "sensor.import_power"})
+    assert not duplicate["success"]
+    dashboard = await _configure_advisory(client, **policy)
+    assert dashboard["readiness"]["status"] == "ready"
+    assert dashboard["recommendation"]["action"] == "enable_flexible_load"
+    assert dashboard["recommendation"]["readings"] == {
+        "grid_import_kw": 0.35, "grid_export_kw": 2.15, "grid_kw": -1.8,
+    }
+
+    hass.states.async_set("sensor.import_power", "-100", {"unit_of_measurement": "W"})
+    unavailable = (await _advisory_call(client, "evaluate"))["result"]
+    assert unavailable["recommendation"]["status"] == "unavailable"
+    assert unavailable["readiness"]["issues"][0]["signal"] == "grid_import"
+    hass.states.async_set("sensor.import_power", "350", {"unit_of_measurement": "W"})
+    hass.states.async_set("sensor.export_power", "2.15", {"unit_of_measurement": "kW"},
+                         timestamp=(now - timedelta(seconds=20)).timestamp())
+    unavailable = (await _advisory_call(client, "evaluate"))["result"]
+    assert unavailable["recommendation"]["status"] == "unavailable"
+    assert unavailable["recommendation"]["reason"] == "incoherent_measurements"
+
+
+async def test_history_command_counts_only_configured_recorder_statistics(
+    recorder_mock, hass: HomeAssistant, settings, hass_ws_client,
+) -> None:
+    entry = MockConfigEntry(domain=DOMAIN, data=settings, minor_version=CONFIG_MINOR_VERSION)
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    client = await hass_ws_client()
+    assert (await _advisory_call(client, "history"))["result"]["status"] == "not_configured"
+    for entity_id, value in (("sensor.import_power", "315"), ("sensor.export_power", "520")):
+        hass.states.async_set(entity_id, value, {"unit_of_measurement": "W"})
+    dashboard = await _configure_advisory(
+        client, enabled=False, grid_source_type="split", grid_import_entity_id="sensor.import_power",
+        grid_export_entity_id="sensor.export_power",
+    )
+    hour = datetime.now(UTC).replace(minute=0, second=0, microsecond=0) - timedelta(hours=5)
+    for entity_id in ("sensor.import_power", "sensor.unselected"):
+        async_import_statistics(
+            hass, {"statistic_id": entity_id, "source": "recorder", "name": None, "has_sum": False,
+                   "mean_type": StatisticMeanType.ARITHMETIC, "unit_class": "power", "unit_of_measurement": "W"},
+            [{"start": hour, "mean": 315.0, "min": 300.0, "max": 320.0}],
+        )
+    await async_recorder_block_till_done(hass)
+    hass.states.async_remove("sensor.import_power")
+    result = await _advisory_call(client, "history")
+    assert result["success"], result
+    report = result["result"]
+    assert report["status"] == "checked" and report["expected_buckets"] == 168
+    assert report["configuration_revision"] == dashboard["configuration_revision"]
+    assert report["signals"] == [
+        {"role": "grid_import", "buckets": 1, "first_bucket": hour.isoformat(), "last_bucket": hour.isoformat()},
+        {"role": "grid_export", "buckets": 0, "first_bucket": None, "last_bucket": None},
+    ]
+    with patch("custom_components.effihavex_ai.advisory_runtime.async_read_advisory_history") as read_history:
+        assert (await _advisory_call(client, "history"))["result"] == report
+        read_history.assert_not_called()
+    updated = await _configure_advisory(client)
+    history = (await _advisory_call(client, "history"))["result"]
+    assert history["status"] == "not_configured"
+    assert history["configuration_revision"] == updated["configuration_revision"]
+
+
+async def test_tariff_profile_uses_live_entity_price_and_separate_flow_estimate(
+    hass: HomeAssistant, settings, hass_ws_client,
+) -> None:
+    entry = MockConfigEntry(domain=DOMAIN, data=settings, minor_version=CONFIG_MINOR_VERSION)
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    hass.states.async_set("sensor.utility_import", "2500", {"unit_of_measurement": "W"})
+    hass.states.async_set("sensor.utility_export", "0.5", {"unit_of_measurement": "kW"})
+    hass.states.async_set("sensor.export_price", "-200", {"unit_of_measurement": "PLN/MWh"})
+    hass.states.async_set("input_number.fixed_price", "0.8", {"unit_of_measurement": "zł/kWh"})
+    hass.states.async_set("sensor.total_cost", "1.0", {"unit_of_measurement": "PLN"})
+    await hass.async_block_till_done()
+    client = await hass_ws_client()
+    advisory = await _configure_advisory(
+        client, enabled=False, grid_source_type="split", grid_import_entity_id="sensor.utility_import",
+        grid_export_entity_id="sensor.utility_export",
+    )
+    initial = (await _tariff_call(client, "dashboard"))["result"]
+    assert initial["settings"] == _tariff_settings(active=None)
+    assert initial["quote"] is None and initial["estimate"] is None
+    assert {source["entity_id"] for source in initial["sources"]} == {
+        "sensor.export_price", "input_number.fixed_price",
+    }
+    configured = await _save_tariff(
+        client, initial["configuration_revision"],
+        _tariff_settings(_tariff_profile(), _tariff_profile("second", import_value="-0.15")),
+    )
+    assert configured["quote"]["import_price"]["mode"] == "manual"
+    assert configured["quote"]["import_price"]["value"] == "0.75"
+    assert Decimal(configured["quote"]["export_price"]["value"]) == Decimal("-0.2")
+    assert configured["quote"]["export_price"]["observed_at"] is not None
+    estimate = configured["estimate"]
+    assert estimate["duration_minutes"] == 60
+    expected_expiry = min(hass.states.get(entity).last_reported for entity in (
+        "sensor.utility_import", "sensor.utility_export",
+    )) + timedelta(seconds=90)
+    assert estimate["valid_until"] == expected_expiry.isoformat()
+    assert {key: Decimal(estimate[key]) for key in ("import_kwh", "export_kwh", "import_cost", "export_value", "net_cost")} == {
+        "import_kwh": Decimal("2.5"), "export_kwh": Decimal("0.5"), "import_cost": Decimal("1.875"),
+        "export_value": Decimal("-0.1"), "net_cost": Decimal("1.975"),
+    }
+    assert entry.options[CONF_TARIFFS]["active_profile_id"] == "home"
+    assert (await _advisory_call(client, "dashboard"))["result"]["configuration_revision"] == advisory["configuration_revision"]
+
+    hass.states.async_set("sensor.export_price", "350", {"unit_of_measurement": "PLN/MWh"})
+    updated = (await _tariff_call(client, "dashboard"))["result"]
+    assert Decimal(updated["quote"]["export_price"]["value"]) == Decimal("0.35")
+    assert Decimal(updated["estimate"]["net_cost"]) == Decimal("1.70")
+    assert updated["configuration_revision"] == configured["configuration_revision"]
+
+    hass.states.async_set("sensor.export_price", "0.35", {"unit_of_measurement": "EUR/kWh"})
+    mismatch = (await _tariff_call(client, "dashboard"))["result"]
+    assert mismatch["quote"]["export_price"]["status"] == "currency_mismatch"
+    assert mismatch["estimate"]["export_value"] is None and mismatch["estimate"]["net_cost"] is None
+    assert Decimal(mismatch["estimate"]["import_cost"]) == Decimal("1.875")
+    hass.states.async_set("sensor.utility_export", STATE_UNAVAILABLE, {"unit_of_measurement": "kW"})
+    no_power = (await _tariff_call(client, "dashboard"))["result"]
+    assert no_power["estimate"] is None and no_power["quote"]["import_price"]["status"] == "ready"
+
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    reloaded = (await _tariff_call(client, "dashboard"))["result"]
+    assert reloaded["configuration_revision"] == configured["configuration_revision"]
+    switched = await _save_tariff(
+        client, reloaded["configuration_revision"], {**reloaded["settings"], "active_profile_id": "second"},
+    )
+    assert switched["quote"]["import_price"]["value"] == "-0.15"
+
+
+async def test_tariff_api_requires_admin_revision_and_fresh_prices(
+    hass: HomeAssistant, settings, hass_ws_client, hass_read_only_access_token,
+) -> None:
+    entry = MockConfigEntry(domain=DOMAIN, data=settings, minor_version=CONFIG_MINOR_VERSION)
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    admin = await hass_ws_client()
+    viewer = await hass_ws_client(access_token=hass_read_only_access_token)
+    initial = (await _tariff_call(admin, "dashboard"))["result"]
+    revision = initial["configuration_revision"]
+    catalog = _tariff_settings(_tariff_profile())
+    for command, args in (
+        ("dashboard", {}), ("forecast", {}), ("preview", {"settings": catalog, "configuration_revision": revision}),
+        ("configure", {"preview_id": "0" * 32}),
+    ):
+        denied = await _tariff_call(viewer, command, **args)
+        assert not denied["success"] and denied["error"]["code"] == "unauthorized"
+    first = await _tariff_call(admin, "preview", settings=catalog, configuration_revision=revision)
+    assert first["result"]["quote"]["export_price"]["status"] == "missing"
+    current = await _save_tariff(admin, revision, catalog)
+    stale = await _tariff_call(admin, "configure", preview_id=first["result"]["preview_id"])
+    assert not stale["success"] and stale["error"]["code"] == "stale_configuration"
+    obsolete = await _tariff_call(admin, "preview", settings=catalog, configuration_revision=revision)
+    assert not obsolete["success"] and obsolete["error"]["code"] == "stale_configuration"
+
+    now = datetime.now(UTC)
+    for state, unit, timestamp, expected in (
+        ("0.10", "PLN/kWh", now - timedelta(seconds=31), "stale"),
+        ("0.10", "PLN/kWh", now + timedelta(minutes=5), "future"),
+        ("unavailable", "PLN/kWh", now, "unavailable"),
+        ("0.10", "PLN", now, "invalid_unit"),
+        ("not-a-number", "PLN/kWh", now, "invalid_value"),
+    ):
+        hass.states.async_set("sensor.export_price", state, {"unit_of_measurement": unit}, timestamp=timestamp.timestamp())
+        quote = (await _tariff_call(admin, "dashboard"))["result"]["quote"]["export_price"]
+        assert quote["status"] == expected and quote["value"] is None
+    assert current["settings"]["active_profile_id"] == "home"
+
+
+async def test_tariff_forecast_keeps_live_entity_price_out_of_future_windows(
+    hass: HomeAssistant, settings, hass_ws_client,
+) -> None:
+    entry = MockConfigEntry(domain=DOMAIN, data=settings, minor_version=CONFIG_MINOR_VERSION)
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    hass.states.async_set("sensor.export_price", "0.5", {"unit_of_measurement": "PLN/kWh"})
+    client = await hass_ws_client()
+    no_profile = (await _tariff_call(client, "forecast", hours=2))["result"]
+    assert no_profile["status"] == "unavailable" and no_profile["reason"] == "no_active_profile"
+    initial = (await _tariff_call(client, "dashboard"))["result"]
+    saved = await _save_tariff(client, initial["configuration_revision"], _tariff_settings(_tariff_profile()))
+    assert saved["quote"]["export_price"]["status"] == "ready"
+    forecast = (await _tariff_call(client, "forecast", hours=2))["result"]
+    assert forecast["status"] == "partial"
+    assert forecast["published_at"] == entry.options[CONF_TARIFFS_SAVED_AT]
+    assert forecast["revision"] == saved["configuration_revision"]
+    assert datetime.fromisoformat(forecast["end"]) - datetime.fromisoformat(forecast["start"]) == timedelta(hours=2)
+    assert len(forecast["windows"]) == 1
+    row = forecast["windows"][0]
+    assert row["import_rate"] == "0.75" and row["export_rate"] is None
+    assert row["export_reason"] == "entity_validity_unverified"
+
+
+async def test_development_diagnostics_has_all_engine_records_and_no_sensor_data(
+    hass: HomeAssistant, settings, hass_ws_client, hass_read_only_access_token,
+) -> None:
+    entry = MockConfigEntry(domain=DOMAIN, data=settings, minor_version=CONFIG_MINOR_VERSION)
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    hass.states.async_set("sensor.private_fixture", "fixture-sensitive-value")
+    admin = await hass_ws_client()
+    viewer = await hass_ws_client(access_token=hass_read_only_access_token)
+    command = {"type": f"{DOMAIN}/development/diagnostics"}
+    await viewer.send_json_auto_id(command)
+    assert (await viewer.receive_json())["error"]["code"] == "unauthorized"
+    await admin.send_json_auto_id(command)
+    reply = await admin.receive_json()
+    assert reply["success"], reply
+    result = reply["result"]
+    assert result["non_actuating"] is True
+    assert result["build"]["integration"] == result["build"]["product"]
+    assert {module["id"] for module in result["modules"] if module["id"].startswith("EHX-")} == {
+        f"EHX-{number}" for number in range(201, 217)
+    }
+    views = {view["id"]: view for view in result["views"]}
+    assert views["diagnostics"]["available"] and not views["device-signatures"]["available"]
+    assert result["worker"]["status"] == "not_configured"
+    encoded = json.dumps(result)
+    assert "private_fixture" not in encoded and "fixture-sensitive-value" not in encoded
+
+
+async def test_tariff_calendar_tracks_both_dst_occurrences_and_caps_cost_estimate(
+    hass: HomeAssistant, settings, hass_ws_client,
+) -> None:
+    entry = MockConfigEntry(domain=DOMAIN, data=settings, minor_version=CONFIG_MINOR_VERSION)
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    client = await hass_ws_client()
+    start = datetime(2026, 10, 25, 0, 25, tzinfo=UTC)
+    for entity, state, unit in (
+        ("sensor.utility_import", "1200", "W"), ("sensor.utility_export", "0.6", "kW"),
+        ("sensor.export_price", "400", "PLN/MWh"),
+    ):
+        hass.states.async_set(entity, state, {"unit_of_measurement": unit}, timestamp=start.timestamp())
+    await _configure_advisory(
+        client, enabled=False, grid_source_type="split", grid_import_entity_id="sensor.utility_import",
+        grid_export_entity_id="sensor.utility_export",
+    )
+    initial = (await _tariff_call(client, "dashboard"))["result"]
+    profile = _tariff_profile()
+    rule = {"id": "night", "name": "Night", "weekdays": [6], "start": "02:15", "end": "02:45",
+            "effective_from": "2026-10-25", "effective_until": "2026-10-26",
+            "import_price": {"mode": "manual", "value": "1.5", "entity_id": None}, "export_price": None}
+    calendar = {"time_zone": "Europe/Warsaw", "rules": [rule]}
+    with patch("custom_components.effihavex_ai.tariff_runtime.dt_util", wraps=dt_util) as clock:
+        clock.utcnow.return_value = start
+        base = await _save_tariff(client, initial["configuration_revision"], _tariff_settings(profile))
+        assert "calendar" not in base["quote"]
+        revision = base["configuration_revision"]
+        overlapping = await _tariff_call(client, "preview", configuration_revision=revision, settings=_tariff_settings({
+            **profile, "calendar": {**calendar, "rules": [rule, {**rule, "id": "duplicate", "name": "Duplicate"}]},
+        }))
+        assert not overlapping["success"] and overlapping["error"]["code"] == "invalid_configuration"
+
+        proposed = await _tariff_call(client, "preview", configuration_revision=revision,
+                                      settings=_tariff_settings({**profile, "calendar": calendar}))
+        assert proposed["success"], proposed
+        assert proposed["result"]["changes"] == [
+            {"field": "profiles.home.calendar", "previous": None, "value": calendar},
+        ]
+        assert proposed["result"]["quote"]["calendar"]["saved_at"] is None
+        applied = await _tariff_call(client, "configure", preview_id=proposed["result"]["preview_id"])
+        assert applied["success"], applied
+        first = applied["result"]
+        first_boundary = "2026-10-25T00:45:00+00:00"
+        assert first["quote"]["calendar"] == {
+            "time_zone": "Europe/Warsaw", "active_rule_id": "night", "active_rule_name": "Night",
+            "next_change_at": first_boundary, "saved_at": start.isoformat(),
+        }
+        assert first["quote"]["import_price"]["valid_until"] == first_boundary
+        assert entry.options[CONF_TARIFFS_SAVED_AT] == start.isoformat()
+        assert first["estimate"]["duration_minutes"] == 20
+        assert Decimal(first["estimate"]["net_cost"]) == Decimal("0.52")
+
+        for at, active_rule, price, next_boundary in (
+            (datetime(2026, 10, 25, 0, 50, tzinfo=UTC), None, "0.75", "2026-10-25T01:15:00+00:00"),
+            (datetime(2026, 10, 25, 1, 25, tzinfo=UTC), "night", "1.5", "2026-10-25T01:45:00+00:00"),
+            (datetime(2026, 10, 26, 1, 25, tzinfo=UTC), None, "0.75", None),
+        ):
+            clock.utcnow.return_value = at
+            result = (await _tariff_call(client, "dashboard"))["result"]
+            assert result["quote"]["calendar"]["active_rule_id"] == active_rule
+            assert result["quote"]["calendar"]["next_change_at"] == next_boundary
+            assert result["quote"]["import_price"]["value"] == price
+            assert result["configuration_revision"] == first["configuration_revision"]
+            assert result["estimate"] is None
+
+        assert await hass.config_entries.async_reload(entry.entry_id)
+        await hass.async_block_till_done()
+        reloaded = (await _tariff_call(client, "dashboard"))["result"]
+        assert reloaded["quote"]["calendar"]["saved_at"] == start.isoformat()
+        assert reloaded["settings"]["profiles"][0]["calendar"] == calendar
+
+
+async def test_native_panel_serves_bundled_assets_and_reregisters(
+    hass: HomeAssistant, settings, hass_client_no_auth, hass_ws_client, hass_read_only_access_token,
+) -> None:
+    assert await async_setup_component(hass, "http", {})
+    # Exercise HA's panel registry, get_panels command and HTTP routes without the Lovelace bundle.
+    hass.config.components.add("frontend")
+    hass.data[DATA_PANELS_CONFIG] = {}
+    entry = MockConfigEntry(domain=DOMAIN, data=settings, minor_version=CONFIG_MINOR_VERSION)
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    panel = hass.data[DATA_PANELS][PANEL_PATH].to_response()
+    assert panel["require_admin"]
+    snapshot = await async_get_config_entry_diagnostics(hass, entry)
+    assert snapshot["panel"] == {"path": "/effihavex-ai", "status": "registered"}
+    websocket_api.async_register_command(hass, websocket_get_panels)
+    admin = await hass_ws_client()
+    reader = await hass_ws_client(access_token=hass_read_only_access_token)
+    for socket, visible in ((admin, True), (reader, False)):
+        await socket.send_json_auto_id({"type": "get_panels"})
+        response = await socket.receive_json()
+        assert response["success"]
+        assert (PANEL_PATH in response["result"]) is visible
+    assert panel["show_in_sidebar"] and panel["default_visible"]
+    module = panel["config"]["_panel_custom"]["module_url"]
+    assert module.startswith(f"{PANEL_ASSET_PATH}?v=")
+    client = await hass_client_no_auth()
+    for path in (module, PANEL_ASSET_PATH.replace("advisory-panel.js", "tokens.css"),
+                 PANEL_ASSET_PATH.replace("advisory-panel.js", "panel.css")):
+        response = await client.get(path)
+        assert response.status == 200 and await response.read()
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    assert not async_panel_exists(hass, PANEL_PATH)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    assert async_panel_exists(hass, PANEL_PATH)
+
+
+@pytest.mark.parametrize("unload_before_frontend", [False, True])
+async def test_panel_recovers_when_frontend_loads_after_config_entry(
+    hass: HomeAssistant, settings, unload_before_frontend: bool,
+) -> None:
+    entry = MockConfigEntry(domain=DOMAIN, data=settings, minor_version=CONFIG_MINOR_VERSION)
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert not async_panel_exists(hass, PANEL_PATH)
+    if unload_before_frontend:
+        assert await hass.config_entries.async_unload(entry.entry_id)
+
+    hass.config.components.add("frontend")
+    hass.bus.async_fire_internal(EVENT_COMPONENT_LOADED, EventComponentLoaded(component="frontend"))
+    await hass.async_block_till_done(wait_background_tasks=True)
+    if unload_before_frontend:
+        assert not async_panel_exists(hass, PANEL_PATH)
+        assert await hass.config_entries.async_setup(entry.entry_id)
+    assert async_panel_exists(hass, PANEL_PATH)
+    snapshot = await async_get_config_entry_diagnostics(hass, entry)
+    assert snapshot["panel"] == {"path": "/effihavex-ai", "status": "registered"}
+
+
+async def test_panel_asset_error_leaves_integration_available(
+    hass: HomeAssistant, settings, caplog: pytest.LogCaptureFixture,
+) -> None:
+    assert await async_setup_component(hass, "http", {})
+    hass.config.components.add("frontend")
+    entry = MockConfigEntry(domain=DOMAIN, data=settings, minor_version=CONFIG_MINOR_VERSION)
+    entry.add_to_hass(hass)
+    with patch("custom_components.effihavex_ai.advisory_panel._asset_version", side_effect=FileNotFoundError):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+    assert entry.state is ConfigEntryState.LOADED
+    assert not async_panel_exists(hass, PANEL_PATH)
+    snapshot = await async_get_config_entry_diagnostics(hass, entry)
+    assert snapshot["panel"] == {"path": "/effihavex-ai", "status": "registration_failed"}
+    assert "EffiHavex sidebar assets are missing or unreadable" in caplog.text
+
+
+async def test_opt_in_discovery_and_local_monitor_acquisition(hass: HomeAssistant, settings) -> None:
+    entry = MockConfigEntry(domain=DOMAIN, data=settings, minor_version=CONFIG_MINOR_VERSION)
+    entry.add_to_hass(hass)
+    registry = er.async_get(hass)
+    source = registry.async_get_or_create(
+        "sensor", "test_platform", "site_power",
+        suggested_object_id="site_power", original_device_class="power", unit_of_measurement="W",
+    )
+    hass.states.async_set(source.entity_id, "750", {"device_class": "power", "unit_of_measurement": "W"})
+
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    inactive = entry.runtime_data.acquisition
+    inactive.schedule(datetime.now(UTC))
+    await hass.async_block_till_done()
+    assert inactive.status == "disabled"
+    assert not await hass.async_add_executor_job(inactive.path.exists)
+
+    form = await hass.config_entries.options.async_init(entry.entry_id)
+    assert form["type"] is FlowResultType.FORM
+    assert form["data_schema"]({})[CONF_SOURCES] == []
+    result = await hass.config_entries.options.async_configure(
+        form["flow_id"], {**settings, CONF_SOURCES: [source.id]}
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    await hass.async_block_till_done()
+    assert entry.options[CONF_SOURCES] == {source.id: "kW"}
+
+    acquisition = entry.runtime_data.acquisition
+    assert not acquisition.path.exists()
+    now = datetime.now(UTC)
+    executor = hass.async_add_executor_job
+    release_write = Event()
+
+    async def delayed_executor(function, *args):
+        await release_write.wait()
+        return await executor(function, *args)
+
+    with patch.object(hass, "async_add_executor_job", delayed_executor):
+        acquisition.schedule(now)
+        acquisition.schedule(now + timedelta(microseconds=1))
+        release_write.set()
+        await hass.async_block_till_done()
+    store = await hass.async_add_executor_job(OperationalStore, acquisition.path)
+    interval = TimeInterval(now - timedelta(minutes=1), now + timedelta(minutes=1))
+    measurements = await hass.async_add_executor_job(store.read_measurements, source.id, interval)
+    assert len(measurements) == 1
+    assert measurements[0].quantity.value == Decimal("0.750")
+    assert measurements[0].quantity.unit is Unit.KW
+
+    hass.states.async_set(source.entity_id, "unavailable", {"device_class": "power", "unit_of_measurement": "W"})
+    acquisition.schedule(datetime.now(UTC))
+    await hass.async_block_till_done()
+    measurements = await hass.async_add_executor_job(store.read_measurements, source.id, interval)
+    assert len(measurements) == 2
+    assert QualityFlag.UNAVAILABLE in measurements[1].quality.flags
+    diagnostics = await async_get_config_entry_diagnostics(hass, entry)
+    assert diagnostics["acquisition"] == {
+        "configured_sources": 1, "status": "sampled", "samples": 1, "usable_samples": 0, "retention_error": False,
+    }
+    assert source.entity_id not in str(diagnostics) and source.id not in str(diagnostics)
+
+    mode = _entity_id(hass, entry, "select", CONF_OPERATING_MODE)
+    await hass.services.async_call("select", "select_option", {"entity_id": mode, "option": "simulation"}, blocking=True)
+    acquisition.schedule(datetime.now(UTC))
+    await hass.async_block_till_done()
+    assert await hass.async_add_executor_job(store.read_measurements, source.id, interval) == measurements
+    assert (await async_get_config_entry_diagnostics(hass, entry))["acquisition"]["status"] == "paused"
+
+    form = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(
+        form["flow_id"], {**settings, CONF_OPERATING_MODE: "simulation", CONF_SOURCES: []}
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    await hass.async_block_till_done()
+
+    maintenance = entry.runtime_data.acquisition
+    maintenance.schedule(now + timedelta(days=8))
+    await hass.async_block_till_done()
+    assert await hass.async_add_executor_job(store.read_measurements, source.id, interval) == ()
+    assert maintenance.status == "disabled"
+    assert maintenance.retention_error is False
+
+
+async def test_discovery_limits_inspected_entries_as_well_as_results(hass: HomeAssistant) -> None:
+    registry = er.async_get(hass)
+    registry.async_get_or_create("light", "test_platform", "irrelevant")
+    first = registry.async_get_or_create("sensor", "test_platform", "first", unit_of_measurement="W")
+    second = registry.async_get_or_create("sensor", "test_platform", "second", unit_of_measurement="W")
+    module = "custom_components.effihavex_ai.sources"
+
+    with patch(f"{module}.REGISTRY_SCAN_LIMIT", 1):
+        assert list(discover_sources(hass)) == []
+    with patch(f"{module}.SUGGESTION_LIMIT", 1):
+        assert [key for key, _ in discover_sources(hass)] == [first.id]
+    assert [key for key, _ in discover_sources(hass)] == [first.id, second.id]

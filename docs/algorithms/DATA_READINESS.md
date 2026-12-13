@@ -1,0 +1,90 @@
+# Data readiness
+
+The EHX-215 readiness contract evaluates one capability against its required
+evidence. Every failed prerequisite blocks readiness and has a machine-readable
+reason code. Reports carry the assessment time in UTC, the configuration
+revision, and the schema version. Live reports reference a signal role such as
+`grid_power` without including sensor names, entity IDs, or values.
+
+## Live advisory
+
+Flexible-load advisory requires signed grid power or a compatible pair
+of directed import and export power signals. Battery advisory also
+requires distinct battery power and state-of-charge signals. A Home
+Assistant observation is normalized to kW or percent by the existing
+measurement pipeline. Missing, stale, future, incompatible, estimated, and
+invalid readings block readiness. The battery timestamps must be within ten
+seconds of one another by default. The readiness check and advisory policies
+share these rules. An observation at the configured maximum age has expired.
+
+A ready report means the inputs can be evaluated. Available export, configured
+battery limits, and other strategy constraints still determine whether the
+policy recommends an action. A deployment needs the owner to verify the meter
+boundaries and sign conventions during setup.
+
+### Separate grid directions
+
+The split grid mapping uses two distinct measurements of the same
+connection, one magnitude for import and one for export. The measurement
+pipeline converts compatible power units to kW and checks each reading
+separately. A negative magnitude blocks the mapping evaluation. A zero
+value is valid.
+
+Net grid power is calculated as `P_import - P_export`, with positive net
+power representing import. A flexible load requires sufficient net export
+after subtracting any measured import. The composed result keeps both
+measurement IDs and the older timestamp. Freshness and recommendation
+expiry therefore account for the older input. The two measurements must
+be at most ten seconds apart by default. With a battery, the same limit
+applies across all four source timestamps, including the individual
+import and export measurements.
+
+## Recorder history coverage
+
+The advisory panel can request an administrator-only coverage report for
+the current configuration. It checks the seven days ending at the start
+of the current UTC hour. It reads Home Assistant's hourly arithmetic
+statistics for up to four explicitly selected sensors, after checking
+that each statistic has the expected unit dimension. A directional power
+bucket needs a nonnegative minimum, and an SOC bucket needs its range to
+stay within 0–100%. The report returns the number of eligible hourly
+buckets and the first and last eligible bucket start times for each
+configured role. Recorder data collection uses the existing Home
+Assistant settings. [Home Assistant long-term statistics](https://www.home-assistant.io/docs/configuration/long-term-statistics/).
+
+The report checks at most 168 hourly rows per sensor. The newest bucket
+can be absent until Recorder compiles it, and sensors without compatible
+hourly statistics can show zero buckets. Each reported bucket attests to
+an available aggregate. It cannot establish sampling cadence, continuity
+within that hour, or synchronization between sensors. Recorder may be
+unavailable, and current advisory recommendations still use live checks.
+The response carries no entity IDs, raw values, or copied history.
+
+## Historical and model evidence
+
+The shared contract defines prerequisites for PV and consumption forecasts,
+price, battery and thermal optimization, a building digital twin, heat pump
+COP, battery SOH, NILM, adaptive learning, investment analysis, Shadow Mode,
+and the two physical control modes. These checks are independent of live
+advisory. For example, PV forecasting requires evidence of historical coverage
+and forecast accuracy. Price optimization requires a valid tariff. Physical
+control also requires a qualified device profile and owner authorization and
+is blocked in this release.
+
+Each prerequisite is assessed by its owning subsystem. Historical coverage can
+use the existing `historical_coverage` calculation, while forecast accuracy
+uses the forecast engine's rolling-origin evaluation. The readiness contract
+consumes their assessment results and rejects mismatched capabilities,
+prerequisites or revisions, future assessments, and expired or insufficient
+evidence. No score can override a
+missing prerequisite. Thresholds belong to each algorithm and measured
+equipment class. The Recorder coverage report is informational. Automatic
+model qualification and production control activation remain outside the
+readiness workflow.
+
+Contract and independent numeric examples are verified in
+`tests/test_core_readiness.py` and `tests/test_core_split_grid.py`. Live
+read-only policy behavior is also covered by
+the Home Assistant integration tests when run with the pinned Linux harness.
+`tests/test_advisory_history.py` exercises the Recorder adapter against a
+local in-memory Recorder in that same harness.

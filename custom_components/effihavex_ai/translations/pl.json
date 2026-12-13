@@ -1,0 +1,72 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Skonfiguruj EffiHavex AI",
+        "description": "Rozpocznij od monitorowania lub wybierz tryb symulacji, aby wypróbować wirtualne obciążenie. Czas symulacji przesuwa się po naciśnięciu przycisku.",
+        "data": {
+          "operating_mode": "Tryb pracy",
+          "resource_profile": "Profil zasobów",
+          "simulation_step_minutes": "Krok symulacji (minuty)"
+        }
+      }
+    },
+    "error": {"invalid_settings": "Sprawdź ustawienia i wprowadź pełną liczbę minut."},
+    "abort": {"already_configured": "EffiHavex AI jest już skonfigurowany."}
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Ustawienia EffiHavex AI",
+        "description": "Zapis przeładowuje integrację i rozpoczyna scenariusz wirtualny od nowa. Tryb monitorowania zapisuje tylko wybrane źródła. Gdy integracja jest załadowana, EffiHavex co godzinę sprawdza, czy lokalne próbki są starsze niż siedem dni.",
+        "data": {
+          "operating_mode": "Tryb pracy",
+          "resource_profile": "Profil zasobów",
+          "simulation_step_minutes": "Krok symulacji (minuty)",
+          "monitor_sources": "Źródła monitorowania tylko do odczytu"
+        },
+        "data_description": {
+          "monitor_sources": "Wybierz do 16 czujników. Każda sugestia pokazuje funkcję, jednostkę bazową i pewność wynikającą z klasy urządzenia i jednostki. Kierunek przepływu energii wymaga potwierdzenia."
+        }
+      }
+    },
+    "error": {
+      "invalid_settings": "Sprawdź ustawienia i wprowadź pełną liczbę minut.",
+      "too_many_sources": "Wybierz maksymalnie 16 źródeł monitorowania.",
+      "source_changed": "Wybrany czujnik nie jest już dostępny jako źródło monitorowania."
+    }
+  },
+  "selector": {
+    "operating_mode": {"options": {"monitor": "Monitorowanie", "advisory": "Doradczy", "simulation": "Symulacja", "disabled": "Wyłączony"}},
+    "resource_profile": {"options": {"ultra_low": "Bardzo niski", "low": "Niski", "balanced": "Zrównoważony", "performance": "Wydajny", "extended": "Rozszerzony"}}
+  },
+  "device": {"virtual_load": {"name": "Wirtualne obciążenie EffiHavex"}},
+  "entity": {
+    "sensor": {
+      "simulated_energy": {"name": "Symulowana energia"},
+      "simulated_power": {"name": "Symulowana moc"},
+      "simulation_time": {"name": "Czas symulacji"}
+    },
+    "binary_sensor": {
+      "physical_control_locked": {"name": "Sterowanie fizyczne zablokowane"},
+      "simulation_active": {"name": "Symulacja aktywna"}
+    },
+    "select": {
+      "operating_mode": {
+        "name": "Tryb pracy",
+        "state": {"monitor": "Monitorowanie", "advisory": "Doradczy", "simulation": "Symulacja", "disabled": "Wyłączony"}
+      },
+      "resource_profile": {
+        "name": "Profil zasobów",
+        "state": {"ultra_low": "Bardzo niski", "low": "Niski", "balanced": "Zrównoważony", "performance": "Wydajny", "extended": "Rozszerzony"}
+      }
+    },
+    "number": {"simulation_step_minutes": {"name": "Krok symulacji"}},
+    "switch": {"virtual_load_switch": {"name": "Włącz wirtualne obciążenie"}},
+    "button": {"advance_simulation": {"name": "Przesuń czas symulacji"}}
+  },
+  "exceptions": {
+    "invalid_settings": {"message": "EffiHavex odrzucił ustawienie."},
+    "operation_unavailable": {"message": "Operacja jest niedostępna w bieżącym trybie."}
+  }
+}

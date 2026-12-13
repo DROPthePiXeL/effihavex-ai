@@ -1,0 +1,7 @@
+# EffiHavex logo audit
+
+The workspace and supplied attachments were searched on 2026-12-13 for SVG, PNG, WebP, ICO and common design source formats. Dependency directories and generated packages were excluded. The workspace has no Git metadata for inspecting history. The supplied specification describes an E/H monogram with building and energy motifs. An approved source file was not available, so resolution, transparency, color profile, aspect ratio and checksum could not be verified.
+
+The Home Assistant sidebar, integration placeholder and panel header use the Material Design Icon `mdi:home-lightning-bolt-outline` alongside the product name. This is a neutral placeholder for the approved E/H mark. The integration uses Home Assistant's local `brand/icon.txt` convention. [Home Assistant integration brands](https://contributors.home-assistant.io/core/integrations/brands/), [Home Assistant custom panel](https://www.home-assistant.io/integrations/panel_custom/).
+
+The approved source is required to produce faithful derivatives and a reproducible asset generation script. Home Assistant Apps recommend a square 128 × 128 PNG icon and a logo around 250 × 100 pixels. Current integration formats include square and high-resolution PNG icons and optional logos and dark variants. [Home Assistant App presentation](https://contributors.home-assistant.io/apps/guides/presentation/), [Home Assistant integration brands](https://contributors.home-assistant.io/core/integrations/brands/).

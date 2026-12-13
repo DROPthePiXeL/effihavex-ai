@@ -1,0 +1,1154 @@
+{
+  "build": {
+    "api": 1,
+    "engine": "0.4.4",
+    "git_revision": null,
+    "id": "dev-0.8.1",
+    "product": "0.8.1"
+  },
+  "fast_gate": {
+    "checks": [
+      {
+        "id": "python-syntax",
+        "required": true,
+        "status": "PASS"
+      },
+      {
+        "id": "json",
+        "required": true,
+        "status": "PASS"
+      },
+      {
+        "id": "integration-manifest",
+        "required": true,
+        "status": "PASS"
+      },
+      {
+        "id": "non-actuating-build",
+        "required": true,
+        "status": "PASS"
+      },
+      {
+        "id": "translations",
+        "required": true,
+        "status": "PASS"
+      },
+      {
+        "id": "runtime-network-boundaries",
+        "required": true,
+        "status": "PASS"
+      },
+      {
+        "id": "optional-runtime-inventory",
+        "required": true,
+        "status": "PASS"
+      },
+      {
+        "id": "frontend-assets",
+        "required": true,
+        "status": "PASS"
+      },
+      {
+        "id": "core-imports",
+        "required": true,
+        "status": "PASS"
+      },
+      {
+        "id": "worker-imports",
+        "required": true,
+        "status": "PASS"
+      },
+      {
+        "id": "app-manifest",
+        "required": true,
+        "status": "PASS"
+      },
+      {
+        "id": "yaml",
+        "required": false,
+        "status": "NOT RUN"
+      },
+      {
+        "id": "safety-isolation-and-worker-api",
+        "required": true,
+        "status": "PASS"
+      },
+      {
+        "id": "frontend",
+        "required": true,
+        "status": "PASS"
+      },
+      {
+        "id": "typescript",
+        "required": false,
+        "status": "NOT RUN"
+      },
+      {
+        "id": "home-assistant",
+        "required": false,
+        "status": "NOT RUN"
+      },
+      {
+        "id": "archives",
+        "required": false,
+        "status": "NOT RUN"
+      }
+    ],
+    "scope": "source",
+    "status": "PASS"
+  },
+  "modules": [
+    {
+      "build_id": "dev-0.8.1",
+      "feature_level": "S1 LP/MILP and S2 MILP planning",
+      "id": "EHX-201",
+      "implementation_status": "BASELINE",
+      "implemented_requirements": [
+        "S1 LP/MILP and S2 MILP planning"
+      ],
+      "last_validation": "test_optimization.py",
+      "limitations": [
+        "S2 wall-time target and S3 optimizer"
+      ],
+      "missing_requirements": [
+        "S2 wall-time target and S3 optimizer"
+      ],
+      "required_dependencies": [
+        "scipy worker"
+      ],
+      "test_debt": [
+        "Target deployment or advanced scope"
+      ],
+      "validation_status": "SIMULATION TESTED"
+    },
+    {
+      "build_id": "dev-0.8.1",
+      "feature_level": "Persistence and seasonal forecasts, rolling validation and worker requests",
+      "id": "EHX-202",
+      "implementation_status": "BASELINE",
+      "implemented_requirements": [
+        "Persistence and seasonal forecasts, rolling validation and worker requests"
+      ],
+      "last_validation": "test_forecast_worker.py",
+      "limitations": [
+        "Native forecast UI and qualified provider inputs"
+      ],
+      "missing_requirements": [
+        "Native forecast UI and qualified provider inputs"
+      ],
+      "required_dependencies": [
+        "worker"
+      ],
+      "test_debt": [
+        "Target deployment or advanced scope"
+      ],
+      "validation_status": "INTEGRATION TESTED"
+    },
+    {
+      "build_id": "dev-0.8.1",
+      "feature_level": "Single-bus electrical model and one-zone 1R1C thermal model",
+      "id": "EHX-203",
+      "implementation_status": "BASELINE",
+      "implemented_requirements": [
+        "Single-bus electrical model and one-zone 1R1C thermal model"
+      ],
+      "last_validation": "test_digital_twin.py",
+      "limitations": [
+        "Calibrated building models and S3 topology"
+      ],
+      "missing_requirements": [
+        "Calibrated building models and S3 topology"
+      ],
+      "required_dependencies": [
+        "ehx_core"
+      ],
+      "test_debt": [
+        "Target deployment or advanced scope"
+      ],
+      "validation_status": "SIMULATION TESTED"
+    },
+    {
+      "build_id": "dev-0.8.1",
+      "feature_level": "Live manual and entity rates, tariff calendars, published future manual windows and Decimal settlement",
+      "id": "EHX-204",
+      "implementation_status": "FUNCTIONAL",
+      "implemented_requirements": [
+        "Live manual and entity rates, tariff calendars, published future manual windows and Decimal settlement"
+      ],
+      "last_validation": "test_ha_integration.py",
+      "limitations": [
+        "Verified provider intervals and supplier invoice parity"
+      ],
+      "missing_requirements": [
+        "Verified provider intervals and supplier invoice parity"
+      ],
+      "required_dependencies": [
+        "ehx_core"
+      ],
+      "test_debt": [
+        "Target deployment or advanced scope"
+      ],
+      "validation_status": "INTEGRATION TESTED"
+    },
+    {
+      "build_id": "dev-0.8.1",
+      "feature_level": "Battery SOC guards exist in advisory",
+      "id": "EHX-205",
+      "implementation_status": "UNAVAILABLE",
+      "implemented_requirements": [
+        "Battery SOC guards exist in advisory"
+      ],
+      "last_validation": null,
+      "limitations": [
+        "Dedicated battery degradation and health models"
+      ],
+      "missing_requirements": [
+        "Dedicated battery degradation and health models"
+      ],
+      "required_dependencies": [
+        "EHX-215"
+      ],
+      "test_debt": [
+        "Operational validation"
+      ],
+      "validation_status": "NOT TESTED"
+    },
+    {
+      "build_id": "dev-0.8.1",
+      "feature_level": "Synthetic thermal storage and heat-pump scenarios",
+      "id": "EHX-206",
+      "implementation_status": "BASELINE",
+      "implemented_requirements": [
+        "Synthetic thermal storage and heat-pump scenarios"
+      ],
+      "last_validation": "test_validation_s2.py",
+      "limitations": [
+        "Equipment and comfort calibration"
+      ],
+      "missing_requirements": [
+        "Equipment and comfort calibration"
+      ],
+      "required_dependencies": [
+        "EHX-203"
+      ],
+      "test_debt": [
+        "Target deployment or advanced scope"
+      ],
+      "validation_status": "SIMULATION TESTED"
+    },
+    {
+      "build_id": "dev-0.8.1",
+      "feature_level": "Directional power, counters, reset and rollover detection",
+      "id": "EHX-207",
+      "implementation_status": "BASELINE",
+      "implemented_requirements": [
+        "Directional power, counters, reset and rollover detection"
+      ],
+      "last_validation": "test_core_telemetry.py",
+      "limitations": [
+        "Meter hierarchy and qualified field topologies"
+      ],
+      "missing_requirements": [
+        "Meter hierarchy and qualified field topologies"
+      ],
+      "required_dependencies": [
+        "EHX-215"
+      ],
+      "test_debt": [
+        "Target deployment or advanced scope"
+      ],
+      "validation_status": "UNIT TESTED"
+    },
+    {
+      "build_id": "dev-0.8.1",
+      "feature_level": "No operational device signature analysis",
+      "id": "EHX-208",
+      "implementation_status": "UNAVAILABLE",
+      "implemented_requirements": [
+        "No operational device signature analysis"
+      ],
+      "last_validation": null,
+      "limitations": [
+        "Sampling qualification and classifier validation"
+      ],
+      "missing_requirements": [
+        "Sampling qualification and classifier validation"
+      ],
+      "required_dependencies": [
+        "EHX-215"
+      ],
+      "test_debt": [
+        "Operational validation"
+      ],
+      "validation_status": "NOT TESTED"
+    },
+    {
+      "build_id": "dev-0.8.1",
+      "feature_level": "Portable model artifact and isolated inference contracts",
+      "id": "EHX-209",
+      "implementation_status": "STUB",
+      "implemented_requirements": [
+        "Portable model artifact and isolated inference contracts"
+      ],
+      "last_validation": "test_portable_inference.py",
+      "limitations": [
+        "Adaptive training, drift and promotion"
+      ],
+      "missing_requirements": [
+        "Adaptive training, drift and promotion"
+      ],
+      "required_dependencies": [
+        "EHX-214"
+      ],
+      "test_debt": [
+        "Target deployment or advanced scope"
+      ],
+      "validation_status": "UNIT TESTED"
+    },
+    {
+      "build_id": "dev-0.8.1",
+      "feature_level": "Offline scenario building blocks",
+      "id": "EHX-210",
+      "implementation_status": "STUB",
+      "implemented_requirements": [
+        "Offline scenario building blocks"
+      ],
+      "last_validation": null,
+      "limitations": [
+        "User-configurable What If scenarios and financial reports"
+      ],
+      "missing_requirements": [
+        "User-configurable What If scenarios and financial reports"
+      ],
+      "required_dependencies": [
+        "EHX-203, EHX-204"
+      ],
+      "test_debt": [
+        "Operational validation"
+      ],
+      "validation_status": "SIMULATION TESTED"
+    },
+    {
+      "build_id": "dev-0.8.1",
+      "feature_level": "Causal S1 replay with deterministic baselines",
+      "id": "EHX-211",
+      "implementation_status": "BASELINE",
+      "implemented_requirements": [
+        "Causal S1 replay with deterministic baselines"
+      ],
+      "last_validation": "test_backtest.py",
+      "limitations": [
+        "S2 and S3 closed-loop replay"
+      ],
+      "missing_requirements": [
+        "S2 and S3 closed-loop replay"
+      ],
+      "required_dependencies": [
+        "EHX-201, EHX-204"
+      ],
+      "test_debt": [
+        "Target deployment or advanced scope"
+      ],
+      "validation_status": "SIMULATION TESTED"
+    },
+    {
+      "build_id": "dev-0.8.1",
+      "feature_level": "Synthetic virtual equipment and deterministic clock",
+      "id": "EHX-212",
+      "implementation_status": "BASELINE",
+      "implemented_requirements": [
+        "Synthetic virtual equipment and deterministic clock"
+      ],
+      "last_validation": "test_foundation.py",
+      "limitations": [
+        "Configurable demo isolation and S3 scenarios"
+      ],
+      "missing_requirements": [
+        "Configurable demo isolation and S3 scenarios"
+      ],
+      "required_dependencies": [
+        "EHX-203"
+      ],
+      "test_debt": [
+        "Target deployment or advanced scope"
+      ],
+      "validation_status": "SIMULATION TESTED"
+    },
+    {
+      "build_id": "dev-0.8.1",
+      "feature_level": "Live readiness, decision reasons and local audit",
+      "id": "EHX-213",
+      "implementation_status": "BASELINE",
+      "implemented_requirements": [
+        "Live readiness, decision reasons and local audit"
+      ],
+      "last_validation": "test_ha_integration.py",
+      "limitations": [
+        "Solver explanations and comparative diagnostics"
+      ],
+      "missing_requirements": [
+        "Solver explanations and comparative diagnostics"
+      ],
+      "required_dependencies": [
+        "EHX-201, EHX-215"
+      ],
+      "test_debt": [
+        "Target deployment or advanced scope"
+      ],
+      "validation_status": "INTEGRATION TESTED"
+    },
+    {
+      "build_id": "dev-0.8.1",
+      "feature_level": "Offline rolling-origin forecast evaluation",
+      "id": "EHX-214",
+      "implementation_status": "BASELINE",
+      "implemented_requirements": [
+        "Offline rolling-origin forecast evaluation"
+      ],
+      "last_validation": "test_forecast.py",
+      "limitations": [
+        "Operational qualification, promotion and resource benchmarks"
+      ],
+      "missing_requirements": [
+        "Operational qualification, promotion and resource benchmarks"
+      ],
+      "required_dependencies": [
+        "EHX-202"
+      ],
+      "test_debt": [
+        "Target deployment or advanced scope"
+      ],
+      "validation_status": "UNIT TESTED"
+    },
+    {
+      "build_id": "dev-0.8.1",
+      "feature_level": "Measurement quality, live data gates and scoped Recorder coverage",
+      "id": "EHX-215",
+      "implementation_status": "FUNCTIONAL",
+      "implemented_requirements": [
+        "Measurement quality, live data gates and scoped Recorder coverage"
+      ],
+      "last_validation": "test_advisory_history.py",
+      "limitations": [
+        "Qualified history and model evidence"
+      ],
+      "missing_requirements": [
+        "Qualified history and model evidence"
+      ],
+      "required_dependencies": [
+        "Recorder optional"
+      ],
+      "test_debt": [
+        "Target deployment or advanced scope"
+      ],
+      "validation_status": "INTEGRATION TESTED"
+    },
+    {
+      "build_id": "dev-0.8.1",
+      "feature_level": "Shadow control boundary and independent read-only advisory",
+      "id": "EHX-216",
+      "implementation_status": "STUB",
+      "implemented_requirements": [
+        "Shadow control boundary and independent read-only advisory"
+      ],
+      "last_validation": "test_foundation.py",
+      "limitations": [
+        "Operational shadow schedule evaluation"
+      ],
+      "missing_requirements": [
+        "Operational shadow schedule evaluation"
+      ],
+      "required_dependencies": [
+        "EHX-201, EHX-215"
+      ],
+      "test_debt": [
+        "Target deployment or advanced scope"
+      ],
+      "validation_status": "UNIT TESTED"
+    },
+    {
+      "build_id": "dev-0.8.1",
+      "feature_level": "Native HA entry, local storage and sidebar",
+      "id": "TIER-A",
+      "implementation_status": "FUNCTIONAL",
+      "implemented_requirements": [
+        "Native HA entry, local storage and sidebar"
+      ],
+      "last_validation": "test_ha_integration.py",
+      "limitations": [
+        "Target HA OS and N100 qualification"
+      ],
+      "missing_requirements": [
+        "Target HA OS and N100 qualification"
+      ],
+      "required_dependencies": [
+        "Home Assistant"
+      ],
+      "test_debt": [
+        "Target deployment or advanced scope"
+      ],
+      "validation_status": "INTEGRATION TESTED"
+    },
+    {
+      "build_id": "dev-0.8.1",
+      "feature_level": "Isolated scheduler, bounded statistics and forecast jobs",
+      "id": "TIER-B",
+      "implementation_status": "BASELINE",
+      "implemented_requirements": [
+        "Isolated scheduler, bounded statistics and forecast jobs"
+      ],
+      "last_validation": "test_worker.py",
+      "limitations": [
+        "Native pairing and qualification"
+      ],
+      "missing_requirements": [
+        "Native pairing and qualification"
+      ],
+      "required_dependencies": [
+        "CPU"
+      ],
+      "test_debt": [
+        "Target deployment or advanced scope"
+      ],
+      "validation_status": "INTEGRATION TESTED"
+    },
+    {
+      "build_id": "dev-0.8.1",
+      "feature_level": "Saved advisory and tariff settings with preview/apply",
+      "id": "CONFIGURATION",
+      "implementation_status": "BASELINE",
+      "implemented_requirements": [
+        "Saved advisory and tariff settings with preview/apply"
+      ],
+      "last_validation": "test_ha_integration.py",
+      "limitations": [
+        "Generic setting registry and rollback"
+      ],
+      "missing_requirements": [
+        "Generic setting registry and rollback"
+      ],
+      "required_dependencies": [
+        "TIER-A"
+      ],
+      "test_debt": [
+        "Target deployment or advanced scope"
+      ],
+      "validation_status": "INTEGRATION TESTED"
+    },
+    {
+      "build_id": "dev-0.8.1",
+      "feature_level": "Declarative device capability and discovery contracts",
+      "id": "DEVICE-PROFILES",
+      "implementation_status": "STUB",
+      "implemented_requirements": [
+        "Declarative device capability and discovery contracts"
+      ],
+      "last_validation": "test_core_discovery.py",
+      "limitations": [
+        "Qualified profiles and library import"
+      ],
+      "missing_requirements": [
+        "Qualified profiles and library import"
+      ],
+      "required_dependencies": [
+        "EHX-215"
+      ],
+      "test_debt": [
+        "Target deployment or advanced scope"
+      ],
+      "validation_status": "UNIT TESTED"
+    },
+    {
+      "build_id": "dev-0.8.1",
+      "feature_level": "Local manual, Marketplace, HA OS app and compute source layouts",
+      "id": "PACKAGING",
+      "implementation_status": "FUNCTIONAL",
+      "implemented_requirements": [
+        "Local manual, Marketplace, HA OS app and compute source layouts"
+      ],
+      "last_validation": "test_release_layout.py",
+      "limitations": [
+        "Actual Supervisor and OCI installation tests"
+      ],
+      "missing_requirements": [
+        "Actual Supervisor and OCI installation tests"
+      ],
+      "required_dependencies": [
+        "TIER-A, TIER-B"
+      ],
+      "test_debt": [
+        "Target deployment or advanced scope"
+      ],
+      "validation_status": "FAST GATE VERIFIED"
+    },
+    {
+      "build_id": "dev-0.8.1",
+      "feature_level": "Virtual-only command gateway and persisted supervisory stop",
+      "id": "SAFETY",
+      "implementation_status": "BASELINE",
+      "implemented_requirements": [
+        "Virtual-only command gateway and persisted supervisory stop"
+      ],
+      "last_validation": "test_foundation.py",
+      "limitations": [
+        "Qualification beyond development scope"
+      ],
+      "missing_requirements": [
+        "Qualification beyond development scope"
+      ],
+      "required_dependencies": [
+        "TIER-A"
+      ],
+      "test_debt": [
+        "Target deployment or advanced scope"
+      ],
+      "validation_status": "INTEGRATION TESTED"
+    },
+    {
+      "build_id": "dev-0.8.1",
+      "feature_level": "Default CPU backend and bounded worker jobs",
+      "id": "CPU",
+      "implementation_status": "FUNCTIONAL",
+      "implemented_requirements": [
+        "Default CPU backend and bounded worker jobs"
+      ],
+      "last_validation": "test_worker.py",
+      "limitations": [
+        "Mixed-load N100 qualification"
+      ],
+      "missing_requirements": [
+        "Mixed-load N100 qualification"
+      ],
+      "required_dependencies": [
+        "TIER-B"
+      ],
+      "test_debt": [
+        "Target deployment or advanced scope"
+      ],
+      "validation_status": "INTEGRATION TESTED"
+    },
+    {
+      "build_id": "dev-0.8.1",
+      "feature_level": "Optional ONNX CPU inference",
+      "id": "ONNX",
+      "implementation_status": "BASELINE",
+      "implemented_requirements": [
+        "Optional ONNX CPU inference"
+      ],
+      "last_validation": "test_portable_inference.py",
+      "limitations": [
+        "Benchmarks on target workload and hardware"
+      ],
+      "missing_requirements": [
+        "Benchmarks on target workload and hardware"
+      ],
+      "required_dependencies": [
+        "TIER-B"
+      ],
+      "test_debt": [
+        "Target deployment or advanced scope"
+      ],
+      "validation_status": "UNIT TESTED"
+    },
+    {
+      "build_id": "dev-0.8.1",
+      "feature_level": "Optional OpenVINO backend with previous scalar probe",
+      "id": "INTEL-IGPU",
+      "implementation_status": "BASELINE",
+      "implemented_requirements": [
+        "Optional OpenVINO backend with previous scalar probe"
+      ],
+      "last_validation": "test_portable_inference.py",
+      "limitations": [
+        "Reference N100 workload and contention"
+      ],
+      "missing_requirements": [
+        "Reference N100 workload and contention"
+      ],
+      "required_dependencies": [
+        "TIER-B"
+      ],
+      "test_debt": [
+        "Target deployment or advanced scope"
+      ],
+      "validation_status": "HARDWARE VALIDATION PENDING"
+    },
+    {
+      "build_id": "dev-0.8.1",
+      "feature_level": "Optional backend admission contract",
+      "id": "CUDA",
+      "implementation_status": "STUB",
+      "implemented_requirements": [
+        "Optional backend admission contract"
+      ],
+      "last_validation": null,
+      "limitations": [
+        "Verified stack, workload and benchmark"
+      ],
+      "missing_requirements": [
+        "Verified stack, workload and benchmark"
+      ],
+      "required_dependencies": [
+        "TIER-B"
+      ],
+      "test_debt": [
+        "Operational validation"
+      ],
+      "validation_status": "HARDWARE VALIDATION PENDING"
+    },
+    {
+      "build_id": "dev-0.8.1",
+      "feature_level": "No ROCm execution evidence",
+      "id": "ROCM",
+      "implementation_status": "UNAVAILABLE",
+      "implemented_requirements": [
+        "No ROCm execution evidence"
+      ],
+      "last_validation": null,
+      "limitations": [
+        "Compatible backend and device qualification"
+      ],
+      "missing_requirements": [
+        "Compatible backend and device qualification"
+      ],
+      "required_dependencies": [
+        "TIER-B"
+      ],
+      "test_debt": [
+        "Operational validation"
+      ],
+      "validation_status": "NOT TESTED"
+    },
+    {
+      "build_id": "dev-0.8.1",
+      "feature_level": "Private mutually authenticated LAN job path",
+      "id": "REMOTE-WORKER",
+      "implementation_status": "BASELINE",
+      "implemented_requirements": [
+        "Private mutually authenticated LAN job path"
+      ],
+      "last_validation": "test_remote_worker.py",
+      "limitations": [
+        "Owner pairing, rotation and deployment"
+      ],
+      "missing_requirements": [
+        "Owner pairing, rotation and deployment"
+      ],
+      "required_dependencies": [
+        "TIER-B"
+      ],
+      "test_debt": [
+        "Target deployment or advanced scope"
+      ],
+      "validation_status": "INTEGRATION TESTED"
+    },
+    {
+      "build_id": "dev-0.8.1",
+      "feature_level": "Native shell, dashboard, languages and local diagnostics",
+      "id": "WP1",
+      "implementation_status": "BASELINE",
+      "implemented_requirements": [
+        "Native shell, dashboard, languages and local diagnostics"
+      ],
+      "last_validation": "test_ha_integration.py",
+      "limitations": [
+        "Remaining operational views and accessibility qualification"
+      ],
+      "missing_requirements": [
+        "Remaining operational views and accessibility qualification"
+      ],
+      "required_dependencies": [
+        "TIER-A"
+      ],
+      "test_debt": [
+        "Target deployment or advanced scope"
+      ],
+      "validation_status": "INTEGRATION TESTED"
+    },
+    {
+      "build_id": "dev-0.8.1",
+      "feature_level": "Persistent settings, discovery and configuration preview",
+      "id": "WP2",
+      "implementation_status": "BASELINE",
+      "implemented_requirements": [
+        "Persistent settings, discovery and configuration preview"
+      ],
+      "last_validation": "test_ha_integration.py",
+      "limitations": [
+        "Profiles library, rollback and guided setup"
+      ],
+      "missing_requirements": [
+        "Profiles library, rollback and guided setup"
+      ],
+      "required_dependencies": [
+        "CONFIGURATION"
+      ],
+      "test_debt": [
+        "Target deployment or advanced scope"
+      ],
+      "validation_status": "INTEGRATION TESTED"
+    },
+    {
+      "build_id": "dev-0.8.1",
+      "feature_level": "Local telemetry, meter model and data readiness",
+      "id": "WP3",
+      "implementation_status": "BASELINE",
+      "implemented_requirements": [
+        "Local telemetry, meter model and data readiness"
+      ],
+      "last_validation": "test_ha_integration.py",
+      "limitations": [
+        "Health, notifications and broader topology"
+      ],
+      "missing_requirements": [
+        "Health, notifications and broader topology"
+      ],
+      "required_dependencies": [
+        "EHX-207, EHX-215"
+      ],
+      "test_debt": [
+        "Target deployment or advanced scope"
+      ],
+      "validation_status": "INTEGRATION TESTED"
+    },
+    {
+      "build_id": "dev-0.8.1",
+      "feature_level": "Live tariffs, calendars and Decimal invoicing primitives",
+      "id": "WP4",
+      "implementation_status": "BASELINE",
+      "implemented_requirements": [
+        "Live tariffs, calendars and Decimal invoicing primitives"
+      ],
+      "last_validation": "test_ha_integration.py",
+      "limitations": [
+        "Provider verification and regional contract rules"
+      ],
+      "missing_requirements": [
+        "Provider verification and regional contract rules"
+      ],
+      "required_dependencies": [
+        "EHX-204"
+      ],
+      "test_debt": [
+        "Target deployment or advanced scope"
+      ],
+      "validation_status": "INTEGRATION TESTED"
+    },
+    {
+      "build_id": "dev-0.8.1",
+      "feature_level": "Forecast and digital twin baselines with synthetic scenarios",
+      "id": "WP5",
+      "implementation_status": "BASELINE",
+      "implemented_requirements": [
+        "Forecast and digital twin baselines with synthetic scenarios"
+      ],
+      "last_validation": "test_forecast.py",
+      "limitations": [
+        "Native forecasts, demo and predictive maintenance"
+      ],
+      "missing_requirements": [
+        "Native forecasts, demo and predictive maintenance"
+      ],
+      "required_dependencies": [
+        "EHX-202, EHX-203"
+      ],
+      "test_debt": [
+        "Target deployment or advanced scope"
+      ],
+      "validation_status": "SIMULATION TESTED"
+    },
+    {
+      "build_id": "dev-0.8.1",
+      "feature_level": "Offline solver and S1 replay with live explanations",
+      "id": "WP6",
+      "implementation_status": "BASELINE",
+      "implemented_requirements": [
+        "Offline solver and S1 replay with live explanations"
+      ],
+      "last_validation": "test_backtest.py",
+      "limitations": [
+        "Strategy Studio and shadow timeline"
+      ],
+      "missing_requirements": [
+        "Strategy Studio and shadow timeline"
+      ],
+      "required_dependencies": [
+        "EHX-201, EHX-211"
+      ],
+      "test_debt": [
+        "Target deployment or advanced scope"
+      ],
+      "validation_status": "SIMULATION TESTED"
+    },
+    {
+      "build_id": "dev-0.8.1",
+      "feature_level": "Typed graph compiler and portable model contracts",
+      "id": "WP7",
+      "implementation_status": "STUB",
+      "implemented_requirements": [
+        "Typed graph compiler and portable model contracts"
+      ],
+      "last_validation": "test_foundation.py",
+      "limitations": [
+        "Interactive lab, learning and signature features"
+      ],
+      "missing_requirements": [
+        "Interactive lab, learning and signature features"
+      ],
+      "required_dependencies": [
+        "EHX-208, EHX-209"
+      ],
+      "test_debt": [
+        "Target deployment or advanced scope"
+      ],
+      "validation_status": "UNIT TESTED"
+    },
+    {
+      "build_id": "dev-0.8.1",
+      "feature_level": "CPU-first worker, profile budgets and checked archives",
+      "id": "WP8",
+      "implementation_status": "BASELINE",
+      "implemented_requirements": [
+        "CPU-first worker, profile budgets and checked archives"
+      ],
+      "last_validation": "test_worker.py",
+      "limitations": [
+        "Device qualification, pairing and SBOM"
+      ],
+      "missing_requirements": [
+        "Device qualification, pairing and SBOM"
+      ],
+      "required_dependencies": [
+        "TIER-B, PACKAGING"
+      ],
+      "test_debt": [
+        "Target deployment or advanced scope"
+      ],
+      "validation_status": "INTEGRATION TESTED"
+    },
+    {
+      "build_id": "dev-0.8.1",
+      "feature_level": "Periodic test runs and local fixture evidence exist",
+      "id": "WP9",
+      "implementation_status": "UNAVAILABLE",
+      "implemented_requirements": [
+        "Periodic test runs and local fixture evidence exist"
+      ],
+      "last_validation": null,
+      "limitations": [
+        "Full hardware, safety and 168-hour production qualification"
+      ],
+      "missing_requirements": [
+        "Full hardware, safety and 168-hour production qualification"
+      ],
+      "required_dependencies": [
+        "WP1–WP8"
+      ],
+      "test_debt": [
+        "Operational validation"
+      ],
+      "validation_status": "NOT TESTED"
+    }
+  ],
+  "schema_version": 1,
+  "views": [
+    {
+      "available": true,
+      "id": "overview",
+      "module_id": "TIER-A",
+      "reason": null
+    },
+    {
+      "available": true,
+      "id": "energy-flow",
+      "module_id": "EHX-207",
+      "reason": null
+    },
+    {
+      "available": false,
+      "id": "forecasts",
+      "module_id": "EHX-202",
+      "reason": "panel_view_pending"
+    },
+    {
+      "available": true,
+      "id": "data-quality",
+      "module_id": "EHX-215",
+      "reason": null
+    },
+    {
+      "available": false,
+      "id": "meter-intelligence",
+      "module_id": "EHX-207",
+      "reason": "panel_view_pending"
+    },
+    {
+      "available": true,
+      "id": "optimize",
+      "module_id": "EHX-213",
+      "reason": null
+    },
+    {
+      "available": false,
+      "id": "strategy-studio",
+      "module_id": "WP6",
+      "reason": "panel_view_pending"
+    },
+    {
+      "available": true,
+      "id": "tariffs",
+      "module_id": "EHX-204",
+      "reason": null
+    },
+    {
+      "available": false,
+      "id": "battery-health",
+      "module_id": "EHX-205",
+      "reason": "panel_view_pending"
+    },
+    {
+      "available": false,
+      "id": "thermal-intelligence",
+      "module_id": "EHX-206",
+      "reason": "panel_view_pending"
+    },
+    {
+      "available": true,
+      "id": "decision-history",
+      "module_id": "EHX-213",
+      "reason": null
+    },
+    {
+      "available": false,
+      "id": "digital-twin",
+      "module_id": "EHX-203",
+      "reason": "panel_view_pending"
+    },
+    {
+      "available": false,
+      "id": "ai-learning",
+      "module_id": "EHX-209",
+      "reason": "panel_view_pending"
+    },
+    {
+      "available": false,
+      "id": "model-selection",
+      "module_id": "EHX-209",
+      "reason": "panel_view_pending"
+    },
+    {
+      "available": false,
+      "id": "model-benchmark",
+      "module_id": "EHX-214",
+      "reason": "panel_view_pending"
+    },
+    {
+      "available": false,
+      "id": "device-signatures",
+      "module_id": "EHX-208",
+      "reason": "panel_view_pending"
+    },
+    {
+      "available": false,
+      "id": "predictive-maintenance",
+      "module_id": "WP5",
+      "reason": "panel_view_pending"
+    },
+    {
+      "available": false,
+      "id": "what-if",
+      "module_id": "EHX-210",
+      "reason": "panel_view_pending"
+    },
+    {
+      "available": false,
+      "id": "backtesting",
+      "module_id": "EHX-211",
+      "reason": "panel_view_pending"
+    },
+    {
+      "available": false,
+      "id": "simulation-lab",
+      "module_id": "EHX-212",
+      "reason": "panel_view_pending"
+    },
+    {
+      "available": false,
+      "id": "block-studio",
+      "module_id": "WP7",
+      "reason": "panel_view_pending"
+    },
+    {
+      "available": false,
+      "id": "energy-savings-verification",
+      "module_id": "WP4",
+      "reason": "panel_view_pending"
+    },
+    {
+      "available": false,
+      "id": "device-management",
+      "module_id": "WP2",
+      "reason": "panel_view_pending"
+    },
+    {
+      "available": false,
+      "id": "setup-wizard",
+      "module_id": "WP2",
+      "reason": "panel_view_pending"
+    },
+    {
+      "available": false,
+      "id": "device-compatibility",
+      "module_id": "DEVICE-PROFILES",
+      "reason": "panel_view_pending"
+    },
+    {
+      "available": false,
+      "id": "safety-shadow",
+      "module_id": "SAFETY",
+      "reason": "panel_view_pending"
+    },
+    {
+      "available": false,
+      "id": "resources-compute",
+      "module_id": "WP8",
+      "reason": "panel_view_pending"
+    },
+    {
+      "available": false,
+      "id": "health-center",
+      "module_id": "WP3",
+      "reason": "panel_view_pending"
+    },
+    {
+      "available": false,
+      "id": "notification-center",
+      "module_id": "WP3",
+      "reason": "panel_view_pending"
+    },
+    {
+      "available": false,
+      "id": "update-manager",
+      "module_id": "WP8",
+      "reason": "panel_view_pending"
+    },
+    {
+      "available": false,
+      "id": "export-center",
+      "module_id": "WP3",
+      "reason": "panel_view_pending"
+    },
+    {
+      "available": true,
+      "id": "diagnostics",
+      "module_id": "WP1",
+      "reason": null
+    },
+    {
+      "available": true,
+      "id": "system",
+      "module_id": "CONFIGURATION",
+      "reason": null
+    }
+  ]
+}
