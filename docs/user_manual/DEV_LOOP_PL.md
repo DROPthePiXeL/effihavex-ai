@@ -7,8 +7,8 @@
    Pythona lub manifestu. Po zmianach wyłącznie w panelu zacznij od
    odświeżenia przeglądarki.
 2. Zaloguj się jako administrator i otwórz **EffiHavex AI**. Wersję integracji
-   i identyfikator interfejsu znajdziesz na dole **Przeglądu**. Wejdź w
-   **System → Diagnostyka**, aby skopiować lub wyeksportować raport
+   i identyfikator interfejsu znajdziesz pod menu w widoku **Przegląd**.
+   Wejdź w **System → Diagnostyka**, aby skopiować lub wyeksportować raport
    deweloperski. Gdy panel się nie otwiera, pobierz diagnostykę z menu
    integracji w **Ustawienia → Urządzenia i usługi** i podaj tylko pola
    `data.build` i `data.panel`.

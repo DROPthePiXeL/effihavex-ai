@@ -3,8 +3,8 @@
 The EHX-215 readiness contract evaluates one capability against its required
 evidence. Every failed prerequisite blocks readiness and has a machine-readable
 reason code. Reports carry the assessment time in UTC, the configuration
-revision, and the schema version. Live reports reference a signal role such as
-`grid_power` without including sensor names, entity IDs, or values.
+revision, and the schema version. Live readiness reports reference a signal
+role such as `grid_power` without including sensor names, entity IDs, or values.
 
 ## Live advisory
 
@@ -38,6 +38,28 @@ expiry therefore account for the older input. The two measurements must
 be at most ten seconds apart by default. With a battery, the same limit
 applies across all four source timestamps, including the individual
 import and export measurements.
+
+## Live monitoring
+
+Energy Flow and Data Quality use saved grid and optional battery mappings
+and evaluate the shared normalization rules independently of advisory
+recommendations. The normalized quantities are kW for power and percent
+for SOC. A signed meter provides measured net grid power and derived
+directional magnitudes. Split meters provide measured directional
+magnitudes and derived net grid power. The derived net uses two valid,
+distinct observations with at most ten seconds of timestamp skew.
+
+Each source is evaluated at a UTC instant using Home Assistant's
+`last_reported` time. A reading is valid before its report time plus
+the configured maximum age. At that boundary it expires. A derived
+result with two inputs inherits the earlier expiration. Individual
+usable readings can appear in a partial snapshot. A missing or
+unusable reading remains unavailable. A zero value represents a
+valid observation or calculation.
+
+The view reports instantaneous values for these named signals through a
+read-only path. Whole-building energy balances, PV generation and total
+consumption require their own source mappings and evidence.
 
 ## Recorder history coverage
 

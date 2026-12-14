@@ -47,9 +47,9 @@ can be Monitor.
    Use a distinct entity for each required role, even when a sensor
    appears in several lists. Resolve conflicts in role or unit before
    previewing the mapping. With separate sensors, check that they report
-   within 10 seconds of one another. The panel shows each direction and calculates
-   net power as import minus export. Existing single-sensor settings
-   remain valid after updating.
+   within 10 seconds of one another. The panel shows each direction and
+   calculates net power as import minus export. Existing single-sensor
+   settings remain valid after updating.
 4. For a flexible load, enter its expected additional draw and a reserve
    in kW. A recommendation becomes possible when measured export covers
    both. For a battery, select battery power and state of charge, confirm
@@ -71,6 +71,28 @@ Assistant. Check the source integration's reporting behavior during setup.
 The software stop in the panel suspends advisory and stops the virtual
 gateway. The stop state survives an integration reload. It has no connection
 to external equipment shutdown procedures.
+
+## Check live power and data quality
+
+Open **Monitoring → Energy flow** (**Monitorowanie → Przepływ energii**) to
+see current readings from the saved grid and optional battery sources.
+This read-only view works independently of the recommendation.
+
+- A signed meter supplies a measured net power figure. The panel derives
+  import and export magnitudes using the polarity you confirmed.
+- Separate meters supply measured import and export magnitudes. The panel
+  derives net power from both when they are valid and report within
+  10 seconds of one another.
+- A partial snapshot shows the usable readings and marks missing, stale,
+  or incompatible data as unavailable. A displayed zero is a valid result.
+
+Open **Monitoring → Data quality** (**Monitorowanie → Jakość danych**) to
+check each source's status and timestamp. Freshness uses the time the
+sensor last reported to Home Assistant and the maximum age set in
+EffiHavex. A reading expires as soon as it reaches that age. The quality
+view can still show when a stale reading was observed and when it expired.
+The views cover the saved grid and battery measurements. PV production,
+total load, and whole-building energy balance require separate measurements.
 
 ## Check Recorder coverage
 

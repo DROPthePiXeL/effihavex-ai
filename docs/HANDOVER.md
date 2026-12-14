@@ -81,15 +81,15 @@ are in [TEST_REPORT.md](TEST_REPORT.md).
 
 ## Local release
 
-Use `dist/effihavex-ai-0.8.2-ha-integration.zip` for direct installation.
-Settings contains administrator-only advisory sensor hints and retains
-manual mapping and validated preview/apply. The Overview version and
-native diagnostics fingerprint identify the installed panel revision.
+Use `dist/effihavex-ai-0.9.0-ha-integration.zip` for direct installation.
+Monitor shows live power for the saved grid mapping, optional battery readings,
+and per-role quality and expiry independently of recommendations. Settings
+contains advisory sensor hints and preserves manual mapping and preview/apply.
 The Engine app uses `effihavex_engine` and has a separate 0.4.4 ZIP with
 API 1 and wire schema 1. The standalone context and private Marketplace
 layout are separate artifacts. Windows, Ubuntu, and Chromium checks
 passed. The archived integration was verified using the pinned Home
-Assistant harness. Release 0.8.2 has yet to be verified on the owner's
+Assistant harness. Release 0.9.0 has yet to be verified on the owner's
 installation. Docker and Supervisor installation evidence remains open.
 Physical actuator qualification, shared N100 performance and endurance
 remain pending. [First setup](user_manual/FIRST_SETUP.md) describes the
@@ -103,10 +103,10 @@ under [accelerated development v1.5](spec/ACCELERATED_DEVELOPMENT_1_5.md).
 The WP4 compiler now creates bounded future UTC `PriceWindow` records
 from saved manual rates. Qualify explicit provider interval and
 publication evidence before issuing a schedule from entities.
-Next is the WP3 live Energy Flow and Data Quality increment. Reuse
-configured directional observations and explicit readiness issues, and
-show missing signals without substituting zero. E02 device and area
-correlation and historian continuity qualification remain open.
+Next is the WP5 forecasting increment. Bind accepted historical data to
+explicit PV or base-load inputs, then expose the bounded forecast engine
+and its provenance. Site-wide topology, device and area correlation and
+historian continuity qualification remain open.
 On the E01 packaging track, complete private worker pairing, credential
 rotation and revocation without giving Tier B HA access. Qualify a local
 archive on an isolated HA OS instance when authorized.

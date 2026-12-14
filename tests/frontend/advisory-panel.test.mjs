@@ -75,6 +75,9 @@ test("both translations cover every setting, theme and navigation label", async 
       "nonActuating", "diagnosticBuild", "diagnosticExport", "viewUnavailableHelp", "tariffPlan",
       "discoveryHelp", "discoveryMedium", "discoveryLow", "sourceConflict", "duplicate_source", "invalid_direction",
       ...Object.values(SOURCE_ROLES).map(([, reason]) => reason),
+      "monitoringInputs", "monitoringQuality", "monitoringSplitMissing", "monitoringSignedDirection", "monitoringLegacy",
+      ...["ready", "partial", "unavailable"].map((status) => "monitoring_" + status),
+      ...["ready", "missing", "stale", "invalid", "unavailable", "not_configured"].map((status) => "monitor_role_" + status),
     ]) {
       assert.equal(typeof dictionary[key], "string", key);
     }

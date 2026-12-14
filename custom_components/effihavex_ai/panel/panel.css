@@ -75,8 +75,8 @@ button.menu { display: grid; place-items: center; padding: 0; inline-size: 44px;
 .metric, .card { background: var(--ehx-card-background); border: 1px solid var(--ehx-border);
   border-radius: var(--ehx-card-radius); box-shadow: var(--ehx-shadow); }
 .metric { padding: 12px 14px; min-width: 0; border-block-start: 3px solid var(--ehx-data-measured); }
-.metric-label, .metric small { color: var(--ehx-text-secondary); font-size: .85rem; }
-.metric-origin { display: block; }
+.metric-label, .metric small, .metric-time { color: var(--ehx-text-secondary); font-size: .85rem; }
+.metric-origin, .metric-time { display: block; }
 .metric strong { display: block; font-size: clamp(1.16rem, 2vw, 1.55rem); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .measured { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 5px; color: var(--ehx-text-secondary); font-size: .88rem; }
 .measured::before { content: ""; inline-size: 18px; border-block-start: 3px solid var(--ehx-data-measured); }
@@ -103,6 +103,13 @@ button.menu { display: grid; place-items: center; padding: 0; inline-size: 44px;
 .tariff-period-state dd small { overflow-wrap: anywhere; }
 .card { padding: clamp(14px, 2.3vw, 22px); min-width: 0; }
 .compact { display: grid; gap: 5px; }
+.table-scroll { min-width: 0; overflow-x: auto; }
+.monitoring-table { width: 100%; border-collapse: collapse; font-size: .88rem; }
+.monitoring-table th, .monitoring-table td { border-block-end: 1px solid var(--ehx-border); padding: 6px 9px;
+  text-align: start; vertical-align: top; }
+.monitoring-table time { font-variant-numeric: tabular-nums; }
+.monitoring-table td[data-status="ready"] { color: var(--ehx-success-text); }
+.monitoring-table td[data-status="invalid"], .monitoring-table td[data-status="stale"] { color: var(--ehx-critical-text); }
 .issue-list { margin: 0; padding-inline-start: 20px; }
 .log { list-style: none; margin: 0; padding: 0; }
 .log li { border-block-start: 1px solid var(--ehx-border); display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 5px 12px; padding: 10px 0; }

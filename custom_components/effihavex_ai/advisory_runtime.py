@@ -20,6 +20,7 @@ from homeassistant.util import dt as dt_util
 
 from .advisory_discovery import AdvisoryDiscovery, discover_advisory_roles
 from .advisory_history import AdvisoryHistory, async_read_advisory_history
+from .advisory_monitoring import AdvisoryInputs, measured_grid_power, monitoring_snapshot
 from .advisory_settings import AdvisorySettings
 from .const import CONF_ADVISORY, CONF_ADVISORY_STOPPED, DOMAIN
 from .ehx_core import (
@@ -27,8 +28,10 @@ from .ehx_core import (
     normalize_measurement,
 )
 from .ehx_core.advisory import evaluate_battery, evaluate_flexible_load
-from .ehx_core.engineering import DirectedMagnitudes, split_signed_flow
-from .ehx_core.readiness import GridPower, SplitGridPower, assess_advisory_readiness, assess_split_grid_power
+from .ehx_core.engineering import DirectedMagnitudes
+from .ehx_core.readiness import (
+    GridPower, ReadinessReport, SplitGridPower, assess_advisory_readiness, assess_split_grid_power,
+)
 from .storage import AdvisoryEvent, AdvisoryEventKind, OperationalStore
 
 if TYPE_CHECKING:
@@ -54,9 +57,6 @@ class _Preview:
     mode_generation: int
     actor: str
     expires_at: datetime
-
-
-_Inputs = tuple[GridPower, Measurement | None, Measurement | None]
 
 
 def _read_events(path: Path) -> tuple[AdvisoryEvent, ...]:
@@ -237,7 +237,7 @@ class AdvisoryController:
             evaluated_at=now,
         )
 
-    def _readiness(self, policy: AdvisorySettings, now: datetime, inputs: _Inputs) -> dict:
+    def _readiness(self, policy: AdvisorySettings, now: datetime, inputs: AdvisoryInputs) -> ReadinessReport:
         try:
             policy.validate_enabled()
         except ValueError:
@@ -247,7 +247,7 @@ class AdvisoryController:
         return assess_advisory_readiness(
             *inputs, strategy=policy.strategy, configuration_revision=policy.revision,
             now=now, max_age=timedelta(seconds=policy.max_age_seconds), configuration_valid=configured,
-        ).as_dict()
+        )
 
     def _grid_input(self, policy: AdvisorySettings, now: datetime) -> GridPower:
         if policy.grid_source_type == "split":
@@ -257,7 +257,7 @@ class AdvisoryController:
             )
         return self._measurement(policy.grid_entity_id, Unit.KW, now, policy)
 
-    def _inputs(self, policy: AdvisorySettings, now: datetime) -> _Inputs:
+    def _inputs(self, policy: AdvisorySettings, now: datetime) -> AdvisoryInputs:
         grid = self._grid_input(policy, now)
         if policy.strategy == "battery":
             return (grid, self._measurement(policy.battery_power_entity_id, Unit.KW, now, policy),
@@ -268,30 +268,14 @@ class AdvisoryController:
         """Return validated directional power and the measurement expiry."""
         self._require_active()
         policy = self._policy
-        grid = self._grid_input(policy, now)
-        freshness = timedelta(seconds=policy.max_age_seconds)
-        if isinstance(grid, SplitGridPower):
-            balance = assess_split_grid_power(
-                grid, configuration_revision=policy.revision, now=now, max_age=freshness,
-            )
-            if balance.issues:
-                return None
-            assert balance.observed_at is not None
-            assert grid.import_power is not None and grid.import_power.quantity is not None
-            assert grid.export_power is not None and grid.export_power.quantity is not None
-            return (DirectedMagnitudes(grid.import_power.quantity, grid.export_power.quantity),
-                    balance.observed_at + freshness)
-        readiness = assess_advisory_readiness(
-            grid, strategy="flexible_load", configuration_revision=policy.revision, now=now, max_age=freshness,
-        )
-        if readiness.issues:
+        result = measured_grid_power(policy, self._grid_input(policy, now), now)
+        if result is None:
             return None
-        assert grid is not None and grid.quantity is not None and grid.observed_at is not None
-        polarity = Polarity.POSITIVE_INBOUND if policy.grid_positive_import else Polarity.POSITIVE_OUTBOUND
-        return split_signed_flow(grid.quantity, polarity), grid.observed_at + freshness
+        power, observed_at = result
+        return power, observed_at + timedelta(seconds=policy.max_age_seconds)
 
     @classmethod
-    def _measured_values(cls, policy: AdvisorySettings, inputs: _Inputs, now: datetime) -> dict[str, float]:
+    def _measured_values(cls, policy: AdvisorySettings, inputs: AdvisoryInputs, now: datetime) -> dict[str, float]:
         values: dict[str, float] = {}
         grid, battery, soc = inputs
         if isinstance(grid, SplitGridPower):
@@ -321,14 +305,15 @@ class AdvisoryController:
         self._require_active()
         history = [_as_log_item(event) for event in events]
         now = dt_util.utcnow()
-        inputs = self._inputs(self._policy, now)
-        readiness = self._readiness(self._policy, now, inputs)
+        policy = self._policy
+        inputs = self._inputs(policy, now)
+        readiness = self._readiness(policy, now, inputs)
         current = self._latest if self.enabled and not (self._storage_error or self._stopped) else None
         if current is not None:
             end = current["expires_at"]
             if current["mode_generation"] != self._runtime.modes.generation or (
-                end and (datetime.fromisoformat(end) <= now or readiness["status"] != "ready"
-                         or current["readings"] != self._measured_values(self._policy, inputs, now))
+                end and (datetime.fromisoformat(end) <= now or not readiness.ready
+                         or current["readings"] != self._measured_values(policy, inputs, now))
             ):
                 current = None
         if current is not None:
@@ -340,12 +325,13 @@ class AdvisoryController:
         health = "storage_error" if self._storage_error else "invalid_settings" if self._configuration_error else None
         return {
             "mode": self._runtime.modes.mode.value,
-            "settings": {**asdict(self._policy), "enabled": self.enabled},
+            "settings": {**asdict(policy), "enabled": self.enabled},
             "sources": self._sources(), "recommendation": current, "history": history,
             "health": {"available": health is None, "message": health},
-            "readiness": readiness, "schema_version": AdvisorySettings.schema_version,
+            "readiness": readiness.as_dict(), "monitoring": monitoring_snapshot(policy, inputs, now, readiness),
+            "schema_version": AdvisorySettings.schema_version,
             "settings_schema": AdvisorySettings.schema(),
-            "configuration_revision": self._policy.revision, "stopped": self._stopped,
+            "configuration_revision": policy.revision, "stopped": self._stopped,
             "integration_version": self._integration_version, "worker": {"status": "not_configured"},
         }
 
@@ -397,7 +383,7 @@ class AdvisoryController:
             policy, self._policy.revision, self._runtime.modes.generation, actor, expires_at,
         )
         return {"preview_id": preview_id, "expires_at": expires_at.isoformat(),
-                "changes": changes, "readiness": self._readiness(policy, now, self._inputs(policy, now)),
+                "changes": changes, "readiness": self._readiness(policy, now, self._inputs(policy, now)).as_dict(),
                 "safety_impact": "recommendations_only"}
 
     async def async_configure(self, preview_id: str, actor: str) -> None:

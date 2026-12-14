@@ -481,10 +481,73 @@ async function exercise(mobile, capture, registration) {
   assert(el("safety-label").textContent.includes("wstrzymane"), "an obsolete evaluation overrode the stop");
   el("safety-toggle").click();
   await waitFor(() => el("safety-label").textContent === "Wyłącznie rekomendacje", "resume did not restore safety status");
+  navigate("data-quality");
+  assert(el("monitoring-role-list").hidden && el("monitoring-state").textContent.includes("Ta wersja integracji"),
+    "legacy dashboard appeared to provide current reading quality");
+
+  const observed = new Date(Date.now() - 10).toISOString();
+  const reading = (value, validUntil = expires(), unit = "kW") => ({
+    status: "ready", value, unit, observed_at: observed, valid_until: validUntil,
+  });
+  const measuredGrid = (import_kw, export_kw, validUntil = expires()) =>
+    ({ import_kw, export_kw, net_kw: import_kw - export_kw, observed_at: observed, valid_until: validUntil });
+  dashboard = { ...dashboard, mode: "monitor", settings: { ...dashboard.settings, enabled: false, grid_source_type: "signed" },
+    recommendation: null, monitoring: {
+      schema_version: 1, status: "ready", grid_source_type: "signed", issues: [],
+      roles: { grid_power: reading(1.5) }, grid: measuredGrid(1.5, 0),
+    } };
+  navigate("overview");
+  el("refresh").click();
+  await waitFor(() => el("grid").textContent === "1,5 kW", "Monitor lost signed live measurements without a recommendation");
+  assert(el("inputs-heading").textContent === "Bieżące pomiary" && el("grid-observed").dateTime === observed
+    && el("legacy-reading-time").hidden, "live readings used an evaluation time");
+  navigate("energy-flow");
+  assert(!el("grid-export-metric").hidden && el("grid-export").textContent === "0 kW"
+    && !el("grid-export-origin").hidden, "signed energy flow did not identify a derived zero");
+
+  const short = new Date(Date.now() + 180).toISOString();
+  dashboard = { ...dashboard, stopped: true, settings: { ...dashboard.settings, strategy: "battery", grid_source_type: "split" },
+    monitoring: {
+      schema_version: 1, status: "partial", grid_source_type: "split", grid: measuredGrid(0, 2.4, short),
+      roles: {
+        grid_import: reading(0), grid_export: reading(2.4, short), battery_power: reading(-1),
+        soc: { status: "unavailable", value: null, unit: "%", observed_at: observed, valid_until: null },
+      },
+      issues: [{ code: "invalid_measurement", signal: "soc" }],
+    } };
+  el("refresh").click();
+  await waitFor(() => el("grid-export").textContent === "2,4 kW" && el("safety-label").textContent.includes("wstrzymane"),
+    "stopping recommendations hid valid monitoring values");
+  assert(el("grid").textContent === "2,4 kW" && el("grid-import").textContent === "0 kW"
+    && !el("grid-origin").hidden && el("grid-export-origin").hidden && el("soc-metric").hidden,
+  "split data was represented as signed, missing, or fabricated");
+  navigate("data-quality");
+  assert(el("monitoring-roles").rows.length === 4 && el("monitoring-issues").textContent.includes("Naładowanie")
+    && el("monitoring-roles").rows[1].cells[3].querySelector("time").dateTime === short,
+  "role-specific quality, validity, or shared issues are missing");
+  assert(document.documentElement.scrollWidth <= innerWidth, "the current data quality view overflows horizontally");
+  const callsBeforeExpiry = calls.length;
+  await waitFor(() => el("monitoring-roles").rows[1]?.cells[1].dataset.status === "stale", "the role did not expire locally");
+  assert(calls.length === callsBeforeExpiry && el("monitoring-issues").textContent.includes("starszy"),
+    "expiry needed a dashboard refresh or omitted its reason");
+  navigate("energy-flow");
+  assert(el("grid").textContent === "—" && el("grid-direction").textContent.includes("Brak pary")
+    && el("grid-export").textContent === "—" && el("grid-export-observed").hidden
+    && el("grid-import").textContent === "0 kW" && el("battery").textContent === "1 kW",
+  "stale values survived reopening or invalidated an independent reading");
+
+  dashboard = { ...dashboard, monitoring: { ...dashboard.monitoring, grid: null, roles: {
+    grid_import: reading(0), grid_export: { status: "missing", value: null, unit: "kW", observed_at: null, valid_until: null },
+  }, issues: [{ code: "missing_measurement", signal: "grid_export" }] } };
+  el("refresh").click();
+  await waitFor(() => el("battery-metric").hidden && !el("refresh").disabled, "partial monitoring did not refresh");
+  assert(el("grid").textContent === "—" && el("grid-import").textContent === "0 kW" && el("grid-export").textContent === "—",
+    "a missing directional source looked like measured zero");
   assert(calls.filter(({ type }) => type === "effihavex_ai/advisory/configure").length === 2
     && calls.filter(({ type }) => type === "effihavex_ai/tariff/configure").length === 2, "unexpected configuration writes");
   panel.hass = hass;
-  assert(panel._exportableReport() === null && el("content").hidden, "diagnostics survived loss of admin access");
+  assert(panel._exportableReport() === null && el("content").hidden && el("monitoring-roles").rows.length === 0
+    && !el("grid-import").textContent, "diagnostics or readings survived loss of admin access");
   panel.remove();
 }
 

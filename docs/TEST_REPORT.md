@@ -1,5 +1,35 @@
 # Development test report
 
+## 0.9.0 live monitoring, 2026-12-14
+
+- Windows Python 3.12.14 `python -B -m pytest -q -p no:cacheprovider`
+  completed with 322 passed, 9 skipped and 159 passing subtests.
+- Ubuntu WSL with the pinned Home Assistant 2026.12.2 harness and Python
+  3.14 ran `tests/test_ha_integration.py tests/test_advisory_history.py`
+  with 27 passed and 30 dependency warnings. The isolated
+  `tools.check_packages --home-assistant` run verified the extracted manual
+  archive with 24 passed and 30 dependency warnings. Cases include disabled
+  and stopped recommendations, normal and reversed polarity, zero,
+  expiry, a missing or negative split measurement, SOC bounds, duplicate
+  saved roles and a skewed split pair.
+- Four Node unit tests and the local Edge desktop and 320 px browser
+  fixtures passed. The browser test uses synthetic WebSocket replies. It
+  exercises a same-document update, partial measurements and expiry
+  without a new reply. No owner instance was used for these tests.
+- Release Fast Gate passed on Windows with 34 tests and 134 subtests for
+  safety and isolation. Supplemental Linux Fast Gate passed YAML and nine
+  native cases. See `dist/manifests/0.9.0/BUILD_MANIFEST.json`.
+
+A Windows microprobe serialized one fixed four-role snapshot to 783 bytes
+of compact JSON. The snapshot function took 28.6 microseconds median and
+63.5 microseconds p95 across 2,000 iterations after 100 warm-ups. This
+measured only the snapshot construction with pre-normalized inputs.
+Reference N100 performance, contention and a live owner smoke test remain open.
+
+The manual HA archive contains 61 files and is 167,631 bytes. Its SHA-256
+is `1ac50446b27342de6869f7dcf23607393f3975fb73d937d9746a0f46fa3faa7a`.
+The bundled panel digest is `104aa4709923`. Engine artifacts remain 0.4.4.
+
 ## 0.8.2 advisory source discovery, 2026-12-14
 
 - Windows Python 3.12 `python -B -m pytest -q -p no:cacheprovider` completed

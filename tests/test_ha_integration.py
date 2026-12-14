@@ -292,6 +292,12 @@ async def test_live_advisory_uses_current_state_and_keeps_user_report_local(
     assert response["result"]["mode"] == "monitor"
     assert response["result"]["readiness"]["status"] == "blocked"
     assert any(sensor["entity_id"] == "sensor.test_grid" for sensor in response["result"]["sources"]["power"])
+    assert response["result"]["monitoring"] == {
+        "schema_version": 1, "status": "unavailable", "grid_source_type": "signed", "grid": None,
+        "roles": {"grid_power": {"status": "not_configured", "value": None, "unit": "kW",
+                                  "observed_at": None, "valid_until": None}},
+        "issues": [{"code": "configuration_required", "signal": "grid_power"}],
+    }
 
     with patch.object(type(hass.services), "async_call", autospec=True, wraps=type(hass.services).async_call) as call:
         dashboard = await _configure_advisory(
@@ -369,6 +375,8 @@ async def test_advisory_permissions_preview_staleness_and_persisted_stop(
     await hass.async_block_till_done()
     dashboard = await _configure_advisory(admin, **proposed)
     assert dashboard["stopped"] and dashboard["recommendation"] is None
+    assert dashboard["monitoring"]["status"] == "ready"
+    assert dashboard["monitoring"]["grid"]["export_kw"] == 2.6
     result = await _advisory_call(admin, "resume")
     assert result["success"] and not result["result"]["stopped"]
     assert result["result"]["recommendation"]["status"] == "proposed"
@@ -484,6 +492,11 @@ async def test_existing_signed_advisory_settings_keep_their_polarity(
     assert dashboard["settings"]["grid_source_type"] == "signed"
     assert dashboard["recommendation"]["proposed_kw"] == 1.2
     assert dashboard["recommendation"]["readings"] == {"grid_kw": -1.8}
+    monitor = dashboard["monitoring"]
+    assert monitor["roles"]["grid_power"]["value"] == -1.8
+    assert {key: monitor["grid"][key] for key in ("import_kw", "export_kw", "net_kw")} == {
+        "import_kw": 0, "export_kw": 1.8, "net_kw": -1.8,
+    }
     assert entry.options[CONF_ADVISORY] == legacy
     history = await _advisory_call(client, "history")
     assert history["result"]["status"] == "recorder_unavailable"
@@ -518,12 +531,105 @@ async def test_split_grid_readings_and_fail_closed_when_channels_disagree(
     unavailable = (await _advisory_call(client, "evaluate"))["result"]
     assert unavailable["recommendation"]["status"] == "unavailable"
     assert unavailable["readiness"]["issues"][0]["signal"] == "grid_import"
+    monitor = unavailable["monitoring"]
+    assert monitor["status"] == "partial" and monitor["grid"] is None
+    assert monitor["roles"]["grid_import"]["status"] == "invalid"
+    assert monitor["roles"]["grid_import"]["value"] is None
+    assert monitor["roles"]["grid_export"]["value"] == 2.15
     hass.states.async_set("sensor.import_power", "350", {"unit_of_measurement": "W"})
     hass.states.async_set("sensor.export_power", "2.15", {"unit_of_measurement": "kW"},
                          timestamp=(now - timedelta(seconds=20)).timestamp())
     unavailable = (await _advisory_call(client, "evaluate"))["result"]
     assert unavailable["recommendation"]["status"] == "unavailable"
     assert unavailable["recommendation"]["reason"] == "incoherent_measurements"
+    monitor = unavailable["monitoring"]
+    assert monitor["status"] == "partial" and monitor["grid"] is None
+    assert all(role["status"] == "ready" for role in monitor["roles"].values())
+    assert monitor["issues"] == [{"code": "incoherent_measurements", "signal": None}]
+
+
+async def test_live_monitoring_is_bounded_and_independent_of_advisory_or_recorder(
+    hass: HomeAssistant, settings, hass_ws_client,
+) -> None:
+    entry = MockConfigEntry(domain=DOMAIN, data=settings, minor_version=CONFIG_MINOR_VERSION)
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    client = await hass_ws_client()
+    observed = datetime.now(UTC).replace(microsecond=0)
+    for entity_id, value, unit in (
+        ("sensor.private_import", "0", "W"), ("sensor.private_export", "500", "W"),
+        ("sensor.private_battery", "900", "W"), ("sensor.private_soc", "60", "%"),
+        ("sensor.unrelated", "7", "kW"),
+    ):
+        hass.states.async_set(entity_id, value, {"unit_of_measurement": unit}, timestamp=observed.timestamp())
+    policy = {
+        "enabled": False, "strategy": "battery", "grid_source_type": "split",
+        "grid_import_entity_id": "sensor.private_import", "grid_export_entity_id": "sensor.private_export",
+        "battery_power_entity_id": "sensor.private_battery", "battery_positive_discharge": False,
+        "battery_soc_entity_id": "sensor.private_soc", "max_age_seconds": 60,
+    }
+    await _configure_advisory(client, **policy)
+    saved = dict(entry.options)
+    with (
+        patch("custom_components.effihavex_ai.advisory_runtime.async_read_advisory_history") as read_recorder,
+        patch("custom_components.effihavex_ai.advisory_runtime._write_event") as write_event,
+        patch.object(type(hass.services), "async_call", autospec=True, wraps=type(hass.services).async_call) as call,
+    ):
+        dashboard = (await _advisory_call(client, "dashboard"))["result"]
+        read_recorder.assert_not_called()
+        write_event.assert_not_called()
+        call.assert_not_called()
+    assert entry.options == saved
+    assert not dashboard["settings"]["enabled"] and dashboard["recommendation"] is None
+    assert dashboard["readiness"]["status"] == "blocked"
+    monitor = dashboard["monitoring"]
+    assert monitor.keys() == {"schema_version", "status", "grid_source_type", "roles", "grid", "issues"}
+    assert monitor["schema_version"] == 1 and monitor["status"] == "ready" and monitor["issues"] == []
+    assert monitor["grid_source_type"] == "split"
+    assert monitor["roles"].keys() == {"grid_import", "grid_export", "battery_power", "soc"}
+    timestamps = {"observed_at": observed.isoformat(), "valid_until": (observed + timedelta(minutes=1)).isoformat()}
+    assert monitor["grid"] == {"import_kw": 0, "export_kw": 0.5, "net_kw": -0.5, **timestamps}
+    assert monitor["roles"] == {
+        "grid_import": {"status": "ready", "value": 0, "unit": "kW", **timestamps},
+        "grid_export": {"status": "ready", "value": 0.5, "unit": "kW", **timestamps},
+        "battery_power": {"status": "ready", "value": -0.9, "unit": "kW", **timestamps},
+        "soc": {"status": "ready", "value": 60, "unit": "%", **timestamps},
+    }
+
+    stale = observed - timedelta(seconds=61)
+    hass.states.async_set("sensor.private_export", "900", {"unit_of_measurement": "W"}, timestamp=stale.timestamp())
+    hass.states.async_set("sensor.private_battery", "unavailable", {"unit_of_measurement": "W"})
+    hass.states.async_set("sensor.private_soc", "101", {"unit_of_measurement": "%"})
+    monitor = (await _advisory_call(client, "dashboard"))["result"]["monitoring"]
+    assert monitor["status"] == "partial" and monitor["grid"] is None
+    assert monitor["roles"]["grid_import"]["value"] == 0
+    assert monitor["roles"]["grid_export"] == {
+        "status": "stale", "value": None, "unit": "kW", "observed_at": stale.isoformat(),
+        "valid_until": (stale + timedelta(minutes=1)).isoformat(),
+    }
+    assert monitor["roles"]["battery_power"]["status"] == "unavailable"
+    assert monitor["roles"]["soc"]["status"] == "invalid"
+    hass.states.async_remove("sensor.private_import")
+    monitor = (await _advisory_call(client, "dashboard"))["result"]["monitoring"]
+    assert monitor["status"] == "unavailable" and monitor["grid"] is None
+    assert monitor["roles"]["grid_import"]["status"] == "missing"
+    assert all(item["value"] is None for item in monitor["roles"].values())
+
+    hass.states.async_set("sensor.private_import", "0", {"unit_of_measurement": "W"})
+    # Current previews reject this conflict. Exercise a stored configuration from an older build.
+    hass.config_entries.async_update_entry(entry, options={
+        **saved, CONF_ADVISORY: {**saved[CONF_ADVISORY], "grid_export_entity_id": "sensor.private_import"},
+    })
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    dashboard = (await _advisory_call(client, "dashboard"))["result"]
+    monitor = dashboard["monitoring"]
+    assert monitor["grid"] is None
+    assert monitor["issues"][:2] == [
+        {"code": "duplicate_source", "signal": "grid_import"},
+        {"code": "duplicate_source", "signal": "grid_export"},
+    ]
 
 
 async def test_history_command_counts_only_configured_recorder_statistics(

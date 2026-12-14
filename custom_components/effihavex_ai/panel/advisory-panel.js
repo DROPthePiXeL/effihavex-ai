@@ -31,6 +31,8 @@ const VIEW_GROUPS = {
 const VIEWS = Object.fromEntries(Object.entries(VIEW_GROUPS).flatMap(([group, { views }]) => views.map((view) => [view, group])));
 const DATA_VIEWS = new Set(["overview", "energy-flow", "data-quality", "optimize", "decision-history"]);
 const WORKING_VIEWS = new Set([...DATA_VIEWS, "tariffs", "diagnostics", "system"]);
+const MONITORING_ROLES = { grid_power: "kW", grid_import: "kW", grid_export: "kW", battery_power: "kW", soc: "%" };
+const MONITORING_STATUSES = new Set(["ready", "missing", "stale", "invalid", "unavailable", "not_configured"]);
 const SOURCE_ROLES = {
   grid_entity_id: ["grid_power", "signed_power_candidate"],
   grid_import_entity_id: ["grid_import", "import_power_candidate"],
@@ -274,6 +276,15 @@ const LANG = {
     recorder_query_failed: "Nie udało się odczytać statystyk z Recorder.",
     recorderHours: "godzin ze średnią", recorderChecked: "Liczba godzin ze średnią w badanym okresie",
     sourceUnavailable: "Brak ważnych pomiarów z ostatniej oceny.", safety: "Bezpieczeństwo",
+    monitoringInputs: "Bieżące pomiary",
+    monitoringGridMissing: "Brak ważnego odczytu mocy na przyłączu.",
+    monitoringSplitMissing: "Brak pary zgodnych odczytów poboru i oddawania.",
+    monitoringSignedDirection: "Wyznaczono ze znaku mocy na przyłączu",
+    monitoringQuality: "Jakość bieżących danych", monitoringRole: "Rola czujnika", monitoringStatus: "Stan odczytu",
+    monitoringObserved: "Czas odczytu", monitoringLegacy: "Ta wersja integracji nie udostępnia bieżącej jakości odczytów.",
+    monitoring_ready: "Ważne odczyty", monitoring_partial: "Część odczytów dostępna", monitoring_unavailable: "Dane niedostępne",
+    monitor_role_ready: "Ważny", monitor_role_missing: "Brak odczytu", monitor_role_stale: "Przeterminowany",
+    monitor_role_invalid: "Nieprawidłowy", monitor_role_unavailable: "Niedostępny", monitor_role_not_configured: "Bez przypisanego czujnika",
     safetyHelp: "Programowe zatrzymanie wstrzymuje rekomendacje. Urządzeniami sterujesz w Home Assistant.",
     advisoryOnly: "Wyłącznie rekomendacje", stopped: "Rekomendacje wstrzymane", stop: "Wstrzymaj rekomendacje", resume: "Wznów rekomendacje",
     stopHelp: "Wstrzymano publikowanie nowych rekomendacji.", resumed: "Wznowiono rekomendacje.",
@@ -412,6 +423,15 @@ const LANG = {
     recorder_query_failed: "Unable to read statistics from Recorder.",
     recorderHours: "hours with an average", recorderChecked: "Hours with an average in this period",
     sourceUnavailable: "There are no valid measurements from the last evaluation.", safety: "Safety",
+    monitoringInputs: "Current measurements",
+    monitoringGridMissing: "A valid grid connection reading is unavailable.",
+    monitoringSplitMissing: "A matching pair of import and export readings is unavailable.",
+    monitoringSignedDirection: "Derived from the sign of the grid reading",
+    monitoringQuality: "Current data quality", monitoringRole: "Sensor role", monitoringStatus: "Reading status",
+    monitoringObserved: "Observed at", monitoringLegacy: "This integration version does not provide current reading quality.",
+    monitoring_ready: "Valid readings", monitoring_partial: "Partial readings", monitoring_unavailable: "Data unavailable",
+    monitor_role_ready: "Valid", monitor_role_missing: "No reading", monitor_role_stale: "Expired",
+    monitor_role_invalid: "Invalid", monitor_role_unavailable: "Unavailable", monitor_role_not_configured: "Sensor not configured",
     safetyHelp: "The software stop suspends recommendations. You control devices through Home Assistant.",
     advisoryOnly: "Recommendations only", stopped: "Recommendations suspended", stop: "Suspend recommendations", resume: "Resume recommendations",
     stopHelp: "Publishing of new recommendations is suspended.", resumed: "Recommendations resumed.",
@@ -439,6 +459,9 @@ class EffiHavexAdvisoryPanel extends HTMLElement {
       const route = hash.startsWith(ROUTE_PREFIX) ? hash.slice(ROUTE_PREFIX.length) : "overview";
       if (route !== this._view) this._setView(route);
     };
+    this._refreshMeasurements = () => {
+      if (!document.hidden && this._dashboard) this._renderMonitoring();
+    };
     this._busy = false;
     this._theme = "light";
     try {
@@ -455,6 +478,7 @@ class EffiHavexAdvisoryPanel extends HTMLElement {
     this._hass = value;
     this._language = language;
     if (changed) {
+      clearTimeout(this._monitoringTimer);
       this._session += 1;
       this._dashboard = null;
       this._preview = null;
@@ -473,6 +497,7 @@ class EffiHavexAdvisoryPanel extends HTMLElement {
   connectedCallback() {
     window.addEventListener("hashchange", this._restoreView);
     window.addEventListener("popstate", this._restoreView);
+    document.addEventListener("visibilitychange", this._refreshMeasurements);
     this._mount();
     this._restoreView();
     this._load();
@@ -487,6 +512,7 @@ class EffiHavexAdvisoryPanel extends HTMLElement {
   disconnectedCallback() {
     window.removeEventListener("hashchange", this._restoreView);
     window.removeEventListener("popstate", this._restoreView);
+    document.removeEventListener("visibilitychange", this._refreshMeasurements);
     this._session += 1;
     this._dashboard = null;
     this._preview = null;
@@ -496,6 +522,7 @@ class EffiHavexAdvisoryPanel extends HTMLElement {
     this._clearDevelopment();
     this._clearDiscovery();
     clearTimeout(this._expiryTimer);
+    clearTimeout(this._monitoringTimer);
     clearTimeout(this._previewTimer);
     clearInterval(this._pollTimer);
     clearInterval(this._tariffPollTimer);
@@ -584,17 +611,37 @@ class EffiHavexAdvisoryPanel extends HTMLElement {
             <div class="body" id="view-overview">
               <section id="overview-measurements" aria-labelledby="inputs-heading">
                 <div class="section-head"><h2 id="inputs-heading">${t("inputs")}</h2>
-                  <span class="measured" id="measured" hidden>${t("measured")} · <time id="reading-time"></time></span></div>
+                  <span class="measured" id="measured" hidden>${t("measured")}
+                    <span id="legacy-reading-time">· <time id="reading-time"></time></span></span></div>
                 <p class="muted" id="no-measurements">${t("sourceUnavailable")}</p>
                 <div class="metrics" id="measurements" hidden>
                   <div class="metric" id="grid-metric"><p class="metric-label">${icon("mdi:transmission-tower")}<span id="grid-label"></span></p>
-                    <strong id="grid"></strong><small id="grid-direction"></small><small class="metric-origin" id="grid-origin" hidden>${t("gridDerived")}</small></div>
-                  <div class="metric" id="grid-import-metric" hidden><p class="metric-label">${icon("mdi:arrow-down-left")}${t("importing")}</p><strong id="grid-import"></strong></div>
-                  <div class="metric" id="grid-export-metric" hidden><p class="metric-label">${icon("mdi:arrow-up-right")}${t("exporting")}</p><strong id="grid-export"></strong></div>
+                    <strong id="grid"></strong><small id="grid-direction"></small>
+                    <small class="metric-origin" id="grid-origin" hidden>${t("gridDerived")}</small>
+                    <time class="metric-time" id="grid-observed" hidden></time></div>
+                  <div class="metric" id="grid-import-metric" hidden><p class="metric-label">${icon("mdi:arrow-down-left")}${t("importing")}</p>
+                    <strong id="grid-import"></strong><small class="metric-origin" id="grid-import-origin" hidden>${t("monitoringSignedDirection")}</small>
+                    <time class="metric-time" id="grid-import-observed" hidden></time></div>
+                  <div class="metric" id="grid-export-metric" hidden><p class="metric-label">${icon("mdi:arrow-up-right")}${t("exporting")}</p>
+                    <strong id="grid-export"></strong><small class="metric-origin" id="grid-export-origin" hidden>${t("monitoringSignedDirection")}</small>
+                    <time class="metric-time" id="grid-export-observed" hidden></time></div>
                   <div class="metric" id="battery-metric"><p class="metric-label">${icon("mdi:battery-charging-outline")}${t("battery")}</p>
-                    <strong id="battery"></strong><small id="battery-direction"></small></div>
-                  <div class="metric" id="soc-metric"><p class="metric-label">${icon("mdi:gauge")}${t("soc")}</p><strong id="soc"></strong></div>
+                    <strong id="battery"></strong><small id="battery-direction"></small><time class="metric-time" id="battery-observed" hidden></time></div>
+                  <div class="metric" id="soc-metric"><p class="metric-label">${icon("mdi:gauge")}${t("soc")}</p>
+                    <strong id="soc"></strong><time class="metric-time" id="soc-observed" hidden></time></div>
                 </div>
+              </section>
+              <section class="card compact" id="monitoring-quality" aria-labelledby="monitoring-heading" hidden>
+                <h2 id="monitoring-heading">${t("monitoringQuality")}</h2>
+                <p id="monitoring-state"></p>
+                <div class="table-scroll" id="monitoring-role-list" tabindex="0" role="region" aria-labelledby="monitoring-heading" hidden>
+                  <table class="monitoring-table">
+                    <thead><tr><th scope="col">${t("monitoringRole")}</th><th scope="col">${t("monitoringStatus")}</th>
+                      <th scope="col">${t("monitoringObserved")}</th><th scope="col">${t("validUntil")}</th></tr></thead>
+                    <tbody id="monitoring-roles"></tbody>
+                  </table>
+                </div>
+                <ul class="issue-list" id="monitoring-issues" hidden></ul>
               </section>
               <section class="card" id="overview-readiness" aria-labelledby="readiness-heading">
                 <div class="section-head"><h2 id="readiness-heading">${t("readiness")}</h2></div>
@@ -912,6 +959,7 @@ class EffiHavexAdvisoryPanel extends HTMLElement {
     this._element("view-overview").hidden = !overview;
     this._element("overview-build").hidden = view !== "overview" || !this._element("overview-build").textContent;
     this._element("overview-measurements").hidden = view === "data-quality";
+    this._element("monitoring-quality").hidden = view !== "data-quality";
     this._element("overview-readiness").hidden = view === "energy-flow";
     this._element("overview-recorder").hidden = view === "energy-flow";
     this._element("view-optimize").hidden = !optimize;
@@ -924,6 +972,7 @@ class EffiHavexAdvisoryPanel extends HTMLElement {
     this._renderDevelopment();
     this._renderDiscovery();
     this._syncControls();
+    if (overview && this._dashboard) this._renderMonitoring();
     if (view === "system") this._loadDiscovery();
     if (view === "tariffs" && this._dashboard) this._sendTariff("dashboard");
     if ((view === "diagnostics" || !WORKING_VIEWS.has(view)) && this._dashboard && !this._development) this._sendDevelopment();
@@ -2134,6 +2183,7 @@ class EffiHavexAdvisoryPanel extends HTMLElement {
     this._renderStatus();
     this._renderDiscovery();
     this._renderReadiness("live", this._dashboard.readiness);
+    this._renderMonitoring();
     this._renderRecorderHistory();
     this._renderRecommendation();
     this._renderLog();
@@ -2169,9 +2219,15 @@ class EffiHavexAdvisoryPanel extends HTMLElement {
   _renderReadiness(id, report) {
     const t = (key, fallback = "") => this._translation(key, fallback);
     this._text(`${id}-state`, t(report?.status, t("readinessUnknown")));
+    this._renderIssues(id, report?.issues);
+  }
+
+  _renderIssues(id, issues) {
+    const t = (key, fallback = "") => this._translation(key, fallback);
     const list = this._element(`${id}-issues`);
     list.replaceChildren();
-    for (const issue of Array.isArray(report?.issues) ? report.issues.slice(0, 25) : []) {
+    for (const issue of Array.isArray(issues) ? issues.slice(0, 25) : []) {
+      if (!issue || typeof issue.code !== "string") continue;
       const row = document.createElement("li");
       const reason = t(issue.code, t("fallbackReason"));
       const signal = t(issue.signal);
@@ -2242,31 +2298,132 @@ class EffiHavexAdvisoryPanel extends HTMLElement {
     if (recommendation?.status === "proposed" && !disposition && remaining > 0) {
       this._expiryTimer = setTimeout(() => this._renderRecommendation(), Math.min(remaining + 25, 2_147_483_647));
     }
-    const readings = recommendation?.readings;
-    const grid = this._numeric(readings?.grid_kw);
-    const gridImport = this._numeric(readings?.grid_import_kw);
-    const gridExport = this._numeric(readings?.grid_export_kw);
-    const battery = this._numeric(readings?.battery_kw);
-    const soc = this._numeric(readings?.battery_soc_percent);
+  }
+
+  _renderMonitoring() {
+    clearTimeout(this._monitoringTimer);
+    const { monitoring, recommendation, settings } = this._dashboard;
+    if (!Object.hasOwn(this._dashboard, "monitoring")) {
+      const readings = recommendation?.readings;
+      const gridImport = this._numeric(readings?.grid_import_kw);
+      const gridExport = this._numeric(readings?.grid_export_kw);
+      const split = gridImport !== null || gridExport !== null;
+      this._renderMeasurementCards({
+        grid: this._numeric(readings?.grid_kw), gridImport, gridExport,
+        battery: this._numeric(readings?.battery_kw), soc: this._numeric(readings?.battery_soc_percent),
+      }, { split, evaluated: recommendation?.created_at });
+      this._renderMonitoringQuality(null, [], []);
+      return;
+    }
+
+    const report = monitoring?.schema_version === 1 ? monitoring : {};
+    const split = (report.grid_source_type ?? settings.grid_source_type) === "split";
+    const now = Date.now();
+    const deadlines = [];
+    const issues = Array.isArray(report.issues) ? report.issues.slice(0, 20) : [];
+    const roles = new Map();
+    for (const [role, unit] of Object.entries(MONITORING_ROLES)) {
+      const reading = report.roles?.[role];
+      if (!reading) continue;
+      let status = MONITORING_STATUSES.has(reading.status) ? reading.status : "unavailable";
+      const end = Date.parse(reading.valid_until);
+      if (status === "ready") {
+        if (reading.unit !== unit || !Number.isFinite(reading.value) || !Number.isFinite(end)) status = "invalid";
+        else if (end <= now) {
+          status = "stale";
+          issues.push({ code: "stale_measurement", signal: role });
+        } else deadlines.push(end);
+      }
+      roles.set(role, { ...reading, status, value: status === "ready" ? reading.value : null });
+    }
+
+    const grid = report.grid;
+    const end = Date.parse(grid?.valid_until);
+    const gridRoles = split ? ["grid_import", "grid_export"] : ["grid_power"];
+    const freshGrid = end > now && [grid?.net_kw, grid?.import_kw, grid?.export_kw].every(Number.isFinite)
+      && gridRoles.every((role) => roles.get(role)?.status === "ready");
+    if (freshGrid) deadlines.push(end);
+    const freshRole = (role) => roles.get(role)?.value ?? null;
+    const directionCards = split || this._view === "energy-flow";
+    this._renderMeasurementCards({
+      grid: freshGrid ? grid.net_kw : null,
+      gridImport: split ? freshRole("grid_import") : freshGrid ? grid.import_kw : null,
+      gridExport: split ? freshRole("grid_export") : freshGrid ? grid.export_kw : null,
+      battery: freshRole("battery_power"), soc: freshRole("soc"),
+    }, {
+      live: true, split, directionCards,
+      observed: {
+        grid: freshGrid ? grid.observed_at : null,
+        "grid-import": split ? roles.get("grid_import")?.observed_at : grid?.observed_at,
+        "grid-export": split ? roles.get("grid_export")?.observed_at : grid?.observed_at,
+        battery: roles.get("battery_power")?.observed_at,
+        soc: roles.get("soc")?.observed_at,
+      },
+    });
+    const rows = [...roles];
+    const hasReadings = rows.some(([, reading]) => reading.status === "ready");
+    const complete = freshGrid && report.status === "ready" && rows.every(([, reading]) => reading.status === "ready");
+    this._renderMonitoringQuality(complete ? "ready" : hasReadings ? "partial" : "unavailable", rows, issues);
+    if (deadlines.length) {
+      this._monitoringTimer = setTimeout(() => this._renderMonitoring(), Math.min(Math.min(...deadlines) - now, 2_147_483_647));
+    }
+  }
+
+  _renderMeasurementCards(readings, { live = false, split = false, directionCards = false, observed = {}, evaluated } = {}) {
+    const t = (key) => this._translation(key);
+    const { grid, gridImport, gridExport, battery, soc } = readings;
     const hasReadings = [grid, gridImport, gridExport, battery, soc].some((value) => value !== null);
-    this._text("grid-label", t(gridImport !== null || gridExport !== null ? "gridBalance" : "grid"));
-    this._text("grid", this._format(grid === null ? null : Math.abs(grid), "kW"));
-    this._text("grid-direction", grid > 0 ? t("importing") : grid < 0 ? t("exporting") : "");
-    this._element("grid-origin").hidden = grid === null || (gridImport === null && gridExport === null);
-    this._text("grid-import", this._format(gridImport, "kW"));
-    this._text("grid-export", this._format(gridExport, "kW"));
-    this._text("battery", this._format(battery === null ? null : Math.abs(battery), "kW"));
+    this._text("inputs-heading", t(live ? "monitoringInputs" : "inputs"));
+    this._text("grid-label", t(split ? "gridBalance" : "grid"));
+    const direction = grid > 0 ? t("importing") : grid < 0 ? t("exporting") : "";
+    this._text("grid-direction", live && grid === null ? t(split ? "monitoringSplitMissing" : "monitoringGridMissing") : direction);
+    this._element("grid-origin").hidden = grid === null || !split;
+    this._element("grid-import-origin").hidden = !live || split || gridImport === null;
+    this._element("grid-export-origin").hidden = !live || split || gridExport === null;
     this._text("battery-direction", battery > 0 ? t("discharging") : battery < 0 ? t("charging") : "");
-    this._text("soc", this._format(soc, "%"));
-    this._element("grid-metric").hidden = grid === null;
-    this._element("grid-import-metric").hidden = gridImport === null;
-    this._element("grid-export-metric").hidden = gridExport === null;
-    this._element("battery-metric").hidden = battery === null;
-    this._element("soc-metric").hidden = soc === null;
-    this._element("measurements").hidden = !hasReadings;
+    const cards = [
+      ["grid", grid === null ? null : Math.abs(grid), live || grid !== null],
+      ["grid-import", gridImport, live ? directionCards : gridImport !== null],
+      ["grid-export", gridExport, live ? directionCards : gridExport !== null],
+      ["battery", battery === null ? null : Math.abs(battery), battery !== null],
+      ["soc", soc, soc !== null, "%"],
+    ];
+    for (const [key, value, visible, unit = "kW"] of cards) {
+      this._text(key, this._format(value, unit));
+      this._element(`${key}-metric`).hidden = !visible;
+      const time = this._element(`${key}-observed`);
+      this._writeTime(time, value === null ? null : observed[key]);
+      time.hidden = !time.hasAttribute("datetime");
+    }
+    this._element("measurements").hidden = !hasReadings && !live;
     this._element("measured").hidden = !hasReadings;
-    this._element("no-measurements").hidden = hasReadings;
-    this._writeTime(this._element("reading-time"), recommendation?.created_at);
+    this._element("no-measurements").hidden = hasReadings || live;
+    this._element("legacy-reading-time").hidden = live;
+    this._writeTime(this._element("reading-time"), evaluated);
+  }
+
+  _renderMonitoringQuality(status, roles, issues) {
+    const t = (key) => this._translation(key);
+    this._text("monitoring-state", status ? t("monitoring_" + status) : t("monitoringLegacy"));
+    this._element("monitoring-role-list").hidden = !roles.length;
+    const table = this._element("monitoring-roles");
+    table.replaceChildren();
+    for (const [role, reading] of roles) {
+      const row = table.insertRow();
+      const name = document.createElement("th");
+      name.scope = "row";
+      name.textContent = t(role);
+      row.append(name);
+      const cell = row.insertCell();
+      cell.dataset.status = reading.status;
+      cell.textContent = t("monitor_role_" + reading.status);
+      for (const timestamp of [reading.observed_at, reading.valid_until]) {
+        const time = document.createElement("time");
+        this._writeTime(time, timestamp);
+        row.insertCell().append(time);
+      }
+    }
+    this._renderIssues("monitoring", issues);
   }
 
   _renderLog() {

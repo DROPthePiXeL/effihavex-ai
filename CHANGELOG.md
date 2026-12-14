@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.9.0 development
+
+- Show live grid power, available directional readings and mapped battery
+  readings on the monitoring views when recommendations are disabled or stopped.
+- Show measurement status, source reporting time and expiry in Data Quality.
+  Keep valid zero, distinguish partial readings and suppress unavailable net
+  values when split sensors disagree in timing or fail validation.
+
 ## 0.8.2 development
 
 - Suggest live Home Assistant sensors for signed or directional grid power,

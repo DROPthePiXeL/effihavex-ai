@@ -13,6 +13,7 @@
 | Hardware scaling and worker topologies | Implemented for development | [ADR-005](adr/005-hardware-scaling-and-worker-topologies.md) |
 | Live read-only advisory | Implemented for development | Tier A applies bounded immediate policies to EHX-215-normalized observations. Tier B remains the owner of scheduled numerical optimization. HA administrators choose and validate sensors and acknowledge any manual outcome. |
 | Split grid measurements and Recorder coverage | Implemented for development | Normalize and validate each directed sensor before subtraction. Recorder reads hourly aggregates on its executor for saved roles. Coverage is scoped to the configuration revision. [Data readiness](algorithms/DATA_READINESS.md) |
+| Live monitoring snapshot | Implemented for development | Use the dashboard's single normalized observation per mapped role. Limit the report to four readings and one grid summary. Expire each value from its report time. Grid aggregation uses the shared split-grid assessment. [Data readiness](algorithms/DATA_READINESS.md) |
 | Configuration preview and apply | Implemented for advisory | [Configuration revision model](architecture/CONFIGURATION_REVISION_MODEL.md) |
 | Public source licensing | Owner decision pending | [Owner decisions](OWNER_DECISIONS_NEEDED.md) |
 
