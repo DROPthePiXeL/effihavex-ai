@@ -1,7 +1,7 @@
 const COMMAND = "effihavex_ai/advisory/";
 const TARIFF_COMMAND = "effihavex_ai/tariff/";
 const DEVELOPMENT_COMMAND = "effihavex_ai/development/diagnostics";
-const ELEMENT = "effihavex-advisory-panel";
+const ELEMENT_PREFIX = "effihavex-advisory-panel";
 const SETTING_LABELS = {
   enabled: "enabled", strategy: "strategy", grid_source_type: "gridSourceType",
   grid_entity_id: "gridSource", grid_positive_import: "gridPolarity",
@@ -31,10 +31,17 @@ const VIEW_GROUPS = {
 const VIEWS = Object.fromEntries(Object.entries(VIEW_GROUPS).flatMap(([group, { views }]) => views.map((view) => [view, group])));
 const DATA_VIEWS = new Set(["overview", "energy-flow", "data-quality", "optimize", "decision-history"]);
 const WORKING_VIEWS = new Set([...DATA_VIEWS, "tariffs", "diagnostics", "system"]);
+const SOURCE_ROLES = {
+  grid_entity_id: ["grid_power", "signed_power_candidate"],
+  grid_import_entity_id: ["grid_import", "import_power_candidate"],
+  grid_export_entity_id: ["grid_export", "export_power_candidate"],
+  battery_power_entity_id: ["battery_power", "battery_power_candidate"],
+  battery_soc_entity_id: ["battery_soc", "battery_soc_candidate"],
+};
 const ROUTE_PREFIX = "#ehx/";
 const REQUEST_LIMIT = 40;
 const REQUEST_COMMANDS = new Set([
-  ...["dashboard", "evaluate", "history", "preview", "configure", "record", "stop", "resume"].map((command) => COMMAND + command),
+  ...["dashboard", "discovery", "evaluate", "history", "preview", "configure", "record", "stop", "resume"].map((command) => COMMAND + command),
   ...["dashboard", "preview", "configure", "forecast"].map((command) => TARIFF_COMMAND + command), DEVELOPMENT_COMMAND,
 ]);
 const REPORT_STATUSES = new Set([
@@ -60,6 +67,10 @@ const BUILD_ID = /^(?:dev-v?\d+(?:\.\d+){1,3}|(?:ehx-)?v?\d+(?:\.\d+){1,3}[-+._]
 const PROFILE_CHOICES = new Set(["ultra_low", "low", "balanced", "performance", "auto", "unknown"]);
 const THEMES = ["light", "ha", "dark", "contrast"];
 const PANEL_URL = new URL(import.meta.url);
+const ASSET_VERSION = PANEL_URL.searchParams.get("v") ?? "";
+// Keep the tag in sync with advisory_panel.py. A custom-element registration
+// survives changes to the panel configuration within the same HA browser tab.
+const ELEMENT = /^[a-f0-9]{12}$/.test(ASSET_VERSION) ? `${ELEMENT_PREFIX}-${ASSET_VERSION}` : ELEMENT_PREFIX;
 const THEME_STORAGE = "effihavex-ai:theme";
 const REFRESH_INTERVAL = 45_000;
 const TARIFF_REFRESH_INTERVAL = 30_000;
@@ -223,6 +234,20 @@ const LANG = {
     previewEffect: "Zmiany dotyczą rekomendacji i używanych odczytów.", noChanges: "Brak zmian.",
     stale_preview: "Podgląd stracił ważność. Sprawdź ustawienia ponownie.", yes: "Tak", no: "Nie",
     noSource: "Wybierz czujnik", missingSource: "Niedostępny czujnik",
+    discoveryTitle: "Sugestie czujników", discoveryRefresh: "Odśwież sugestie", discoveryLoading: "Wyszukiwanie czujników…",
+    discoveryFailed: "Nie udało się odczytać sugestii. Nadal możesz wybrać czujniki ręcznie.",
+    discoveryEmpty: "Brak rozpoznanych kandydatów. Wybierz czujniki ręcznie.",
+    discoveryHelp: "Sprawdź, co mierzy czujnik i w którym kierunku jest dodatni odczyt. Wybór wymaga podglądu i zapisania ustawień.",
+    discoverySuggested: "Sugerowane czujniki", discoveryManual: "Pozostałe czujniki",
+    discoveryLow: "Niska pewność", discoveryMedium: "Średnia pewność",
+    signed_power_candidate: "Metadane sugerują pomiar mocy na przyłączu (W lub kW).",
+    import_power_candidate: "Metadane sugerują pomiar poboru z sieci (W lub kW).",
+    export_power_candidate: "Metadane sugerują pomiar oddawania do sieci (W lub kW).",
+    battery_power_candidate: "Metadane sugerują pomiar mocy akumulatora (W lub kW).",
+    battery_soc_candidate: "Metadane sugerują pomiar naładowania akumulatora (%).",
+    sourceConflict: "Wybierz osobny czujnik dla każdej aktywnej roli.",
+    duplicate_source: "Czujnik jest już przypisany do innej aktywnej roli.",
+    invalid_direction: "Czujnik kierunkowy zwrócił ujemną moc.",
     history: "Dziennik decyzji", noHistory: "Brak wpisów w dzienniku.", fallbackReason: "Szczegóły oceny są niedostępne.",
     disabled: "Wyłączony", standby: "Bez zmian", unavailable: "Brak oceny", proposed: "Propozycja gotowa",
     evaluation: "Ocena", settings_changed: "Zmiana ustawień", manual_applied: "Zgłoszono ręczne wykonanie", dismissed: "Odrzucono propozycję",
@@ -347,6 +372,20 @@ const LANG = {
     previewEffect: "The changes affect recommendations and the readings used to produce them.", noChanges: "No changes.",
     stale_preview: "This preview is out of date. Preview your settings again.", yes: "Yes", no: "No",
     noSource: "Choose a sensor", missingSource: "Unavailable sensor",
+    discoveryTitle: "Sensor suggestions", discoveryRefresh: "Refresh suggestions", discoveryLoading: "Finding sensors…",
+    discoveryFailed: "Suggestions are unavailable. You can still select sensors manually.",
+    discoveryEmpty: "No candidates were identified. Select sensors manually.",
+    discoveryHelp: "Check what each sensor measures and which direction is positive. Preview and save your selections to apply them.",
+    discoverySuggested: "Suggested sensors", discoveryManual: "Other sensors",
+    discoveryLow: "Low confidence", discoveryMedium: "Medium confidence",
+    signed_power_candidate: "Metadata suggests a grid connection power measurement (W or kW).",
+    import_power_candidate: "Metadata suggests a grid import power measurement (W or kW).",
+    export_power_candidate: "Metadata suggests a grid export power measurement (W or kW).",
+    battery_power_candidate: "Metadata suggests a battery power measurement (W or kW).",
+    battery_soc_candidate: "Metadata suggests a battery state of charge measurement (%).",
+    sourceConflict: "Choose a separate sensor for each active role.",
+    duplicate_source: "This sensor is already assigned to another active role.",
+    invalid_direction: "The directional sensor reported negative power.",
     history: "Decision log", noHistory: "The log is empty.", fallbackReason: "Details for this evaluation are unavailable.",
     disabled: "Disabled", standby: "Hold", unavailable: "Waiting for readings", proposed: "Recommendation available",
     evaluation: "Evaluation", settings_changed: "Settings changed", manual_applied: "Manual action recorded", dismissed: "Recommendation dismissed",
@@ -393,6 +432,7 @@ class EffiHavexAdvisoryPanel extends HTMLElement {
     this._session = 0;
     this._tariffSession = 0;
     this._diagnosticSession = 0;
+    this._discoverySession = 0;
     this._requests = [];
     this._restoreView = () => {
       const hash = window.location.hash;
@@ -423,6 +463,7 @@ class EffiHavexAdvisoryPanel extends HTMLElement {
       this._connected = false;
       this._clearTariffs();
       this._clearDevelopment();
+      this._clearDiscovery();
     }
     if (!this.isConnected) return;
     if (changed || localeChanged || !this._element("content")) this._mount();
@@ -453,6 +494,7 @@ class EffiHavexAdvisoryPanel extends HTMLElement {
     this._busy = false;
     this._clearTariffs();
     this._clearDevelopment();
+    this._clearDiscovery();
     clearTimeout(this._expiryTimer);
     clearTimeout(this._previewTimer);
     clearInterval(this._pollTimer);
@@ -468,7 +510,10 @@ class EffiHavexAdvisoryPanel extends HTMLElement {
 
   _mount() {
     const t = (key) => this._translation(key);
-    const sensor = (name, label) => `<label class="wide">${t(label)}<select name="${name}"></select></label>`;
+    const sensor = (name, label) => `<div class="source-field">
+      <label>${t(label)}<select name="${name}" aria-describedby="${name}-discovery"></select></label>
+      <p class="muted" id="${name}-discovery" hidden></p>
+    </div>`;
     const number = (name, label, range = 'min="0"', step = "any") =>
       `<label>${t(label)}<input name="${name}" type="number" ${range} step="${step}" required></label>`;
     const checkbox = (name, label) =>
@@ -516,7 +561,8 @@ class EffiHavexAdvisoryPanel extends HTMLElement {
               ${navigation.map(viewButtons).join("")}
             </nav>
           </div>
-          <p class="development-banner" id="development-banner">${icon("mdi:shield-outline")}${t("nonActuating")}</p>
+          <p class="development-banner" id="development-banner">${icon("mdi:shield-outline")}${t("nonActuating")}
+            <span id="overview-build" hidden></span></p>
         </aside>
         <main>
           <header>
@@ -679,6 +725,14 @@ class EffiHavexAdvisoryPanel extends HTMLElement {
             <div class="two-column" id="view-system" hidden>
               <section class="card" aria-labelledby="settings-heading">
                 <div class="section-head compact"><h2 id="settings-heading">${t("setup")}</h2><p class="muted">${t("setupHelp")}</p></div>
+                <section class="source-discovery compact" aria-labelledby="discovery-heading">
+                  <div class="source-discovery-head">
+                    <h3 id="discovery-heading">${t("discoveryTitle")}</h3>
+                    <button id="discovery-refresh" type="button" disabled>${t("discoveryRefresh")}</button>
+                  </div>
+                  <p class="muted">${t("discoveryHelp")}</p>
+                  <p class="muted" id="discovery-status" role="status" hidden></p>
+                </section>
                 <form id="settings"><fieldset id="fields" disabled>
                   <div class="fields">
                     ${checkbox("enabled", "enabled")}
@@ -703,7 +757,11 @@ class EffiHavexAdvisoryPanel extends HTMLElement {
                     ${number("max_charge_kw", "maxCharge", 'min="0" max="10000"')}${number("max_discharge_kw", "maxDischarge", 'min="0" max="10000"')}
                     ${number("discharge_efficiency", "efficiency", 'min="0" max="1"')}
                   </div>
-                  <div class="actions"><button type="submit" class="primary">${t("preview")}</button></div>
+                  <div class="feedback error" id="source-conflict" role="status" hidden>
+                    <p>${t("sourceConflict")}</p>
+                    <ul class="issue-list" id="source-conflict-roles"></ul>
+                  </div>
+                  <div class="actions"><button type="submit" class="primary" id="preview-submit">${t("preview")}</button></div>
                 </fieldset></form>
                 <section class="preview-card" id="preview" aria-labelledby="preview-title" hidden>
                   <h3 id="preview-title" tabindex="-1">${t("changeList")}</h3>
@@ -790,12 +848,18 @@ class EffiHavexAdvisoryPanel extends HTMLElement {
     this._element("discard").addEventListener("click", () => this._setPreview(null));
     this._element("theme").value = this._theme;
     this._element("theme").addEventListener("change", (event) => this._setTheme(event.currentTarget.value));
+    this._element("discovery-refresh").addEventListener("click", () => this._loadDiscovery(true));
     this._input("strategy").addEventListener("change", () => this._updateStrategy());
     this._input("grid_source_type").addEventListener("change", () => {
       this._updateGridSources();
       this._setPreview(null);
     });
-    this._element("settings").addEventListener("input", () => this._setPreview(null));
+    const invalidateDraft = () => {
+      this._renderSourceFeedback();
+      this._setPreview(null);
+    };
+    this._element("settings").addEventListener("input", invalidateDraft);
+    this._element("settings").addEventListener("change", invalidateDraft);
     this._element("settings").addEventListener("submit", (event) => this._previewSettings(event));
     this._element("tariff-form").addEventListener("input", (event) => this._editTariff(event.target));
     this._element("tariff-form").addEventListener("submit", (event) => this._previewTariffs(event));
@@ -846,6 +910,7 @@ class EffiHavexAdvisoryPanel extends HTMLElement {
     const overview = ["overview", "energy-flow", "data-quality"].includes(view);
     const optimize = ["optimize", "decision-history"].includes(view);
     this._element("view-overview").hidden = !overview;
+    this._element("overview-build").hidden = view !== "overview" || !this._element("overview-build").textContent;
     this._element("overview-measurements").hidden = view === "data-quality";
     this._element("overview-readiness").hidden = view === "energy-flow";
     this._element("overview-recorder").hidden = view === "energy-flow";
@@ -857,7 +922,9 @@ class EffiHavexAdvisoryPanel extends HTMLElement {
     this._element("view-unavailable").hidden = WORKING_VIEWS.has(view);
     this._renderAvailability();
     this._renderDevelopment();
+    this._renderDiscovery();
     this._syncControls();
+    if (view === "system") this._loadDiscovery();
     if (view === "tariffs" && this._dashboard) this._sendTariff("dashboard");
     if ((view === "diagnostics" || !WORKING_VIEWS.has(view)) && this._dashboard && !this._development) this._sendDevelopment();
   }
@@ -1152,6 +1219,7 @@ class EffiHavexAdvisoryPanel extends HTMLElement {
     this._text("check-recorder", this._translation(this._running === "history" ? "checkingRecorder" : "checkRecorder"));
     for (const id of ["fields", "manual", "dismiss"]) this._element(id).disabled = blocked;
     this._element("safety-toggle").disabled = !dashboard || this._running === "stop" || (dashboard.stopped && blocked);
+    this._element("preview-submit").disabled = blocked || Boolean(this._sourceConflict);
     this._element("apply").disabled = blocked || !this._preview || Date.parse(this._preview.expires_at) <= Date.now();
     this._element("discard").disabled = this._busy;
     const development = this._view === "diagnostics" || !WORKING_VIEWS.has(this._view);
@@ -1164,6 +1232,11 @@ class EffiHavexAdvisoryPanel extends HTMLElement {
   _previewSettings(event) {
     event.preventDefault();
     if (!this._dashboard || this._busy) return;
+    this._renderSourceFeedback();
+    if (this._sourceConflict) {
+      this._element("settings").querySelector('select[aria-invalid="true"]')?.focus();
+      return;
+    }
     const settings = {};
     for (const key of Object.keys(SETTING_LABELS)) {
       const field = this._input(key);
@@ -1233,27 +1306,129 @@ class EffiHavexAdvisoryPanel extends HTMLElement {
     return this._dashboard.history.find((entry) => entry.recommendation_id === recommendation?.id && DISPOSITIONS.includes(entry.kind))?.kind;
   }
 
+  _clearDiscovery() {
+    this._discoverySession += 1;
+    this._discovery = null;
+    this._discoveryBusy = false;
+    this._discoveryError = false;
+    this._sourceConflict = false;
+  }
+
+  async _loadDiscovery(refresh = false) {
+    if (!this.isConnected || !this._dashboard || this._hass?.user?.is_admin !== true || this._discoveryBusy
+        || (!refresh && (this._discovery || this._discoveryError))) return;
+    const session = this._discoverySession;
+    this._discoveryBusy = true;
+    this._discoveryError = false;
+    this._renderDiscovery();
+    try {
+      const result = await this._callTimed(COMMAND + "discovery");
+      if (session !== this._discoverySession) return;
+      if (result?.schema_version !== 1 || !result.roles || typeof result.roles !== "object" || Array.isArray(result.roles)) {
+        throw new Error("discovery response");
+      }
+      this._discovery = Object.fromEntries(Object.entries(SOURCE_ROLES).map(([field, [role, reason]]) => {
+        const candidates = result.roles[role];
+        const eligible = Array.isArray(candidates) ? candidates.slice(0, 5).filter((candidate) =>
+          typeof candidate?.entity_id === "string" && /^sensor\.[a-z0-9_]{1,250}$/.test(candidate.entity_id)
+            && candidate.reason === reason && ["low", "medium"].includes(candidate.confidence)) : [];
+        return [field, eligible];
+      }));
+      this._updateSourceOptions();
+      this._renderSourceFeedback();
+    } catch {
+      if (session === this._discoverySession) this._discoveryError = true;
+    } finally {
+      if (session === this._discoverySession) {
+        this._discoveryBusy = false;
+        this._renderDiscovery();
+      }
+    }
+  }
+
+  _renderDiscovery() {
+    const t = (key) => this._translation(key);
+    const status = this._element("discovery-status");
+    const empty = this._discovery && Object.values(this._discovery).every((candidates) => !candidates.length);
+    status.textContent = this._discoveryBusy ? t("discoveryLoading")
+      : this._discoveryError ? t("discoveryFailed") : empty ? t("discoveryEmpty") : "";
+    status.hidden = !status.textContent;
+    this._element("discovery-refresh").disabled = !this._dashboard || this._discoveryBusy;
+  }
+
   _setSources(key, candidates, value) {
     const select = this._input(key);
     select.replaceChildren(new Option(this._translation("noSource"), ""));
     const seen = new Set([""]);
+    const sources = new Map();
     for (const source of Array.isArray(candidates) ? candidates.slice(0, 515) : []) {
-      if (typeof source?.entity_id !== "string" || seen.has(source.entity_id)) continue;
-      const name = source.name || source.entity_id;
-      const label = source.unit ? `${name} (${source.unit})` : name;
-      select.add(new Option(label, source.entity_id));
-      seen.add(source.entity_id);
+      if (typeof source?.entity_id === "string" && source.entity_id) sources.set(source.entity_id, source);
+    }
+    const suggested = document.createElement("optgroup");
+    suggested.label = this._translation("discoverySuggested");
+    const manual = document.createElement("optgroup");
+    manual.label = this._translation("discoveryManual");
+    const append = (group, { entity_id: id, name, unit }) => {
+      if (seen.has(id)) return;
+      const label = name || id;
+      group.append(new Option(unit ? `${label} (${unit})` : label, id));
+      seen.add(id);
+    };
+    for (const candidate of this._discovery?.[key] ?? []) append(suggested, sources.get(candidate.entity_id) ?? candidate);
+    if (suggested.childElementCount) {
+      select.append(suggested);
+      for (const source of sources.values()) append(manual, source);
+      if (manual.childElementCount) select.append(manual);
+    } else {
+      for (const source of sources.values()) append(select, source);
     }
     if (value && !seen.has(value)) select.add(new Option(`${this._translation("missingSource")} (${value})`, value));
     select.value = value || "";
   }
 
-  _hydrateSettings() {
-    const { settings, sources, settings_schema: schema } = this._dashboard;
-    for (const key of ["grid_entity_id", "grid_import_entity_id", "grid_export_entity_id", "battery_power_entity_id"]) {
-      this._setSources(key, sources.power, settings[key]);
+  _updateSourceOptions(settings = null) {
+    const { sources } = this._dashboard;
+    for (const key of Object.keys(SOURCE_ROLES)) {
+      const list = key === "battery_soc_entity_id" ? sources.percent : sources.power;
+      this._setSources(key, list, settings ? settings[key] : this._input(key).value);
     }
-    this._setSources("battery_soc_entity_id", sources.percent, settings.battery_soc_entity_id);
+  }
+
+  _renderSourceFeedback() {
+    const t = (key) => this._translation(key);
+    const active = this._input("grid_source_type").value === "split" ? ["grid_import_entity_id", "grid_export_entity_id"] : ["grid_entity_id"];
+    if (this._input("strategy").value === "battery") active.push("battery_power_entity_id", "battery_soc_entity_id");
+    const assigned = new Map();
+    for (const key of active) {
+      const id = this._input(key).value;
+      if (id) assigned.set(id, [...(assigned.get(id) ?? []), key]);
+    }
+    const list = this._element("source-conflict-roles");
+    list.replaceChildren();
+    for (const [id, roles] of assigned) {
+      if (roles.length < 2) continue;
+      const item = document.createElement("li");
+      item.textContent = `${id} · ${roles.map((role) => t(SETTING_LABELS[role])).join(" / ")}`;
+      list.append(item);
+    }
+    this._sourceConflict = list.childElementCount > 0;
+    this._element("source-conflict").hidden = !this._sourceConflict;
+    for (const key of Object.keys(SOURCE_ROLES)) {
+      const input = this._input(key);
+      const note = this._element(`${key}-discovery`);
+      const candidate = this._discovery?.[key]?.find(({ entity_id: id }) => id === input.value);
+      note.textContent = candidate
+        ? `${t(candidate.confidence === "medium" ? "discoveryMedium" : "discoveryLow")} · ${t(candidate.reason)} ${candidate.entity_id}` : "";
+      note.hidden = !note.textContent;
+      const conflict = active.includes(key) && (assigned.get(input.value)?.length ?? 0) > 1;
+      input.setAttribute("aria-invalid", String(conflict));
+      input.setAttribute("aria-describedby", conflict ? `${note.id} source-conflict` : note.id);
+    }
+  }
+
+  _hydrateSettings() {
+    const { settings, settings_schema: schema } = this._dashboard;
+    this._updateSourceOptions(settings);
     for (const key of Object.keys(SETTING_LABELS)) {
       if (key.endsWith("_entity_id")) continue;
       const field = this._input(key);
@@ -1268,6 +1443,7 @@ class EffiHavexAdvisoryPanel extends HTMLElement {
     }
     this._updateStrategy();
     this._updateGridSources();
+    this._renderSourceFeedback();
   }
 
   _updateGridSources() {
@@ -1956,10 +2132,12 @@ class EffiHavexAdvisoryPanel extends HTMLElement {
     this._element("statusbar").hidden = false;
     if (hydrate) this._hydrateSettings();
     this._renderStatus();
+    this._renderDiscovery();
     this._renderReadiness("live", this._dashboard.readiness);
     this._renderRecorderHistory();
     this._renderRecommendation();
     this._renderLog();
+    if (this._view === "system") this._loadDiscovery();
     if (this._view === "tariffs" && !this._tariffDashboard) this._sendTariff("dashboard");
     if ((this._view === "diagnostics" || !WORKING_VIEWS.has(this._view)) && !this._development && !this._diagnosticError) {
       this._sendDevelopment();
@@ -1980,6 +2158,12 @@ class EffiHavexAdvisoryPanel extends HTMLElement {
     this._element("worker-chip").hidden = !workerStatus;
     this._text("worker-label", workerStatus);
     this._text("version", typeof version === "string" ? `${t("version")} ${version}` : "");
+    const build = this._element("overview-build");
+    const labels = [];
+    if (typeof version === "string" && VERSION.test(version)) labels.push(`${t("version")} ${version}`);
+    if (/^[a-f0-9]{12}$/.test(ASSET_VERSION)) labels.push(`${t("diagnosticFrontend")} ${ASSET_VERSION}`);
+    build.textContent = labels.join(" · ");
+    build.hidden = this._view !== "overview" || !build.textContent;
   }
 
   _renderReadiness(id, report) {

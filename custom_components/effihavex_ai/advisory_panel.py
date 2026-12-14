@@ -34,7 +34,7 @@ _LOGGER = logging.getLogger(__name__)
 @dataclass(slots=True)
 class _PanelState:
     lock: Lock = field(default_factory=Lock)
-    module_url: str | None = None
+    asset_version: str | None = None
     registered: bool = False
     registration_failed: bool = False
 
@@ -77,7 +77,7 @@ async def _async_register_advisory_panel(hass: HomeAssistant, entry: EffiHavexCo
         if state.registered and frontend.async_panel_exists(hass, PANEL_PATH):
             return
         try:
-            if state.module_url is None:
+            if state.asset_version is None:
                 digest = await hass.async_add_executor_job(_asset_version)
                 await hass.http.async_register_static_paths([
                     StaticPathConfig(
@@ -85,13 +85,13 @@ async def _async_register_advisory_panel(hass: HomeAssistant, entry: EffiHavexCo
                     )
                     for filename in _ASSET_FILES
                 ])
-                state.module_url = f"{PANEL_ASSET_PATH}?v={digest}"
+                state.asset_version = digest
             if entry.state not in (ConfigEntryState.SETUP_IN_PROGRESS, ConfigEntryState.LOADED):
                 return
             await panel_custom.async_register_panel(
-                hass, PANEL_PATH, PANEL_ELEMENT,
+                hass, PANEL_PATH, f"{PANEL_ELEMENT}-{state.asset_version}",
                 sidebar_title=NAME, sidebar_icon="mdi:home-lightning-bolt-outline",
-                module_url=state.module_url, require_admin=True, config_panel_domain=DOMAIN,
+                module_url=f"{PANEL_ASSET_PATH}?v={state.asset_version}", require_admin=True, config_panel_domain=DOMAIN,
             )
         except OSError:
             state.registration_failed = True

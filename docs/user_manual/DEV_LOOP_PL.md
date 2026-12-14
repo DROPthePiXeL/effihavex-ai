@@ -6,9 +6,12 @@
    zastąp katalog integracji. Uruchom ponownie Core po zmianie plików
    Pythona lub manifestu. Po zmianach wyłącznie w panelu zacznij od
    odświeżenia przeglądarki.
-2. Zaloguj się jako administrator i otwórz **EffiHavex AI → System →
-   Diagnostyka**. Sprawdź identyfikator kompilacji, odśwież dane i użyj
-   przycisku kopiowania raportu lub eksportu diagnostyki.
+2. Zaloguj się jako administrator i otwórz **EffiHavex AI**. Wersję integracji
+   i identyfikator interfejsu znajdziesz na dole **Przeglądu**. Wejdź w
+   **System → Diagnostyka**, aby skopiować lub wyeksportować raport
+   deweloperski. Gdy panel się nie otwiera, pobierz diagnostykę z menu
+   integracji w **Ustawienia → Urządzenia i usługi** i podaj tylko pola
+   `data.build` i `data.panel`.
 3. Jeśli wystąpi błąd, komunikaty integracji znajdziesz w **Ustawienia →
    System → Dzienniki**. Narzędzia przeglądarki otworzysz klawiszem
    `F12`. Podaj wersję i widok, czynność, oczekiwany oraz rzeczywisty

@@ -31,28 +31,38 @@ can be Monitor.
 
 ## Set up recommendations
 
-1. In **Settings**, choose how your grid connection reports power.
+1. Open **EffiHavex AI → System → Settings** (**Ustawienia**). Choose
+   how your grid connection reports power.
    **One signed power sensor** uses the direction you set as positive.
    Check its sign against a known import or export period.
    **Separate import and export measurements** uses two distinct sensors
    for the same connection. Each reports a nonnegative power magnitude.
    A cumulative energy counter in kWh has a different purpose. Select
    instantaneous power sensors in W or kW.
-2. With separate sensors, check that they report within 10 seconds of
-   one another. The panel shows each measured direction and calculates
+2. Review the sensor suggestions in the active source lists. Check their
+   rationale and any conflicts. The confidence level describes the
+   strength of the matching sensor metadata. Confirm the actual meter or
+   battery behind the entity before using it.
+3. Select a suggested source or choose a compatible sensor manually.
+   Use a distinct entity for each required role, even when a sensor
+   appears in several lists. Resolve conflicts in role or unit before
+   previewing the mapping. With separate sensors, check that they report
+   within 10 seconds of one another. The panel shows each direction and calculates
    net power as import minus export. Existing single-sensor settings
    remain valid after updating.
-3. For a flexible load, enter its expected additional draw and a reserve in
-   kW. A recommendation becomes possible when measured export covers both.
-   For a battery, also select battery power and state of charge, verify power
-   direction, and enter usable capacity, SOC bounds, power caps and discharge
-   efficiency for the battery. The proposal expresses an absolute AC setpoint
-   magnitude with a charge or discharge direction.
-4. Enable advisory, preview the revision and apply. The readiness report
-   explains missing or stale inputs. For battery recommendations, all
-   required grid, battery power, and SOC measurements must report within
-   10 seconds of each other.
-5. Read the proposal and its expiry. You can acknowledge having acted
+4. For a flexible load, enter its expected additional draw and a reserve
+   in kW. A recommendation becomes possible when measured export covers
+   both. For a battery, select battery power and state of charge, confirm
+   the sign during known charging or discharging, and enter usable
+   capacity, SOC bounds, power caps and discharge efficiency. The
+   proposal expresses an absolute AC setpoint with a charge or discharge
+   direction.
+5. Enable advisory and preview the revision. Review the selected entities,
+   the electrical direction you set, and the readiness report for
+   missing or stale inputs. Apply only after confirming the mapping.
+   For battery recommendations, the required grid, battery power, and
+   SOC measurements must report within 10 seconds of each other.
+6. Read the proposal and its expiry. You can acknowledge having acted
    independently or reject the proposal. The journal labels the acknowledgment
    as an administrator report. It also shows evaluations without a proposal.
 

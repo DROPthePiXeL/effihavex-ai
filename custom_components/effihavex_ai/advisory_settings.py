@@ -136,16 +136,17 @@ class AdvisorySettings:
             if not self.battery_capacity_kwh or not (self.max_charge_kw or self.max_discharge_kw):
                 raise ValueError("enter the battery capacity and at least one positive power limit")
 
-    def configured_sources(self) -> dict[str, str]:
-        """Return the complete, distinct mapping for the chosen strategy."""
+    def configured_sources(self, *, require_complete: bool = True) -> dict[str, str]:
+        """Return distinct assignments for the active roles, even in a disabled draft."""
         if self.grid_source_type == "split":
             sources = {"grid_import": self.grid_import_entity_id, "grid_export": self.grid_export_entity_id}
         else:
             sources = {"grid_power": self.grid_entity_id}
         if self.strategy == "battery":
             sources.update(battery_power=self.battery_power_entity_id, soc=self.battery_soc_entity_id)
-        if not all(sources.values()):
+        if require_complete and not all(sources.values()):
             raise ValueError("select every power and state of charge sensor required by this strategy")
+        sources = {role: source for role, source in sources.items() if source}
         if len(set(sources.values())) != len(sources):
             raise ValueError("select a distinct sensor for each measurement")
         return sources

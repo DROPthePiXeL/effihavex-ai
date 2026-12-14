@@ -14,7 +14,7 @@ const files = new Map(await Promise.all(["advisory-panel.js", "tokens.css", "pan
 )));
 
 // Runs in a fresh browser profile against a loopback test fixture.
-async function exercise(mobile, capture) {
+async function exercise(mobile, capture, registration) {
   const assert = (result, message) => { if (!result) throw new Error(message); };
   const waitFor = async (condition, message) => {
     for (let attempt = 0; attempt < 75; attempt += 1) {
@@ -24,7 +24,7 @@ async function exercise(mobile, capture) {
     throw new Error(message);
   };
   localStorage.removeItem("effihavex-ai:theme");
-  const panel = document.createElement("effihavex-advisory-panel");
+  const panel = document.createElement(registration.config._panel_custom.name);
   const root = panel.shadowRoot;
   const el = (id) => root.getElementById(id);
   const field = (name) => el("settings").elements.namedItem(name);
@@ -46,7 +46,7 @@ async function exercise(mobile, capture) {
       { entity_id: "sensor.fixture_export", name: "Test export", unit: "kW" },
     ], percent: [] },
     recommendation: null, readiness: { status: "blocked", issues: [{ code: "configuration_required", signal: null }] },
-    configuration_revision: "legacy", integration_version: "test", worker: { status: "not_configured" } };
+    configuration_revision: "legacy", integration_version: "0.8.2", worker: { status: "not_configured" } };
   const expires = () => new Date(Date.now() + 120_000).toISOString();
   let dashboard = initial;
   let draft;
@@ -97,6 +97,8 @@ async function exercise(mobile, capture) {
   });
   const calls = [];
   let diagnosticsFetches = 0;
+  let discoveryFetches = 0;
+  let discoveryUnavailable = false;
   const hass = {
     language: "pl",
     config: { time_zone: "Europe/Warsaw", currency: "PLN" },
@@ -104,6 +106,19 @@ async function exercise(mobile, capture) {
     user: { id: "reader", is_admin: false },
     callWS: async (request) => {
       calls.push(request);
+      if (request.type === "effihavex_ai/advisory/discovery") {
+        assert(Object.keys(request).length === 1, "discovery request included drafts or other data");
+        discoveryFetches += 1;
+        if (discoveryUnavailable) throw new Error("discovery unavailable");
+        return { schema_version: 1, roles: {
+          grid_power: [{ entity_id: "sensor.fixture_grid", reason: "signed_power_candidate", confidence: "medium" }],
+          grid_import: [{ entity_id: "sensor.fixture_import", reason: "import_power_candidate", confidence: "low" }],
+          grid_export: [{ entity_id: "sensor.fixture_export", reason: "export_power_candidate", confidence: "medium" }],
+          battery_power: [{ entity_id: "sensor.fixture_power", reason: "battery_power_candidate", confidence: "low", unit: "W" }],
+          battery_soc: [{ entity_id: "sensor.fixture_soc", reason: "battery_soc_candidate", confidence: "medium", unit: "%" },
+            { entity_id: "light.fixture_bad", reason: "battery_soc_candidate", confidence: "medium" }],
+        } };
+      }
       if (request.type === "effihavex_ai/development/diagnostics") {
         diagnosticsFetches += 1;
         return {
@@ -225,8 +240,14 @@ async function exercise(mobile, capture) {
       return dashboard;
     },
   };
+  panel.panel = registration;
   panel.hass = hass;
+  panel.narrow = mobile;
+  panel.route = { prefix: "", path: "/effihavex-ai" };
   document.body.append(panel);
+  const version = new URL(registration.config._panel_custom.module_url, location.href).search;
+  assert([...root.querySelectorAll("link[rel=stylesheet]")].every((link) => new URL(link.href).search === version),
+    "stylesheets did not use the running frontend revision");
   assert(calls.length === 0 && el("loading-text").textContent.includes("administratorów"), "reader entered the panel");
   panel.hass = { ...hass, user: { id: "admin", is_admin: true } };
   await waitFor(() => !el("content").hidden, "dashboard load failed");
@@ -235,6 +256,9 @@ async function exercise(mobile, capture) {
   assert(getComputedStyle(el("shell")).display === (mobile ? "flex" : "grid"), "wrong responsive layout");
   assert(root.querySelectorAll("[data-group]").length === 5 && root.querySelectorAll("[data-view]").length === 33,
     "approved grouped views are missing");
+  assert(discoveryFetches === 0, "discovery ran before Settings opened");
+  assert(!el("overview-build").hidden && el("overview-build").textContent.includes("0.8.2")
+    && el("overview-build").textContent.includes(version.slice(3)), "overview build does not identify the running frontend");
   assert(el("development-banner").textContent.includes("bez sterowania urządzeniami"), "non-actuating banner missing");
   navigate("forecasts");
   await waitFor(() => el("availability-description").textContent.includes("poza panelem"), "missing backend capability explanation");
@@ -258,6 +282,39 @@ async function exercise(mobile, capture) {
   assert(root.querySelector("[data-view=system]").getAttribute("aria-current") === "page", "missing current view");
   assert(field("grid_source_type").value === "signed" && !el("signed-grid-fields").hidden && el("split-grid-fields").hidden,
     "legacy payload did not open signed settings");
+  await waitFor(() => field("grid_entity_id").querySelector("optgroup"), "discovery did not populate Settings");
+  assert(discoveryFetches === 1 && field("grid_entity_id").value === "", "discovery changed the draft");
+  assert(field("grid_entity_id").querySelector("optgroup option").value === "sensor.fixture_grid"
+    && field("grid_import_entity_id").querySelector("optgroup option").value === "sensor.fixture_import"
+    && field("grid_export_entity_id").querySelector("optgroup option").value === "sensor.fixture_export",
+  "discovery discarded role-specific candidates");
+  assert(el("battery-fields").hidden && field("battery_soc_entity_id").options.length === 2,
+    "discovery opened optional battery setup or accepted an incompatible entity domain");
+  input(field("grid_entity_id"), "sensor.fixture_grid");
+  assert(el("grid_entity_id-discovery").textContent.includes("sensor.fixture_grid")
+    && !el("grid_entity_id-discovery").hidden, "selected candidate did not explain its provenance");
+  discoveryUnavailable = true;
+  el("discovery-refresh").click();
+  await waitFor(() => discoveryFetches === 2 && !el("discovery-status").hidden && !el("discovery-refresh").disabled,
+    "failed discovery hid manual setup");
+  discoveryUnavailable = false;
+  el("discovery-refresh").click();
+  await waitFor(() => discoveryFetches === 3 && el("discovery-status").hidden, "suggestions did not refresh");
+  assert(field("grid_entity_id").value === "sensor.fixture_grid" && !field("enabled").checked,
+    "refresh changed saved or draft settings");
+  input(field("strategy"), "battery");
+  field("strategy").dispatchEvent(new Event("change", { bubbles: true }));
+  input(field("battery_power_entity_id"), "sensor.fixture_grid");
+  assert(!el("source-conflict").hidden && field("grid_entity_id").getAttribute("aria-invalid") === "true"
+    && el("preview-submit").disabled, "duplicate grid and battery mapping remained previewable");
+  const beforeConflict = calls.length;
+  el("settings").requestSubmit();
+  assert(calls.length === beforeConflict, "a conflicting draft reached the server");
+  input(field("strategy"), "flexible_load");
+  field("strategy").dispatchEvent(new Event("change", { bubbles: true }));
+  assert(el("battery-fields").hidden && el("source-conflict").hidden && !el("preview-submit").disabled,
+    "an inactive battery caused a mapping conflict");
+  input(field("battery_power_entity_id"), "");
   field("enabled").click();
   field("grid_entity_id").value = "sensor.fixture_grid";
   el("settings").requestSubmit();
@@ -285,8 +342,12 @@ async function exercise(mobile, capture) {
   field("grid_source_type").dispatchEvent(new Event("change", { bubbles: true }));
   assert(el("signed-grid-fields").hidden && field("grid_entity_id").disabled && !el("split-grid-fields").hidden,
     "split mode did not reveal the directed controls");
-  field("grid_import_entity_id").value = "sensor.fixture_import";
-  field("grid_export_entity_id").value = "sensor.fixture_export";
+  input(field("grid_import_entity_id"), "sensor.fixture_import");
+  input(field("grid_export_entity_id"), "sensor.fixture_import");
+  assert(!el("source-conflict").hidden && el("preview-submit").disabled, "split roles accepted one shared sensor");
+  input(field("grid_export_entity_id"), "sensor.fixture_export");
+  assert(el("source-conflict").hidden && field("grid_export_entity_id").getAttribute("aria-invalid") === "false",
+    "the resolved split conflict remained visible");
   el("settings").requestSubmit();
   await waitFor(() => !el("apply").disabled, "split preview not available");
   assert(el("diff").textContent.includes("Osobny pomiar poboru i oddawania") && el("diff").textContent.includes("sensor.fixture_export"),
@@ -427,16 +488,50 @@ async function exercise(mobile, capture) {
   panel.remove();
 }
 
+// Mirrors the native HA loader's module script and tag registration protocol.
+async function loadPanelRevision(version) {
+  const panel = {
+    component_name: "custom",
+    url_path: "effihavex-ai",
+    config: { _panel_custom: {
+      name: "effihavex-advisory-panel-" + version,
+      module_url: "/panel/advisory-panel.js?v=" + version,
+      embed_iframe: false,
+    } },
+  };
+  const { name, module_url: url } = panel.config._panel_custom;
+  await new Promise((resolve, reject) => {
+    const script = document.createElement("script");
+    script.type = "module";
+    script.src = url;
+    script.onload = resolve;
+    script.onerror = () => reject(new Error("Panel module load failed"));
+    document.head.append(script);
+  });
+  if (!customElements.get(name)) throw new Error("Panel module did not define the native registered element");
+  return panel;
+}
+
 const fixture = `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
   <style>body{margin:0} iframe{display:block;width:320px;height:660px;border:0}</style>
   <body data-result="pending">
   <script type="module">
-    import "/panel/advisory-panel.js?v=fixture";
     const mobile = location.pathname === "/mobile";
     const capture = location.pathname === "/screenshot";
     const run = ${exercise.toString()};
+    const loadRevision = ${loadPanelRevision.toString()};
     try {
-      await run(mobile, capture);
+      const legacy = "effihavex-advisory-panel";
+      const LegacyPanel = class extends HTMLElement {};
+      customElements.define(legacy, LegacyPanel);
+      const previous = await loadRevision("aaaaaaaaaaaa");
+      const registration = await loadRevision("bbbbbbbbbbbb");
+      if (customElements.get(legacy) !== LegacyPanel
+          || customElements.get(previous.config._panel_custom.name) ===
+             customElements.get(registration.config._panel_custom.name)) {
+        throw new Error("A same-document upgrade reused the earlier panel registration");
+      }
+      await run(mobile, capture, registration);
       if (capture) document.body.dataset.result = "passed";
       else if (mobile) parent.postMessage({ result:"passed" }, location.origin);
       else {
@@ -493,7 +588,7 @@ try {
   assert.ok(/data-result="passed"/.test(stdout), stdout.match(/<pre>.*?<\/pre>/s)?.[0] ?? "Browser workflow did not complete");
   for (const asset of files.keys()) assert.ok(requests.has(asset), `Missing same-origin asset ${asset}`);
   assert.ok(requests.has("/mobile"), "Missing mobile browser fixture");
-  console.log("Chromium desktop and 320 px mobile panel workflows passed");
+  console.log("Chromium native-style upgrade, desktop and 320 px mobile panel workflows passed");
   if (screenshot) {
     await promisify(execFile)(browser, [
       "--headless=new", "--disable-gpu", "--disable-background-networking", "--no-first-run",

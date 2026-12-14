@@ -4,6 +4,7 @@ from asyncio import Event
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 import json
+import re
 from unittest.mock import patch
 
 import pytest
@@ -43,7 +44,7 @@ from custom_components.effihavex_ai.const import (
     RESOURCE_PROFILES,
 )
 from custom_components.effihavex_ai.diagnostics import async_get_config_entry_diagnostics
-from custom_components.effihavex_ai.advisory_panel import PANEL_ASSET_PATH, PANEL_PATH
+from custom_components.effihavex_ai.advisory_panel import PANEL_ASSET_PATH, PANEL_ELEMENT, PANEL_PATH
 from custom_components.effihavex_ai.ehx_core import QualityFlag, TimeInterval, Unit
 from custom_components.effihavex_ai.ehx_core.compute_capability import ComputeCapabilityReport, GIB
 from custom_components.effihavex_ai.sources import discover_sources
@@ -375,6 +376,75 @@ async def test_advisory_permissions_preview_staleness_and_persisted_stop(
     assert any(item["kind"] == "advisory_resumed" for item in result["result"]["history"])
 
 
+async def test_advisory_discovery_role_hints_and_mapping_conflicts(
+    hass: HomeAssistant, settings, hass_ws_client, hass_read_only_access_token,
+) -> None:
+    entry = MockConfigEntry(domain=DOMAIN, data=settings, minor_version=CONFIG_MINOR_VERSION)
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    fixtures = {
+        "pcc": ("W", "power", "Grid power"),
+        "grid_import": ("W", None, "Pobór z sieci"),
+        "grid_export": ("kW", "power", "Oddawanie do sieci"),
+        "battery_power": ("W", "power", "Battery power"),
+        "bms_soc": ("%", "battery", "State of charge"),
+        "manual_input": ("W", None, "Meter A"),
+        "phone_battery": ("%", "battery", "Phone battery"),
+        "grid_import_export": ("W", "power", "Combined directions"),
+        "grid_import_energy": ("kWh", "energy", "Cumulative grid import"),
+        "grid_import_voltage": ("W", "voltage", "Wrong class for W"),
+    }
+    fixtures.update({
+        f"grid_import_{index}": ("W", "power", f"Grid import {index}")
+        for index in reversed(range(6))
+    })
+    for name, (unit, device_class, label) in fixtures.items():
+        attributes = {"unit_of_measurement": unit, "friendly_name": label}
+        if device_class:
+            attributes["device_class"] = device_class
+        hass.states.async_set(f"sensor.{name}", "1", attributes)
+    hass.states.async_set("sensor.grid_power_restored", "1", {"unit_of_measurement": "W", "restored": True})
+
+    viewer = await hass_ws_client(access_token=hass_read_only_access_token)
+    assert (await _advisory_call(viewer, "discovery"))["error"]["code"] == "unauthorized"
+    admin = await hass_ws_client()
+    before = dict(entry.options)
+    report = await _advisory_call(admin, "discovery")
+    assert report["success"] and report["result"]["schema_version"] == 1
+    roles = report["result"]["roles"]
+    assert set(roles) == {"grid_power", "grid_import", "grid_export", "battery_power", "battery_soc"}
+    assert roles["grid_power"] == [{
+        "entity_id": "sensor.pcc", "name": "Grid power", "unit": "W",
+        "confidence": "medium", "reason": "signed_power_candidate",
+    }]
+    assert [item["entity_id"] for item in roles["grid_import"]] == [
+        f"sensor.grid_import_{index}" for index in range(5)
+    ]
+    assert roles["grid_export"][0]["entity_id"] == "sensor.grid_export"
+    assert roles["battery_power"][0]["reason"] == "battery_power_candidate"
+    assert [item["entity_id"] for item in roles["battery_soc"]] == ["sensor.bms_soc"]
+    assert before == entry.options
+    hass.states.async_set("sensor.grid_power_second", "1", {"unit_of_measurement": "W"})
+    refreshed = (await _advisory_call(admin, "discovery"))["result"]["roles"]
+    assert refreshed["grid_power"][1]["confidence"] == "low"
+    dashboard = (await _advisory_call(admin, "dashboard"))["result"]
+    assert "discovery" not in dashboard
+    assert "sensor.manual_input" in {item["entity_id"] for item in dashboard["sources"]["power"]}
+
+    split = {"grid_source_type": "split", "grid_import_entity_id": "sensor.grid_import",
+             "grid_export_entity_id": "sensor.grid_import"}
+    conflict = await _advisory_call(admin, "preview", settings=split)
+    assert conflict["error"]["code"] == "invalid_configuration"
+    assert "distinct sensor" in conflict["error"]["message"]
+    assert before == entry.options
+    applied = await _configure_advisory(
+        admin, **{**split, "grid_export_entity_id": "sensor.manual_input"},
+    )
+    assert applied["settings"]["grid_export_entity_id"] == "sensor.manual_input"
+    assert applied["settings"]["enabled"] is False
+
+
 async def test_live_battery_setpoint_uses_power_direction_and_measured_soc(
     hass: HomeAssistant, settings, hass_ws_client,
 ) -> None:
@@ -651,6 +721,7 @@ async def test_development_diagnostics_has_all_engine_records_and_no_sensor_data
     result = reply["result"]
     assert result["non_actuating"] is True
     assert result["build"]["integration"] == result["build"]["product"]
+    assert result["build"] == (await async_get_config_entry_diagnostics(hass, entry))["build"]
     assert {module["id"] for module in result["modules"] if module["id"].startswith("EHX-")} == {
         f"EHX-{number}" for number in range(201, 217)
     }
@@ -759,8 +830,12 @@ async def test_native_panel_serves_bundled_assets_and_reregisters(
         assert response["success"]
         assert (PANEL_PATH in response["result"]) is visible
     assert panel["show_in_sidebar"] and panel["default_visible"]
-    module = panel["config"]["_panel_custom"]["module_url"]
-    assert module.startswith(f"{PANEL_ASSET_PATH}?v=")
+    custom_panel = panel["config"]["_panel_custom"]
+    version = snapshot["build"]["frontend"]
+    assert re.fullmatch(r"[a-f0-9]{12}", version)
+    assert custom_panel["name"] == f"{PANEL_ELEMENT}-{version}"
+    module = custom_panel["module_url"]
+    assert module == f"{PANEL_ASSET_PATH}?v={version}"
     client = await hass_client_no_auth()
     for path in (module, PANEL_ASSET_PATH.replace("advisory-panel.js", "tokens.css"),
                  PANEL_ASSET_PATH.replace("advisory-panel.js", "panel.css")):
@@ -770,6 +845,7 @@ async def test_native_panel_serves_bundled_assets_and_reregisters(
     assert not async_panel_exists(hass, PANEL_PATH)
     assert await hass.config_entries.async_setup(entry.entry_id)
     assert async_panel_exists(hass, PANEL_PATH)
+    assert hass.data[DATA_PANELS][PANEL_PATH].to_response()["config"]["_panel_custom"] == custom_panel
 
 
 @pytest.mark.parametrize("unload_before_frontend", [False, True])

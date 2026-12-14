@@ -1,5 +1,27 @@
 # Development test report
 
+## 0.8.2 advisory source discovery, 2026-12-14
+
+- Windows Python 3.12 `python -B -m pytest -q -p no:cacheprovider` completed
+  with 322 passed, 9 skipped and 157 passing subtests.
+- Pinned Ubuntu WSL Home Assistant 2026.12.2 on Python 3.14 ran the
+  complete `tests/test_ha_integration.py` suite with 23 passed and 29
+  dependency warnings. The isolated `tools.check_packages --home-assistant`
+  run against the extracted ZIP reproduced those counts. The new fixture covers
+  candidate confidence, deterministic bounds, read-only access, distinct active
+  sources and applying a manually selected source.
+- Edge with the local browser fixture passed the same-document asset update and
+  the desktop and 320 px workflows. The browser fixture uses synthetic
+  WebSocket responses. Four Node unit tests passed.
+- Release Fast Gate passed on Windows with 34 tests and 132 subtests in its
+  safety and isolation checks. Supplemental Linux Fast Gate passed YAML and
+  eight native cases. See `dist/manifests/0.8.2/BUILD_MANIFEST.json`.
+
+The manual HA archive contains 60 files and is 162,813 bytes. Its SHA-256
+is `19ef7a9174f549cf7349c1f4ec46febf37b35e0f453a0c55aef45ece2f6f1e15`.
+The 0.4.4 Engine archives retain their payloads. Owner installation
+and reference N100 qualification remain open.
+
 ## 0.8.1 accelerated development checkpoint
 
 | Environment | Scope | Passed | Failed | Skipped |

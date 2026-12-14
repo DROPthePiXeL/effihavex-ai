@@ -5,6 +5,7 @@ from dataclasses import asdict
 from homeassistant.core import HomeAssistant
 
 from .advisory_panel import async_advisory_panel_status
+from .development import async_build_info
 from .resource import requires_worker
 from .runtime import EffiHavexConfigEntry
 
@@ -15,6 +16,7 @@ async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: EffiHav
     acquisition = runtime.acquisition
     advisory = runtime.advisory
     return {
+        "build": async_build_info(hass),
         "settings": runtime.settings.as_dict(),
         "resource_targets": asdict(runtime.resources.budget),
         "compute_capabilities": runtime.capabilities.as_dict(),

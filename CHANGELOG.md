@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.8.2 development
+
+- Suggest live Home Assistant sensors for signed or directional grid power,
+  battery power and battery state of charge. Explain matching metadata and
+  retain manual mapping. Reject duplicated active assignments before apply.
+- Register each panel asset revision with a distinct custom element name.
+  Show the integration version in the overview and include the frontend
+  fingerprint in native Home Assistant diagnostics.
+
 ## 0.8.1 development
 
 - Correct the Digital Twin validation reference in the capability

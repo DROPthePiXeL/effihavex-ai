@@ -18,6 +18,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.util import dt as dt_util
 
+from .advisory_discovery import AdvisoryDiscovery, discover_advisory_roles
 from .advisory_history import AdvisoryHistory, async_read_advisory_history
 from .advisory_settings import AdvisorySettings
 from .const import CONF_ADVISORY, CONF_ADVISORY_STOPPED, DOMAIN
@@ -169,7 +170,7 @@ class AdvisoryController:
         except (TypeError, ValueError):
             return False
 
-    def _sources(self) -> dict[str, list]:
+    def _source_choices(self) -> dict[str, list[State]]:
         active = (self._policy.grid_entity_id, self._policy.grid_import_entity_id,
                   self._policy.grid_export_entity_id, self._policy.battery_power_entity_id,
                   self._policy.battery_soc_entity_id)
@@ -177,9 +178,11 @@ class AdvisoryController:
             self._hass.states.async_all("sensor"), _SCAN_LIMIT,
         ))
         states.update(dict.fromkeys(source for source in active if source))
-        choices = {"power": [], "percent": []}
+        choices: dict[str, list[State]] = {"power": [], "percent": []}
         for source in states:
             state = self._hass.states.get(source)
+            if state is None:
+                continue
             if self._eligible(state, Dimension.POWER):
                 category = "power"
             elif self._eligible(state, Dimension.PERCENTAGE):
@@ -187,12 +190,25 @@ class AdvisoryController:
             else:
                 continue
             if len(choices[category]) < _LIST_LIMIT or source in active:
-                choices[category].append({
-                    "entity_id": source, "name": str(state.name)[:256],
-                    "unit": state.attributes[ATTR_UNIT_OF_MEASUREMENT],
-                })
+                choices[category].append(state)
+        return choices
+
+    def _sources(self) -> dict[str, list]:
+        choices = {
+            key: [{
+                "entity_id": state.entity_id, "name": state.name[:256],
+                "unit": state.attributes[ATTR_UNIT_OF_MEASUREMENT],
+            } for state in states]
+            for key, states in self._source_choices().items()
+        }
         return {key: sorted(items, key=lambda item: (item["name"].casefold(), item["entity_id"]))
                 for key, items in choices.items()}
+
+    def discovery(self) -> AdvisoryDiscovery:
+        """Return bounded role hints on demand without mutating configuration."""
+        self._require_active()
+        choices = self._source_choices()
+        return discover_advisory_roles(choices["power"], choices["percent"])
 
     def _validate_sources(self, policy: AdvisorySettings) -> None:
         policy.validate_enabled()
@@ -365,6 +381,8 @@ class AdvisoryController:
         policy = AdvisorySettings.from_dict(source)
         if policy.enabled:
             self._validate_sources(policy)
+        else:
+            policy.configured_sources(require_complete=False)
         previous = asdict(replace(self._policy, enabled=self.enabled))
         changes = [{"field": key, "previous": previous[key], "value": value}
                    for key, value in asdict(policy).items() if previous[key] != value]
@@ -394,6 +412,8 @@ class AdvisoryController:
             policy = preview.policy
             if policy.enabled:
                 self._validate_sources(policy)
+            else:
+                policy.configured_sources(require_complete=False)
             previous = asdict(replace(self._policy, enabled=self.enabled))
             if previous == asdict(policy) and not self._configuration_error:
                 self._previews.pop(preview_id)

@@ -57,6 +57,16 @@ async def _history(hass: HomeAssistant, connection: websocket_api.ActiveConnecti
     await _reply(connection, message["id"], operation())
 
 
+@websocket_api.websocket_command({"type": f"{_BASE}/discovery"})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def _discovery(hass: HomeAssistant, connection: websocket_api.ActiveConnection, message: dict[str, Any]) -> None:
+    async def operation() -> Mapping[str, object]:
+        return _controller(hass).discovery()
+
+    await _reply(connection, message["id"], operation())
+
+
 @websocket_api.websocket_command({"type": f"{_BASE}/preview", probatio.Required("settings"): dict})
 @websocket_api.require_admin
 @websocket_api.async_response
@@ -139,6 +149,6 @@ def async_register_advisory_commands(hass: HomeAssistant) -> None:
     """Keep one set of websocket commands across config entry reloads."""
     if _REGISTERED in hass.data:
         return
-    for command in (_dashboard, _history, _preview, _configure, _evaluate, _record, _stop, _resume):
+    for command in (_dashboard, _history, _discovery, _preview, _configure, _evaluate, _record, _stop, _resume):
         websocket_api.async_register_command(hass, command)
     hass.data[_REGISTERED] = True

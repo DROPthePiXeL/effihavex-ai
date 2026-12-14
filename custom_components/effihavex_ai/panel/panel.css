@@ -112,6 +112,12 @@ fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
 .fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .fields + .fields { margin-block-start: 12px; }
 .grid-source-help { grid-column: 1/-1; }
+.source-discovery { padding-block: 10px 12px; margin-block-end: 14px; border-block-end: 1px solid var(--ehx-border); }
+.source-discovery-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 7px; }
+.source-field { grid-column: 1/-1; min-width: 0; }
+.source-field p, #source-conflict { overflow-wrap: anywhere; }
+.source-field p { margin-block-start: 3px; }
+.source-field select[aria-invalid="true"] { border-color: var(--ehx-critical-text); }
 label { display: grid; gap: 4px; font-weight: 620; font-size: .87rem; min-width: 0; }
 label.wide { grid-column: 1/-1; }
 label.toggle { display: flex; align-items: center; gap: 8px; min-height: 44px; }
@@ -127,10 +133,11 @@ input[type="number"], input[type="text"], input[type="date"], select { color: va
   color: var(--ehx-success-text); background: var(--ehx-card-background); }
 .feedback.error { color: var(--ehx-critical-text); background: var(--ehx-critical-surface); }
 .loader { display: flex; align-items: center; gap: 12px; padding: 15px 0; color: var(--ehx-text-secondary); }
-.development-banner { display: flex; align-items: center; gap: 7px; color: var(--ehx-text-secondary);
+.development-banner { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; color: var(--ehx-text-secondary);
   border-inline-start: 3px solid var(--ehx-status-information); background: var(--ehx-navigation-background);
   padding: 6px 10px; margin-block-end: 14px; font-size: .85rem; }
 .development-banner ha-icon { --mdc-icon-size: 15px; }
+#overview-build { margin-inline-start: auto; overflow-wrap: anywhere; }
 .diagnostic-list { list-style: none; margin: 0; padding: 0; }
 .diagnostic-list li { padding-block: 4px; border-block-end: 1px solid var(--ehx-border); overflow-wrap: anywhere; }
 #diagnostic-report { color: var(--ehx-text-primary); background: var(--ehx-input-background); border: 1px solid var(--ehx-input-border);

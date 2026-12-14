@@ -57,8 +57,8 @@ test("default text, controls and focus meet selected AA contrast thresholds", ()
 test("both translations cover every setting, theme and navigation label", async () => {
   const moduleSource = `const HTMLElement = class {}; const customElements = { get: () => true };
     ${source}
-    export { LANG, SETTING_LABELS, THEMES, VIEWS, VIEW_GROUPS, TARIFF_LABELS };`;
-  const { LANG, SETTING_LABELS, THEMES, VIEWS, VIEW_GROUPS, TARIFF_LABELS } = await import(
+    export { LANG, SETTING_LABELS, THEMES, VIEWS, VIEW_GROUPS, TARIFF_LABELS, SOURCE_ROLES };`;
+  const { LANG, SETTING_LABELS, THEMES, VIEWS, VIEW_GROUPS, TARIFF_LABELS, SOURCE_ROLES } = await import(
     `data:text/javascript;base64,${Buffer.from(moduleSource).toString("base64")}`
   );
   assert.deepEqual(Object.keys(LANG.pl).sort(), Object.keys(LANG.en).sort());
@@ -73,6 +73,8 @@ test("both translations cover every setting, theme and navigation label", async 
       "tariffManual", "tariffEntity", "tariffEstimate", "tariff_stale", "tariff_currency_mismatch",
       "tariffCalendar", "tariffWindowDays", "tariffWindowUntil", "tariffWindowBaseRate", "tariffWindowNext",
       "nonActuating", "diagnosticBuild", "diagnosticExport", "viewUnavailableHelp", "tariffPlan",
+      "discoveryHelp", "discoveryMedium", "discoveryLow", "sourceConflict", "duplicate_source", "invalid_direction",
+      ...Object.values(SOURCE_ROLES).map(([, reason]) => reason),
     ]) {
       assert.equal(typeof dictionary[key], "string", key);
     }

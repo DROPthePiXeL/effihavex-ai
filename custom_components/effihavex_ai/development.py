@@ -54,6 +54,19 @@ async def async_setup_development(hass: HomeAssistant, version: str) -> None:
     websocket_api.async_register_command(hass, _diagnostics)
 
 
+@callback
+def async_build_info(hass: HomeAssistant) -> dict[str, str | int | None]:
+    """Expose the loaded build and packaged frontend fingerprint."""
+    metadata = hass.data[_STATE]
+    build = metadata.registry.get("build", {})
+    return {
+        "id": build.get("id"), "product": build.get("product"),
+        "integration": metadata.integration_version, "engine": build.get("engine"),
+        "api": build.get("api"), "frontend": metadata.frontend_version,
+        "git_revision": build.get("git_revision"),
+    }
+
+
 @websocket_api.websocket_command({"type": f"{DOMAIN}/development/diagnostics"})
 @websocket_api.require_admin
 @callback
@@ -69,7 +82,6 @@ def _diagnostics(hass: HomeAssistant, connection: websocket_api.ActiveConnection
         return
     metadata = hass.data[_STATE]
     registry = metadata.registry
-    build = registry.get("build", {})
     errors = []
     if not metadata.registry_available:
         errors.append({"code": "capability_registry_unavailable"})
@@ -81,12 +93,7 @@ def _diagnostics(hass: HomeAssistant, connection: websocket_api.ActiveConnection
     budget = runtime.resources.budget
     connection.send_result(message["id"], {
         "schema_version": 1,
-        "build": {
-            "id": build.get("id"), "product": build.get("product"),
-            "integration": metadata.integration_version, "engine": build.get("engine"),
-            "api": build.get("api"), "frontend": metadata.frontend_version,
-            "git_revision": build.get("git_revision"),
-        },
+        "build": async_build_info(hass),
         "modules": registry.get("modules", []), "views": registry.get("views", []),
         "fast_gate": registry.get("fast_gate", {"status": "NOT RUN", "checks": []}),
         "worker": {"status": "not_configured"},
