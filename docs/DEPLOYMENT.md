@@ -26,8 +26,8 @@ structure, with legacy installation outside the tested Core range.
 ## Standalone worker
 
 Build the standalone OCI image using the generated
-`effihavex-worker-0.4.4-standalone-lan-source.zip` context or the workspace root with
-`docker build -t effihavex-worker:0.4.4-cpu-slim .`. The image runs as UID 65532
+`effihavex-worker-0.4.5-standalone-lan-source.zip` context or the workspace root with
+`docker build -t effihavex-worker:0.4.5-cpu-slim .`. The image runs as UID 65532
 and binds its own loopback by default. For an explicitly configured
 private development deployment, mount a token file readable by that UID
 as `/run/secrets/worker.token`. Set `EHX_WORKER_TOKEN_FILE` to that path.
@@ -54,7 +54,9 @@ from Python. `python -m ehx_worker --version` reports engine and wire versions
 offline. The default log level reports the same versions when the listener
 is ready. The authenticated API reports the engine version when available.
 
-For baseline forecasting, create a `BaselineForecastInput` from the
+The native Forecasts view can run a bounded local baseline on Recorder
+data without pairing a worker. For a worker forecast job, create a
+`BaselineForecastInput` from the
 typed shared contracts in `ehx_core/forecast_wire.py`. Call
 `WorkerClient.submit_baseline_forecast` with callbacks for the current
 configuration and input revisions, then poll the returned ticket. The

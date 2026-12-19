@@ -282,7 +282,8 @@ def _home_assistant_check(tests: list[str], *, required: bool) -> Check:
             "-p", "no:respx", "-o", "asyncio_mode=auto", "-o", "asyncio_default_fixture_loop_scope=function",
             "tests/test_ha_integration.py", "-k",
             "defaults_validation or native_entities or permissions_preview or requires_admin or serves_bundled_assets"
-            " or development_diagnostics or tariff_forecast or advisory_discovery_role_hints or live_monitoring_is_bounded",
+            " or development_diagnostics or tariff_forecast or advisory_discovery_role_hints or live_monitoring_is_bounded"
+            " or power_forecast",
         ],
         f"Native HA {installed} setup/unload, asset serving and administrator authorization",
         timeout=60, home_assistant=True,

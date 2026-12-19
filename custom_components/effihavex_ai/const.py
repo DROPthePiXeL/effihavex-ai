@@ -14,6 +14,7 @@ CONF_SIMULATION_STEP = "simulation_step_minutes"
 CONF_SOURCES = "monitor_sources"
 CONF_ADVISORY = "advisory"
 CONF_ADVISORY_STOPPED = "advisory_stopped"
+CONF_FORECASTS = "forecast_sources"
 CONF_TARIFFS = "tariff_profiles"
 CONF_TARIFFS_SAVED_AT = "tariff_profiles_saved_at"
 MAX_MONITOR_SOURCES = 16

@@ -5,7 +5,9 @@
 | Checkpoint 0.8.1 | WP1 and WP4 | Capability-backed navigation, minimized development diagnostics, Fast Gate and future windows from saved manual rates validated locally. |
 | Checkpoint 0.8.2 | WP2 advisory mapping | Role-specific sensor hints, rationale, confidence and duplicate detection in Settings. Explicit administrator mapping and polarity controls. |
 | Checkpoint 0.9.0 | WP3 live monitoring | Energy Flow and Data Quality report normalized live readings for mapped advisory sources, per-role freshness and split grid degradation. |
-| Next | WP5 | Map explicit PV and base-load inputs, qualify the bounded historical series and expose the existing forecast engine with provenance and gap handling. Protect the Tier A event loop. |
+| Checkpoint 0.10.0 | WP5 native forecasts | Opt-in Recorder PV and base-load profiles, 24-hour point forecasts, per-hour provenance, local history and measured MAE. |
+| Next | WP6 Optimization Timeline | Build a read-only flexible-load planner from the saved manual tariff windows and matching published PV and base-load forecasts. Compare feasible start times over a bounded horizon, explain cost and expiry, and abstain on missing, stale or mismatched inputs. Verify independently with Decimal reference costs, zero production, gaps and DST before exposing the timeline. |
+| Remaining | WP5 | Qualify forecast performance on measured sites, extend thermal and weather inputs, maintenance observations, twin validation and isolated demo support. |
 | Remaining | WP2 broader setup | Add device and area correlation, a whole-building wizard, declarative profile validation and revision rollback. |
 | Deferred | WP4 | Provider-sourced future schedules need explicit delivery intervals, observation or publication evidence, and separate fixtures. |
 | Deferred | WP8 and WP9 | Isolated HA OS and N100 qualification, GPU and LAN worker evidence, license/SBOM, and 168-hour endurance. |

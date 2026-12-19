@@ -5,7 +5,6 @@ from __future__ import annotations
 from asyncio import Lock
 from dataclasses import asdict, dataclass, replace
 from datetime import datetime, timedelta
-from itertools import islice
 from pathlib import Path
 import sqlite3
 from time import monotonic
@@ -14,7 +13,6 @@ from uuid import uuid4
 
 from homeassistant.const import ATTR_UNIT_OF_MEASUREMENT
 from homeassistant.core import HomeAssistant, State, callback
-from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.util import dt as dt_util
 
@@ -32,6 +30,7 @@ from .ehx_core.engineering import DirectedMagnitudes
 from .ehx_core.readiness import (
     GridPower, ReadinessReport, SplitGridPower, assess_advisory_readiness, assess_split_grid_power,
 )
+from .sources import allowed_sensor, sensor_choices, sensor_dimension, sensor_options
 from .storage import AdvisoryEvent, AdvisoryEventKind, OperationalStore
 
 if TYPE_CHECKING:
@@ -39,8 +38,6 @@ if TYPE_CHECKING:
 
 
 _INTERVAL = timedelta(seconds=30)
-_LIST_LIMIT = 512
-_SCAN_LIMIT = 2_048
 _PREVIEW_LIFETIME = timedelta(minutes=5)
 _PREVIEW_LIMIT = 16
 _HISTORY_CACHE_SECONDS = 300
@@ -156,53 +153,14 @@ class AdvisoryController:
         if self._runtime.closed:
             raise AdvisoryUnavailable("the EffiHavex entry is no longer loaded")
 
-    def _allowed_source(self, entity_id: str) -> bool:
-        entity = er.async_get(self._hass).async_get(entity_id)
-        return entity is None or (entity.platform != DOMAIN and not entity.disabled)
-
-    def _eligible(self, state: State | None, dimension: Dimension) -> bool:
-        if state is None or state.domain != "sensor" or state.attributes.get("restored") is True:
-            return False
-        if not self._allowed_source(state.entity_id):
-            return False
-        try:
-            return Unit(state.attributes.get(ATTR_UNIT_OF_MEASUREMENT)).dimension is dimension
-        except (TypeError, ValueError):
-            return False
-
     def _source_choices(self) -> dict[str, list[State]]:
         active = (self._policy.grid_entity_id, self._policy.grid_import_entity_id,
                   self._policy.grid_export_entity_id, self._policy.battery_power_entity_id,
                   self._policy.battery_soc_entity_id)
-        states = dict.fromkeys(state.entity_id for state in islice(
-            self._hass.states.async_all("sensor"), _SCAN_LIMIT,
-        ))
-        states.update(dict.fromkeys(source for source in active if source))
-        choices: dict[str, list[State]] = {"power": [], "percent": []}
-        for source in states:
-            state = self._hass.states.get(source)
-            if state is None:
-                continue
-            if self._eligible(state, Dimension.POWER):
-                category = "power"
-            elif self._eligible(state, Dimension.PERCENTAGE):
-                category = "percent"
-            else:
-                continue
-            if len(choices[category]) < _LIST_LIMIT or source in active:
-                choices[category].append(state)
-        return choices
+        return sensor_choices(self._hass, active)
 
     def _sources(self) -> dict[str, list]:
-        choices = {
-            key: [{
-                "entity_id": state.entity_id, "name": state.name[:256],
-                "unit": state.attributes[ATTR_UNIT_OF_MEASUREMENT],
-            } for state in states]
-            for key, states in self._source_choices().items()
-        }
-        return {key: sorted(items, key=lambda item: (item["name"].casefold(), item["entity_id"]))
-                for key, items in choices.items()}
+        return {key: sensor_options(states) for key, states in self._source_choices().items()}
 
     def discovery(self) -> AdvisoryDiscovery:
         """Return bounded role hints on demand without mutating configuration."""
@@ -214,7 +172,7 @@ class AdvisoryController:
         policy.validate_enabled()
         for role, source in policy.configured_sources().items():
             dimension = Dimension.PERCENTAGE if role == "soc" else Dimension.POWER
-            if not self._eligible(self._hass.states.get(source), dimension):
+            if sensor_dimension(self._hass, self._hass.states.get(source)) is not dimension:
                 raise ValueError("a selected sensor is missing or its unit is incompatible")
 
     def _measurement(
@@ -225,7 +183,7 @@ class AdvisoryController:
         state = self._hass.states.get(entity_id)
         if state is None or state.attributes.get("restored") is True:
             return None
-        if not self._allowed_source(entity_id):
+        if not allowed_sensor(self._hass, entity_id):
             return None
         return normalize_measurement(
             RawMeasurement(
@@ -350,7 +308,7 @@ class AdvisoryController:
                 sources = policy.configured_sources()
             except ValueError:
                 sources = {}
-            if any(not self._allowed_source(source) for source in sources.values()):
+            if any(not allowed_sensor(self._hass, source) for source in sources.values()):
                 sources = {}
             report = await async_read_advisory_history(
                 self._hass, sources, configuration_revision=revision, now=dt_util.utcnow(),

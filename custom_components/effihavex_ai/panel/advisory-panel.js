@@ -1,5 +1,6 @@
 const COMMAND = "effihavex_ai/advisory/";
 const TARIFF_COMMAND = "effihavex_ai/tariff/";
+const FORECAST_COMMAND = "effihavex_ai/forecast/";
 const DEVELOPMENT_COMMAND = "effihavex_ai/development/diagnostics";
 const ELEMENT_PREFIX = "effihavex-advisory-panel";
 const SETTING_LABELS = {
@@ -30,7 +31,18 @@ const VIEW_GROUPS = {
 };
 const VIEWS = Object.fromEntries(Object.entries(VIEW_GROUPS).flatMap(([group, { views }]) => views.map((view) => [view, group])));
 const DATA_VIEWS = new Set(["overview", "energy-flow", "data-quality", "optimize", "decision-history"]);
-const WORKING_VIEWS = new Set([...DATA_VIEWS, "tariffs", "diagnostics", "system"]);
+const WORKING_VIEWS = new Set([...DATA_VIEWS, "forecasts", "tariffs", "diagnostics", "system"]);
+const FORECAST_TARGETS = { pv: "forecastPV", base_load: "forecastBaseLoad" };
+const FORECAST_SETTINGS = { pv_entity_id: "pv", base_load_entity_id: "base_load" };
+const FORECAST_STATUSES = new Set(["not_configured", "source_unavailable", "insufficient_history", "recorder_unavailable",
+  "query_failed", "ready", "partial"]);
+const FORECAST_METHODS = new Set(["weekly_profile", "daily_profile", "persistence"]);
+const FORECAST_PAGE_SIZE = 6;
+const FORECAST_LOOKBACK_HOURS = 336;
+const FORECAST_HORIZON_HOURS = 24;
+const FORECAST_REVISION = /^[a-f0-9]{64}$/;
+const SENSOR_ID = /^sensor\.[a-z0-9_]{1,250}$/;
+const HOUR_MS = 3_600_000;
 const MONITORING_ROLES = { grid_power: "kW", grid_import: "kW", grid_export: "kW", battery_power: "kW", soc: "%" };
 const MONITORING_STATUSES = new Set(["ready", "missing", "stale", "invalid", "unavailable", "not_configured"]);
 const SOURCE_ROLES = {
@@ -45,6 +57,7 @@ const REQUEST_LIMIT = 40;
 const REQUEST_COMMANDS = new Set([
   ...["dashboard", "discovery", "evaluate", "history", "preview", "configure", "record", "stop", "resume"].map((command) => COMMAND + command),
   ...["dashboard", "preview", "configure", "forecast"].map((command) => TARIFF_COMMAND + command), DEVELOPMENT_COMMAND,
+  ...["dashboard", "configure", "generate"].map((command) => FORECAST_COMMAND + command),
 ]);
 const REPORT_STATUSES = new Set([
   "baseline", "functional", "complete", "stub", "unavailable",
@@ -285,6 +298,33 @@ const LANG = {
     monitoring_ready: "Ważne odczyty", monitoring_partial: "Część odczytów dostępna", monitoring_unavailable: "Dane niedostępne",
     monitor_role_ready: "Ważny", monitor_role_missing: "Brak odczytu", monitor_role_stale: "Przeterminowany",
     monitor_role_invalid: "Nieprawidłowy", monitor_role_unavailable: "Niedostępny", monitor_role_not_configured: "Bez przypisanego czujnika",
+    forecastSources: "Źródła prognoz", forecastPV: "Produkcja PV", forecastBaseLoad: "Obciążenie bazowe",
+    forecastSourceHelp: "Wybierz czujniki mocy w W lub kW. Dla obciążenia bazowego wskaż osobny pomiar poboru odbiorników niezależnych od sterowania.",
+    forecastSave: "Zapisz źródła", forecastSaved: "Zapisano źródła prognoz.",
+    forecastNotConfigured: "Bez przypisanego czujnika", forecastChoose: "Wybierz i zapisz co najmniej jedno źródło prognozy.",
+    forecastSaveFirst: "Zapisz zmienione źródła przed wygenerowaniem prognozy.",
+    forecastLoading: "Odczytywanie źródeł prognoz…", forecastLoadError: "Nie udało się odczytać źródeł prognoz. Odśwież widok.",
+    forecastSaveError: "Nie udało się zapisać źródeł. Sprawdź wybrane czujniki.",
+    forecastStale: "Źródła prognoz zmieniły się w Home Assistant. Odśwież widok.",
+    forecastTitle: "Prognoza na 24 godziny", forecastRun: "Wygeneruj prognozę", forecastRunning: "Analizowanie historii…",
+    forecastError: "Nie udało się wygenerować prognozy.",
+    forecastRecorder: "Średnie godzinowe z rejestratora Home Assistant",
+    forecastIssued: "Czas wygenerowania", forecastCoverage: "Historia z 14 dni · {available} z {total} godzin",
+    forecastLatest: "Koniec ostatniej godziny z pomiarem", forecastInterval: "Przedział",
+    forecastPower: "Średnia prognozowana moc", forecastSamples: "Liczba pomiarów godzinowych · {count}",
+    forecastPeak: "Szczyt prognozy", forecastGaps: "Przerwy na wykresie oznaczają brak prognozy.",
+    forecastAccuracy: "Średni błąd bezwzględny {mae} · {hours} godz.",
+    forecastUnavailable: "Brak prognozy", forecastPrevious: "Poprzednie godziny", forecastNext: "Następne godziny",
+    forecastPage: "Przedziały {first}–{last} z {total}",
+    forecast_status_not_configured: "Wybierz źródło dla tej prognozy.",
+    forecast_status_source_unavailable: "Brak zgodnego czujnika lub statystyk w Recorder.",
+    forecast_status_insufficient_history: "Za mało poprawnych danych historycznych do prognozy.",
+    forecast_status_recorder_unavailable: "Recorder jest niedostępny.",
+    forecast_status_query_failed: "Nie udało się odczytać historii.",
+    forecast_status_ready: "Prognoza dostępna dla całego okresu.",
+    forecast_status_partial: "Prognoza dostępna dla części okresu.",
+    forecast_method_weekly_profile: "Profil tygodniowy", forecast_method_daily_profile: "Profil dobowy",
+    forecast_method_persistence: "Ostatni odczyt godzinowy",
     safetyHelp: "Programowe zatrzymanie wstrzymuje rekomendacje. Urządzeniami sterujesz w Home Assistant.",
     advisoryOnly: "Wyłącznie rekomendacje", stopped: "Rekomendacje wstrzymane", stop: "Wstrzymaj rekomendacje", resume: "Wznów rekomendacje",
     stopHelp: "Wstrzymano publikowanie nowych rekomendacji.", resumed: "Wznowiono rekomendacje.",
@@ -432,6 +472,33 @@ const LANG = {
     monitoring_ready: "Valid readings", monitoring_partial: "Partial readings", monitoring_unavailable: "Data unavailable",
     monitor_role_ready: "Valid", monitor_role_missing: "No reading", monitor_role_stale: "Expired",
     monitor_role_invalid: "Invalid", monitor_role_unavailable: "Unavailable", monitor_role_not_configured: "Sensor not configured",
+    forecastSources: "Forecast sources", forecastPV: "PV generation", forecastBaseLoad: "Base load",
+    forecastSourceHelp: "Select power sensors in W or kW. For base load, choose a separate meter for demand from uncontrolled devices.",
+    forecastSave: "Save sources", forecastSaved: "Forecast sources saved.",
+    forecastNotConfigured: "No sensor selected", forecastChoose: "Select and save at least one forecast source.",
+    forecastSaveFirst: "Save your source changes before generating a forecast.",
+    forecastLoading: "Loading forecast sources…", forecastLoadError: "Unable to load forecast sources. Refresh the view.",
+    forecastSaveError: "Unable to save the sources. Check the selected sensors.",
+    forecastStale: "Forecast sources changed in Home Assistant. Refresh the view.",
+    forecastTitle: "24-hour forecast", forecastRun: "Generate forecast", forecastRunning: "Analyzing history…",
+    forecastError: "Unable to generate a forecast.",
+    forecastRecorder: "Hourly means from Home Assistant Recorder",
+    forecastIssued: "Issued at", forecastCoverage: "14-day history · {available} of {total} hours",
+    forecastLatest: "End of latest measured hour", forecastInterval: "Interval",
+    forecastPower: "Forecast average power", forecastSamples: "Hourly measurements used · {count}",
+    forecastPeak: "Forecast peak", forecastGaps: "Gaps in the chart indicate missing forecasts.",
+    forecastAccuracy: "Mean absolute error {mae} · {hours} h",
+    forecastUnavailable: "No forecast", forecastPrevious: "Previous hours", forecastNext: "Next hours",
+    forecastPage: "Intervals {first}–{last} of {total}",
+    forecast_status_not_configured: "Select a source for this forecast.",
+    forecast_status_source_unavailable: "No compatible sensor or Recorder statistics.",
+    forecast_status_insufficient_history: "Too little valid historical data to forecast.",
+    forecast_status_recorder_unavailable: "Recorder is unavailable.",
+    forecast_status_query_failed: "Unable to read the historical data.",
+    forecast_status_ready: "Forecast available for the full horizon.",
+    forecast_status_partial: "Forecast available for part of the horizon.",
+    forecast_method_weekly_profile: "Weekly profile", forecast_method_daily_profile: "Daily profile",
+    forecast_method_persistence: "Latest hourly reading",
     safetyHelp: "The software stop suspends recommendations. You control devices through Home Assistant.",
     advisoryOnly: "Recommendations only", stopped: "Recommendations suspended", stop: "Suspend recommendations", resume: "Resume recommendations",
     stopHelp: "Publishing of new recommendations is suspended.", resumed: "Recommendations resumed.",
@@ -443,6 +510,40 @@ const LANG = {
   },
 };
 
+function validForecast(report, revision) {
+  const issued = Date.parse(report?.issued_at);
+  if (report?.schema_version !== 1 || report.configuration_revision !== revision || !Number.isFinite(issued)
+      || report.source !== "recorder_hourly_mean" || report.lookback_hours !== FORECAST_LOOKBACK_HOURS
+      || report.horizon_hours !== FORECAST_HORIZON_HOURS || !Array.isArray(report.targets)
+      || report.targets.length !== Object.keys(FORECAST_TARGETS).length) return false;
+  const roles = new Set();
+  const first = (Math.floor(issued / HOUR_MS) + 1) * HOUR_MS;
+  for (const target of report.targets) {
+    if (!Object.hasOwn(FORECAST_TARGETS, target?.role) || roles.has(target.role)
+        || !FORECAST_STATUSES.has(target.status) || !Array.isArray(target.points)
+        || !Number.isInteger(target.history_hours) || target.history_hours < 0
+        || target.history_hours > FORECAST_LOOKBACK_HOURS) return false;
+    roles.add(target.role);
+    if (!["ready", "partial"].includes(target.status)) {
+      if (target.points.length) return false;
+      continue;
+    }
+    if (target.points.length !== FORECAST_HORIZON_HOURS) return false;
+    let known = 0;
+    for (const [index, point] of target.points.entries()) {
+      const start = first + index * HOUR_MS;
+      if (Date.parse(point?.start) !== start || Date.parse(point.end) !== start + HOUR_MS) return false;
+      if (point.kw === null && point.method === null && point.sample_count === 0) continue;
+      if (!Number.isFinite(point.kw) || point.kw < 0 || !FORECAST_METHODS.has(point.method)
+          || !Number.isInteger(point.sample_count) || point.sample_count < 1 || point.sample_count > target.history_hours
+          || (target.role === "pv" && point.method === "persistence")) return false;
+      known += 1;
+    }
+    if (!known || (target.status === "ready") !== (known === target.points.length)) return false;
+  }
+  return true;
+}
+
 class EffiHavexAdvisoryPanel extends HTMLElement {
   constructor() {
     super();
@@ -450,6 +551,7 @@ class EffiHavexAdvisoryPanel extends HTMLElement {
     this._language = "en";
     this._view = "overview";
     this._session = 0;
+    this._forecastSession = 0;
     this._tariffSession = 0;
     this._diagnosticSession = 0;
     this._discoverySession = 0;
@@ -486,6 +588,7 @@ class EffiHavexAdvisoryPanel extends HTMLElement {
       this._busy = false;
       this._connected = false;
       this._clearTariffs();
+      this._clearForecast();
       this._clearDevelopment();
       this._clearDiscovery();
     }
@@ -519,6 +622,7 @@ class EffiHavexAdvisoryPanel extends HTMLElement {
     this._historyCoverage = null;
     this._busy = false;
     this._clearTariffs();
+    this._clearForecast();
     this._clearDevelopment();
     this._clearDiscovery();
     clearTimeout(this._expiryTimer);
@@ -681,6 +785,46 @@ class EffiHavexAdvisoryPanel extends HTMLElement {
                 <div class="section-head"><h2 id="history-heading">${t("history")}</h2></div>
                 <p class="empty" id="empty">${t("noHistory")}</p><ul class="log" id="log"></ul>
               </section>
+            </div>
+            <div class="body" id="view-forecasts" hidden>
+              <section class="card compact" aria-labelledby="forecast-sources-title">
+                <h2 id="forecast-sources-title">${t("forecastSources")}</h2>
+                <p class="muted" id="forecast-help">${t("forecastSourceHelp")}</p>
+                <form id="forecast-form">
+                  <fieldset id="forecast-fields" class="fields" aria-describedby="forecast-help forecast-status" disabled>
+                    ${Object.entries(FORECAST_SETTINGS).map(([field, role]) =>
+                      `<label>${t(FORECAST_TARGETS[role])}<select name="${field}" id="forecast-${role}"></select></label>`
+                    ).join("")}
+                  </fieldset>
+                  <div class="actions">
+                    <button id="forecast-save" type="submit" disabled>${t("forecastSave")}</button>
+                    <button id="forecast-run" class="primary" type="button" disabled>${t("forecastRun")}</button>
+                  </div>
+                </form>
+                <p role="status" id="forecast-status" hidden></p>
+              </section>
+              <div id="forecast-report" class="body" hidden>
+                <div class="compact">
+                  <h2 id="forecast-title">${t("forecastTitle")}</h2>
+                  <p class="muted">${t("forecastRecorder")} · ${t("forecastIssued")} <time id="forecast-issued"></time>
+                    · <span id="forecast-zone"></span></p>
+                </div>
+                <div id="forecast-summaries"></div>
+                <section id="forecast-details" class="card" hidden>
+                  <div class="table-scroll">
+                    <table class="monitoring-table forecast-table">
+                      <caption>${t("forecastPower")}</caption>
+                      <thead><tr id="forecast-columns"></tr></thead>
+                      <tbody id="forecast-rows"></tbody>
+                    </table>
+                  </div>
+                  <div class="actions">
+                    <button type="button" id="forecast-previous">${t("forecastPrevious")}</button>
+                    <span class="muted" id="forecast-page" aria-live="polite"></span>
+                    <button type="button" id="forecast-next">${t("forecastNext")}</button>
+                  </div>
+                </section>
+              </div>
             </div>
             <div class="tariff-layout" id="view-tariffs" hidden>
               <section class="card compact" aria-labelledby="tariff-current-heading">
@@ -883,6 +1027,7 @@ class EffiHavexAdvisoryPanel extends HTMLElement {
     this._element("evaluate").addEventListener("click", () => this._send("evaluate"));
     this._element("refresh").addEventListener("click", () => {
       if (this._view === "tariffs") this._sendTariff("dashboard");
+      else if (this._view === "forecasts") this._sendForecast("dashboard");
       else if (this._view === "diagnostics" || !WORKING_VIEWS.has(this._view)) this._sendDevelopment();
       else this._load();
     });
@@ -908,6 +1053,19 @@ class EffiHavexAdvisoryPanel extends HTMLElement {
     this._element("settings").addEventListener("input", invalidateDraft);
     this._element("settings").addEventListener("change", invalidateDraft);
     this._element("settings").addEventListener("submit", (event) => this._previewSettings(event));
+    this._element("forecast-form").addEventListener("input", () => {
+      this._forecastDraft = Object.fromEntries(new FormData(this._element("forecast-form")));
+      this._forecastReport = null;
+      this._forecastMessage = null;
+      this._renderForecast();
+    });
+    this._element("forecast-form").addEventListener("submit", (event) => {
+      event.preventDefault();
+      if (!this._element("forecast-save").disabled) this._sendForecast("configure");
+    });
+    this._element("forecast-run").addEventListener("click", () => this._sendForecast("generate"));
+    this._element("forecast-previous").addEventListener("click", () => this._moveForecastPage(-1));
+    this._element("forecast-next").addEventListener("click", () => this._moveForecastPage(1));
     this._element("tariff-form").addEventListener("input", (event) => this._editTariff(event.target));
     this._element("tariff-form").addEventListener("submit", (event) => this._previewTariffs(event));
     this._element("tariff-add").addEventListener("click", () => this._addTariff());
@@ -966,6 +1124,7 @@ class EffiHavexAdvisoryPanel extends HTMLElement {
     this._element("optimization-recommendation").hidden = view === "decision-history";
     this._element("view-system").hidden = view !== "system";
     this._element("view-tariffs").hidden = view !== "tariffs";
+    this._element("view-forecasts").hidden = view !== "forecasts";
     this._element("view-diagnostics").hidden = view !== "diagnostics";
     this._element("view-unavailable").hidden = WORKING_VIEWS.has(view);
     this._renderAvailability();
@@ -975,6 +1134,11 @@ class EffiHavexAdvisoryPanel extends HTMLElement {
     if (overview && this._dashboard) this._renderMonitoring();
     if (view === "system") this._loadDiscovery();
     if (view === "tariffs" && this._dashboard) this._sendTariff("dashboard");
+    if (view === "forecasts" && this._dashboard) {
+      this._populateForecastSources();
+      this._renderForecast();
+      if (!this._forecastChanged()) this._sendForecast("dashboard");
+    }
     if ((view === "diagnostics" || !WORKING_VIEWS.has(view)) && this._dashboard && !this._development) this._sendDevelopment();
   }
 
@@ -1272,7 +1436,8 @@ class EffiHavexAdvisoryPanel extends HTMLElement {
     this._element("apply").disabled = blocked || !this._preview || Date.parse(this._preview.expires_at) <= Date.now();
     this._element("discard").disabled = this._busy;
     const development = this._view === "diagnostics" || !WORKING_VIEWS.has(this._view);
-    this._element("refresh").disabled = this._view === "tariffs" ? !!this._tariffBusy : development ? !!this._diagnosticBusy : this._busy;
+    const refreshing = { tariffs: this._tariffBusy, forecasts: this._forecastBusy }[this._view];
+    this._element("refresh").disabled = Boolean(development ? this._diagnosticBusy : refreshing ?? this._busy);
     this._element("retry").disabled = this._busy;
     this._element("content").setAttribute("aria-busy", String(this._busy));
     this._syncTariffControls();
@@ -1535,6 +1700,262 @@ class EffiHavexAdvisoryPanel extends HTMLElement {
     const options = { dateStyle: "medium", timeStyle: "medium", timeZone };
     try { target.textContent = new Intl.DateTimeFormat(this._language, options).format(date); }
     catch { delete options.timeZone; target.textContent = new Intl.DateTimeFormat(this._language, options).format(date); }
+  }
+
+  _clearForecast() {
+    this._forecastSession += 1;
+    this._forecastDashboard = null;
+    this._forecastDraft = null;
+    this._forecastReport = null;
+    this._forecastMessage = null;
+    this._forecastBusy = false;
+    this._forecastPage = 0;
+  }
+
+  _forecastChanged() {
+    return this._forecastDraft && Object.keys(FORECAST_SETTINGS).some((field) =>
+      this._forecastDraft[field] !== this._forecastDashboard?.settings[field]);
+  }
+
+  async _sendForecast(command) {
+    if (!this.isConnected || this._forecastBusy || this._hass?.user?.is_admin !== true || !this._dashboard) return;
+    const revision = this._forecastDashboard?.configuration_revision;
+    if (command !== "dashboard" && !revision) return;
+    const fields = command === "dashboard" ? {} : { configuration_revision: revision };
+    if (command === "configure") fields.settings = this._forecastDraft;
+    const session = this._forecastSession;
+    this._forecastBusy = command;
+    this._forecastMessage = null;
+    if (command === "generate") this._forecastReport = null;
+    this._renderForecast();
+    try {
+      const result = await this._callTimed(FORECAST_COMMAND + command, fields);
+      if (session !== this._forecastSession) return;
+      if (command === "generate") {
+        if (!validForecast(result, revision)) throw new Error("forecast");
+        this._forecastReport = result;
+        this._forecastPage = 0;
+      } else {
+        if (result?.schema_version !== 1 || !FORECAST_REVISION.test(result.configuration_revision)
+            || !Array.isArray(result.sources) || !Object.keys(FORECAST_SETTINGS).every((field) =>
+              result.settings?.[field] === "" || SENSOR_ID.test(result.settings?.[field]))) {
+          throw new Error("forecast settings");
+        }
+        if (revision !== result.configuration_revision) this._forecastReport = null;
+        if (command === "configure" || !this._forecastChanged() || revision !== result.configuration_revision) {
+          this._forecastDraft = { ...result.settings };
+        }
+        this._forecastDashboard = result;
+        if (command === "configure") this._forecastMessage = "forecastSaved";
+        this._populateForecastSources();
+      }
+    } catch (error) {
+      if (session !== this._forecastSession) return;
+      this._forecastReport = null;
+      const stale = error?.code === "stale_configuration";
+      const unauthorized = error?.code === "unauthorized";
+      if (stale || unauthorized || command === "dashboard") {
+        this._forecastDashboard = null;
+        this._forecastDraft = null;
+        this._populateForecastSources();
+      }
+      this._forecastMessage = unauthorized ? "unauthorized" : stale ? "forecastStale"
+        : { dashboard: "forecastLoadError", configure: "forecastSaveError", generate: "forecastError" }[command];
+    } finally {
+      if (session === this._forecastSession) {
+        this._forecastBusy = false;
+        this._renderForecast();
+      }
+    }
+  }
+
+  _populateForecastSources() {
+    const sources = this._forecastDashboard?.sources.slice(0, 514) ?? [];
+    for (const [key, role] of Object.entries(FORECAST_SETTINGS)) {
+      const selected = this._forecastDraft?.[key] ?? "";
+      const select = this._element("forecast-" + role);
+      select.replaceChildren(new Option(this._translation("forecastNotConfigured"), ""));
+      for (const source of sources) {
+        if (!SENSOR_ID.test(source?.entity_id)) continue;
+        const label = source.name || source.entity_id;
+        select.add(new Option(`${label} (${source.unit}) · ${source.entity_id}`, source.entity_id));
+      }
+      select.value = selected;
+      if (selected && !select.value) {
+        select.add(new Option(`${this._translation("missingSource")} (${selected})`, selected, false, true));
+      }
+    }
+  }
+
+  _renderForecast() {
+    const t = (key) => this._translation(key);
+    const busy = this._forecastBusy;
+    const disabled = Boolean(busy || !this._forecastDashboard);
+    const { pv_entity_id: pv, base_load_entity_id: load } = this._forecastDraft ?? {};
+    const duplicate = Boolean(pv && pv === load);
+    const changed = this._forecastChanged();
+    this._element("view-forecasts").setAttribute("aria-busy", String(Boolean(busy)));
+    this._element("forecast-fields").disabled = disabled;
+    this._element("forecast-save").disabled = disabled || duplicate || !changed;
+    this._element("forecast-run").disabled = disabled || changed || (!pv && !load);
+    this._syncControls();
+    const message = this._element("forecast-status");
+    const progress = { dashboard: "forecastLoading", generate: "forecastRunning" }[busy];
+    const help = duplicate ? "sourceConflict" : changed ? "forecastSaveFirst" : !pv && !load ? "forecastChoose" : "";
+    message.textContent = t(progress || this._forecastMessage || help);
+    message.hidden = !message.textContent;
+    message.className = duplicate || this._forecastMessage && this._forecastMessage !== "forecastSaved"
+      ? "feedback error" : "muted";
+    const report = this._forecastReport;
+    this._element("forecast-report").hidden = !report;
+    this._forecastZone = this._hass?.config?.time_zone || "UTC";
+    try { new Intl.DateTimeFormat(this._language, { timeZone: this._forecastZone }); }
+    catch { this._forecastZone = "UTC"; }
+    this._text("forecast-zone", this._forecastZone);
+    this._writeTime(this._element("forecast-issued"), report?.issued_at, this._forecastZone);
+    const summaries = this._element("forecast-summaries");
+    summaries.replaceChildren();
+    for (const target of report?.targets ?? []) {
+      if (target.status === "not_configured") continue;
+      const summary = document.createElement("section");
+      summary.className = "card compact";
+      const heading = document.createElement("h3");
+      heading.textContent = t(FORECAST_TARGETS[target.role]);
+      const state = document.createElement("p");
+      state.textContent = t("forecast_status_" + target.status);
+      const coverage = document.createElement("p");
+      coverage.className = "muted";
+      coverage.textContent = t("forecastCoverage").replace("{total}", report.lookback_hours)
+        .replace("{available}", target.history_hours);
+      summary.append(heading, state);
+      if (["ready", "partial", "insufficient_history"].includes(target.status)) summary.append(coverage);
+      if (target.latest_ended_at) {
+        const latest = document.createElement("p");
+        latest.className = "muted";
+        const time = document.createElement("time");
+        this._writeTime(time, target.latest_ended_at, this._forecastZone);
+        latest.append(t("forecastLatest") + " ", time);
+        summary.append(latest);
+      }
+      const { hours, mae_kw: error } = target.accuracy ?? {};
+      if (Number.isInteger(hours) && hours > 0 && hours <= target.history_hours && Number.isFinite(error) && error >= 0) {
+        const accuracy = document.createElement("p");
+        accuracy.className = "muted";
+        accuracy.textContent = t("forecastAccuracy").replace("{mae}", this._format(error, "kW")).replace("{hours}", hours);
+        summary.append(accuracy);
+      }
+      if (target.points.length) summary.append(this._forecastChart(target.points));
+      summaries.append(summary);
+    }
+    this._renderForecastTable();
+  }
+
+  _forecastClock() {
+    return new Intl.DateTimeFormat(this._language, {
+      timeZone: this._forecastZone, hourCycle: "h23", hour: "2-digit", minute: "2-digit", timeZoneName: "shortOffset",
+    });
+  }
+
+  _forecastChart(points) {
+    const peak = Math.max(...points.map(({ kw }) => kw ?? 0));
+    const figure = document.createElement("figure");
+    figure.className = "forecast-chart";
+    const caption = document.createElement("figcaption");
+    caption.textContent = this._translation("forecastPeak") + " " + this._format(peak, "kW");
+    if (points.some(({ kw }) => kw === null)) caption.append(" · " + this._translation("forecastGaps"));
+    const plot = document.createElement("div");
+    plot.className = "forecast-plot";
+    plot.setAttribute("aria-hidden", "true");
+    let last = null;
+    for (const point of points) {
+      const slot = document.createElement("span");
+      if (point.kw !== null) {
+        const height = 100 * point.kw / (peak || 1);
+        slot.style.setProperty("--level", height + "%");
+        if (last !== null) {
+          slot.style.setProperty("--step", Math.abs(last - height) + "%");
+          slot.style.setProperty("--base", Math.min(last, height) + "%");
+        }
+        last = height;
+      } else {
+        slot.className = "gap";
+        last = null;
+      }
+      plot.append(slot);
+    }
+    const scale = document.createElement("div");
+    scale.className = "forecast-scale";
+    const clock = this._forecastClock();
+    for (const instant of [points[0].start, points[12].start, points[23].end]) {
+      const time = document.createElement("time");
+      time.dateTime = new Date(instant).toISOString();
+      time.textContent = clock.format(new Date(instant));
+      scale.append(time);
+    }
+    figure.append(caption, plot, scale);
+    return figure;
+  }
+
+  _moveForecastPage(step) {
+    const page = this._forecastPage + step;
+    if (!this._forecastReport || page < 0 || page * FORECAST_PAGE_SIZE >= FORECAST_HORIZON_HOURS) return;
+    this._forecastPage = page;
+    this._renderForecastTable();
+  }
+
+  _renderForecastTable() {
+    const t = (key) => this._translation(key);
+    const targets = this._forecastReport?.targets.filter((target) => target.points.length) ?? [];
+    const rows = this._element("forecast-rows");
+    rows.replaceChildren();
+    this._element("forecast-details").hidden = !targets.length;
+    if (!targets.length) return;
+    const columns = this._element("forecast-columns");
+    columns.replaceChildren();
+    for (const key of ["forecastInterval", ...targets.map(({ role }) => FORECAST_TARGETS[role])]) {
+      const cell = document.createElement("th");
+      cell.scope = "col";
+      cell.textContent = key === "forecastInterval" ? `${t(key)} · ${this._forecastZone}` : t(key);
+      columns.append(cell);
+    }
+    const start = this._forecastPage * FORECAST_PAGE_SIZE;
+    const end = Math.min(start + FORECAST_PAGE_SIZE, FORECAST_HORIZON_HOURS);
+    const dateTime = new Intl.DateTimeFormat(this._language, { day: "numeric", month: "short", timeZone: this._forecastZone });
+    const clock = this._forecastClock();
+    for (let index = start; index < end; index++) {
+      const row = rows.insertRow();
+      const stamp = document.createElement("th");
+      stamp.scope = "row";
+      const { start: from, end: to } = targets[0].points[index];
+      stamp.append(dateTime.format(new Date(from)), " · ");
+      for (const instant of [from, to]) {
+        const time = document.createElement("time");
+        time.dateTime = new Date(instant).toISOString();
+        time.textContent = clock.format(new Date(instant));
+        if (instant === to) stamp.append(" – ");
+        stamp.append(time);
+      }
+      row.append(stamp);
+      for (const target of targets) {
+        const point = target.points[index];
+        const cell = row.insertCell();
+        if (point.kw === null) {
+          cell.textContent = t("forecastUnavailable");
+          continue;
+        }
+        const value = document.createElement("strong");
+        value.textContent = this._format(point.kw, "kW");
+        const method = document.createElement("span");
+        method.textContent = t("forecast_method_" + point.method);
+        const samples = document.createElement("small");
+        samples.textContent = t("forecastSamples").replace("{count}", point.sample_count);
+        cell.append(value, method, samples);
+      }
+    }
+    this._element("forecast-previous").disabled = start === 0;
+    this._element("forecast-next").disabled = end === FORECAST_HORIZON_HOURS;
+    this._text("forecast-page", t("forecastPage").replace("{first}", start + 1)
+      .replace("{last}", end).replace("{total}", FORECAST_HORIZON_HOURS));
   }
 
   _clearTariffs() {
@@ -2189,6 +2610,7 @@ class EffiHavexAdvisoryPanel extends HTMLElement {
     this._renderLog();
     if (this._view === "system") this._loadDiscovery();
     if (this._view === "tariffs" && !this._tariffDashboard) this._sendTariff("dashboard");
+    if (this._view === "forecasts" && !this._forecastDashboard && !this._forecastMessage) this._sendForecast("dashboard");
     if ((this._view === "diagnostics" || !WORKING_VIEWS.has(this._view)) && !this._development && !this._diagnosticError) {
       this._sendDevelopment();
     }

@@ -96,6 +96,41 @@ async function exercise(mobile, capture, registration) {
     } : null,
   });
   const calls = [];
+  let forecastRevision = "a".repeat(64);
+  let forecastSettings = { pv_entity_id: "", base_load_entity_id: "" };
+  let forecastFailure;
+  let finishForecast;
+  const forecastSources = [
+    { entity_id: "sensor.fixture_pv", name: "PV", unit: "W" },
+    { entity_id: "sensor.fixture_base_load", name: "Base load", unit: "kW" },
+  ];
+  const forecastDashboard = () => ({
+    schema_version: 1, configuration_revision: forecastRevision, sources: forecastSources, settings: forecastSettings,
+  });
+  const forecastResponse = () => {
+    const first = forecastFailure === "fold" ? Date.UTC(2026, 9, 25) : Date.UTC(2026, 11, 17, 12);
+    const issued = new Date(first - 1_800_000).toISOString().replace(".000Z", ".123456+00:00");
+    const stamp = (hour) => new Date(first + (hour - 12) * 3_600_000).toISOString().replace("Z", "+00:00");
+    return {
+      schema_version: 1, configuration_revision: forecastRevision, issued_at: issued,
+      source: "recorder_hourly_mean", lookback_hours: 336, horizon_hours: 24,
+      targets: ["pv", "base_load"].map((role) => ({
+        role, status: role === "pv" ? "partial" : "ready", history_hours: 140,
+        accuracy: role === "pv" ? { hours: 5, mae_kw: 0.15 } : null,
+        latest_ended_at: stamp(11), snapshot_id: "d".repeat(64),
+        points: Array.from({ length: 24 }, (_, index) => {
+          const gap = role === "pv" && index === 1;
+          const recent = role === "base_load" && index === 0;
+          return {
+            start: stamp(12 + index), end: stamp(13 + index),
+            kw: gap ? null : role === "pv" ? Math.max(0, 3.25 - index) : 0.6,
+            method: gap ? null : recent ? "persistence" : "daily_profile",
+            sample_count: gap ? 0 : recent ? 1 : 7,
+          };
+        }),
+      })),
+    };
+  };
   let diagnosticsFetches = 0;
   let discoveryFetches = 0;
   let discoveryUnavailable = false;
@@ -106,6 +141,30 @@ async function exercise(mobile, capture, registration) {
     user: { id: "reader", is_admin: false },
     callWS: async (request) => {
       calls.push(request);
+      if (request.type === "effihavex_ai/forecast/dashboard") return forecastDashboard();
+      if (request.type === "effihavex_ai/forecast/configure") {
+        assert(request.configuration_revision === forecastRevision, "forecast save omitted the mapping revision");
+        forecastSettings = request.settings;
+        forecastRevision = "b".repeat(64);
+        return forecastDashboard();
+      }
+      if (request.type === "effihavex_ai/forecast/generate") {
+        assert(request.configuration_revision === forecastRevision && Object.keys(request).length === 2,
+          "generation used draft sources or omitted revision");
+        if (forecastFailure === "unauthorized") throw { code: "unauthorized" };
+        if (forecastFailure === "stale") throw { code: "stale_configuration" };
+        if (forecastFailure === "pending") return new Promise((resolve) => { finishForecast = resolve; });
+        const report = forecastResponse();
+        if (forecastFailure === "bad-revision") report.configuration_revision = "d".repeat(64);
+        if (forecastFailure === "missing") {
+          for (const [index, target] of report.targets.entries()) {
+            target.status = index ? "source_unavailable" : "insufficient_history";
+            target.points = [];
+            target.snapshot_id = null;
+          }
+        }
+        return report;
+      }
       if (request.type === "effihavex_ai/advisory/discovery") {
         assert(Object.keys(request).length === 1, "discovery request included drafts or other data");
         discoveryFetches += 1;
@@ -127,7 +186,7 @@ async function exercise(mobile, capture, registration) {
             frontend: "3859aa219c00", id: "dev-0.8.0", git_revision: null },
           modules: [{ id: "EHX-202", implementation_status: "baseline", validation_status: "unit_tested",
             feature_level: "Offline model", limitations: ["Source-specific detail omitted from reports"] }],
-          views: [{ id: "forecasts", available: false, module_id: "EHX-202", reason: "Prognozy działają poza panelem." }],
+          views: [{ id: "meter-intelligence", available: false, module_id: "EHX-207", reason: "Analiza działa poza panelem." }],
           fast_gate: { status: "pass", checks: [{ id: "core_imports", status: "pass" }] },
           resources: { profile: "balanced", queued_tasks: 0 },
           backend_errors: [{ code: "storage_error", raw_message: "token=backend-secret" }],
@@ -260,9 +319,9 @@ async function exercise(mobile, capture, registration) {
   assert(!el("overview-build").hidden && el("overview-build").textContent.includes("0.8.2")
     && el("overview-build").textContent.includes(version.slice(3)), "overview build does not identify the running frontend");
   assert(el("development-banner").textContent.includes("bez sterowania urządzeniami"), "non-actuating banner missing");
-  navigate("forecasts");
+  navigate("meter-intelligence");
   await waitFor(() => el("availability-description").textContent.includes("poza panelem"), "missing backend capability explanation");
-  assert(location.hash === "#ehx/forecasts" && !el("view-unavailable").hidden && el("view-optimize").hidden,
+  assert(location.hash === "#ehx/meter-intelligence" && !el("view-unavailable").hidden && el("view-optimize").hidden,
     "unavailable view was not routed");
   root.querySelector('[data-group="management"]').click();
   assert(root.querySelector('[data-group="management"]').getAttribute("aria-expanded") === "true"
@@ -545,7 +604,90 @@ async function exercise(mobile, capture, registration) {
     "a missing directional source looked like measured zero");
   assert(calls.filter(({ type }) => type === "effihavex_ai/advisory/configure").length === 2
     && calls.filter(({ type }) => type === "effihavex_ai/tariff/configure").length === 2, "unexpected configuration writes");
+  assert(!calls.some(({ type }) => type.includes("/forecast/")), "forecast called before opening its view");
+  navigate("forecasts");
+  await waitFor(() => !el("forecast-fields").disabled, "forecast dashboard missing");
+  assert(!el("view-forecasts").hidden && el("view-unavailable").hidden && el("forecast-run").disabled
+    && el("forecast-status").textContent.includes("zapisz"), "unsaved sources could trigger forecasts");
+  input(el("forecast-pv"), "sensor.fixture_pv");
+  input(el("forecast-base_load"), "sensor.fixture_pv");
+  assert(el("forecast-save").disabled && el("forecast-status").textContent.includes("osobny"),
+    "duplicate forecast sources were not blocked");
+  input(el("forecast-base_load"), "sensor.fixture_base_load");
+  assert(el("forecast-run").disabled && !el("forecast-save").disabled, "new draft was mistaken for a saved mapping");
+  navigate("overview");
+  navigate("forecasts");
+  assert(el("forecast-base_load").value === "sensor.fixture_base_load", "unsaved forecast settings lost on navigation");
+  el("forecast-save").click();
+  await waitFor(() => !el("forecast-run").disabled, "forecast configuration not applied");
+  assert(forecastSettings.pv_entity_id === "sensor.fixture_pv" && forecastSettings.base_load_entity_id === "sensor.fixture_base_load"
+    && !calls.some(({ type }) => type.endsWith("forecast/generate")), "unrequested forecast or wrong source mapping");
+  el("forecast-run").click();
+  await waitFor(() => !el("forecast-report").hidden, "forecast missing");
+  const summaries = el("forecast-summaries");
+  const rows = el("forecast-rows").rows;
+  assert(summaries.querySelectorAll(".forecast-plot span").length === 48 && summaries.querySelectorAll(".gap").length === 1
+    && summaries.textContent.includes("140 z 336") && el("forecast-issued").dateTime === "2026-12-17T11:30:00.123Z",
+  "forecast history, issue time or forecast gaps were misreported");
+  assert(el("forecast-columns").textContent.includes("Europe/Warsaw") && el("forecast-issued").textContent.includes("12:30")
+    && summaries.querySelector(".forecast-scale time").textContent.includes("13:00")
+    && rows[0].cells[0].textContent.includes("13:00"), "forecast times ignored Home Assistant time zone");
+  assert(summaries.firstElementChild.textContent.includes("Średni błąd bezwzględny 0,15 kW · 5 godz.")
+    && !summaries.lastElementChild.textContent.includes("Średni błąd"), "forecast accuracy was missing or fabricated");
+  assert(rows.length === 6 && rows[0].cells[1].textContent.includes("3,25 kW")
+    && rows[0].cells[2].textContent.includes("Ostatni odczyt godzinowy") && rows[1].cells[1].textContent === "Brak prognozy"
+    && rows[4].cells[1].textContent.includes("0 kW"), "forecast hourly method, zero or unknown handling is wrong");
+  assert(document.documentElement.scrollWidth <= innerWidth, "forecast report overflows the browser");
+  for (let page = 0; page < 3; page++) el("forecast-next").click();
+  assert(el("forecast-next").disabled && rows[5].querySelector("time").dateTime === "2026-12-18T11:00:00.000Z",
+    "final forecast intervals missing");
+  el("forecast-previous").click();
+  assert(!el("forecast-next").disabled, "backward forecast paging unavailable");
+  forecastFailure = "fold";
+  el("forecast-run").click();
+  await waitFor(() => rows[0]?.cells[0].textContent.includes("02:00 GMT+2"), "first Warsaw 02:00 not shown");
+  assert(rows[1].cells[0].textContent.includes("02:00 GMT+1") && rows[0].cells[0].textContent.includes("02:00 GMT+1")
+    && summaries.querySelector(".forecast-scale time").textContent.includes("02:00 GMT+2"),
+  "distinct autumn transition hours merged in the forecast");
+  hass.config.time_zone = "invalid-zone";
+  el("forecast-run").click();
+  await waitFor(() => el("forecast-zone").textContent === "UTC" && rows[0]?.cells[0].textContent.includes("00:00"),
+    "invalid HA time zone did not fall back to UTC");
+  hass.config.time_zone = "Europe/Warsaw";
+  input(el("forecast-pv"), "");
+  assert(el("forecast-report").hidden && el("forecast-run").disabled, "old report survived a source draft edit");
+  input(el("forecast-pv"), "sensor.fixture_pv");
+  forecastFailure = "missing";
+  el("forecast-run").click();
+  await waitFor(() => summaries.textContent.includes("Za mało") && summaries.textContent.includes("Brak zgodnego"),
+    "incomplete sources have no readiness explanation");
+  assert(el("forecast-details").hidden && rows.length === 0, "missing history produced forecast rows");
+  forecastFailure = "stale";
+  el("forecast-run").click();
+  await waitFor(() => el("forecast-status").textContent.includes("zmieniły"), "stale forecast configuration ignored");
+  assert(el("forecast-report").hidden && el("forecast-run").disabled, "stale forecast was usable");
+  el("refresh").click();
+  await waitFor(() => !el("forecast-run").disabled, "stale mapping did not recover");
+  assert(calls.filter(({ type }) => type.endsWith("forecast/configure")).length === 1,
+    "implicit forecast configuration writes");
+  forecastFailure = "bad-revision";
+  el("forecast-run").click();
+  await waitFor(() => el("forecast-status").textContent.includes("Nie udało"), "forecast revision mismatch accepted");
+  assert(el("forecast-report").hidden, "mismatched forecast was displayed");
+  forecastFailure = "unauthorized";
+  el("forecast-run").click();
+  await waitFor(() => el("forecast-fields").disabled && !el("refresh").disabled, "authorization error not handled");
+  assert(!el("forecast-pv").value && el("forecast-report").hidden, "forecast sources survived access denial");
+  el("refresh").click();
+  await waitFor(() => !el("forecast-run").disabled, "forecast access did not recover");
+  forecastFailure = "pending";
+  el("forecast-run").click();
+  await waitFor(() => finishForecast, "missing in-progress forecast request");
   panel.hass = hass;
+  finishForecast(forecastResponse());
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert(el("forecast-report").hidden && el("forecast-rows").childElementCount === 0
+    && el("forecast-pv").options.length === 0, "forecast data survived loss of admin access");
   assert(panel._exportableReport() === null && el("content").hidden && el("monitoring-roles").rows.length === 0
     && !el("grid-import").textContent, "diagnostics or readings survived loss of admin access");
   panel.remove();

@@ -31,6 +31,7 @@ from .simulation import SimulationClock, SimulationRuntime
 
 if TYPE_CHECKING:
     from .advisory_runtime import AdvisoryController
+    from .forecast_runtime import ForecastController
     from .sources import Acquisition
     from .tariff_runtime import TariffController
 
@@ -101,6 +102,7 @@ class Runtime:
         self.simulation = SimulationRuntime(clock=self.clock, modes=self.modes)
         self.acquisition: Acquisition | None = None
         self.advisory: AdvisoryController | None = None
+        self.forecasts: ForecastController | None = None
         self.tariffs: TariffController | None = None
         self._listeners: set[Callable[[], None]] = set()
         self.closed = False

@@ -1,6 +1,6 @@
 # Project status
 
-Development release **0.9.0**. [Compact context](CONTEXT.md) and
+Development release **0.10.0**. [Compact context](CONTEXT.md) and
 [module status](MODULE_STATUS.json) carry the accelerated work package
 and validation states. E00 has a verified initial baseline from the
 available specification. E01 is implemented and integration tested as a
@@ -16,7 +16,7 @@ remain pending.
 | E01 distribution | Versioned integration, private Marketplace candidate, HA OS Engine app and standalone LAN source context, separate checksums | Archive verification and standalone entry-point check. Engine pairing, image build and actual HA OS installation remain open. |
 | E02 telemetry and readiness | Quality, meter counters, balance, opt-in capture, grid and battery mappings, sensor hints, live power and per-role freshness independently of recommendations, and bounded Recorder coverage | Unit tests, official HA Recorder and live monitoring fixtures, and panel browser workflow. Broader topology, device-class setup and model evidence remain open. |
 | E03 tariff | Editable tariff catalog, effective windows and up to 48 hours of future manual price windows with publication identity and explicit gaps | Decimal reference invoice, DST and publication tests, and HA tests. Qualified provider vintages and consumer contract parity remain open. |
-| E04 forecasts | Seasonal and persistence baselines, quantiles, replay-safe vintages, optional EWMA and bounded worker jobs | Deterministic vintage and rolling-origin tests, plus a real authenticated client round trip. Home Assistant UI wiring and equipment calibration remain open. |
+| E04 forecasts | Native 24-hour PV and base-load point forecasts, profiles, bounded persistence, local vintages and observed MAE. Optional worker models share the baseline. | Pinned HA Recorder and WebSocket tests, browser fixtures, rolling-origin tests and authenticated worker checks. Site calibration, weather inputs, thermal forecasts and qualified uncertainty remain open. |
 | E05 simulation | Single-bus battery simulation, calibrated 1R1C model, and synthetic S2 heat pump and DHW trajectory | Deterministic S1 and S2 traces, including modeled outages. S3, measured equipment fidelity, and expanded fault coverage remain open. |
 | E06 optimization | S1 LP bounds and validated S1/S2 MILP proposals in isolated HiGHS | S2 replay validates heat-pump timers, end temperatures and energy. The 48-hour S2 case produced a feasible incumbent under an explicit development gap policy. The default 1% performance target, S3 optimization and runtime scheduling remain open. |
 | E07 replay | Offline S1 MPC, idle and self-consumption strategies | Late-data sentinel tests, safe fallback and counterfactual billing. S2/S3 closed-loop replay and operating qualification remain open. |

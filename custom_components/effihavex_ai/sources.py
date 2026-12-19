@@ -11,13 +11,13 @@ from pathlib import Path
 import sqlite3
 
 from homeassistant.const import ATTR_DEVICE_CLASS, ATTR_UNIT_OF_MEASUREMENT
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.core import HomeAssistant, State, callback
 from homeassistant.helpers import device_registry as dr, entity_registry as er
 from homeassistant.helpers.event import async_track_time_interval
 
 from .const import DOMAIN
 from .ehx_core import (
-    EntityMetadata, MappingConflict, MappingSuggestion, Measurement, MeasurementPolicy, OperatingMode,
+    Dimension, EntityMetadata, MappingConflict, MappingSuggestion, Measurement, MeasurementPolicy, OperatingMode,
     RawMeasurement, Unit, normalize_measurement, suggest_entity_mapping,
 )
 from .runtime import EffiHavexConfigEntry
@@ -29,6 +29,52 @@ STALE_AFTER = timedelta(minutes=15)
 REGISTRY_SCAN_LIMIT = 2048
 SUGGESTION_LIMIT = 512
 _UNIT_CONFLICTS = {MappingConflict.UNIT_MISMATCH, MappingConflict.UNDECLARED_UNIT}
+
+
+@callback
+def allowed_sensor(hass: HomeAssistant, entity_id: str) -> bool:
+    """Exclude disabled entries and the integration's own virtual sensors."""
+    entity = er.async_get(hass).async_get(entity_id)
+    return entity is None or (entity.platform != DOMAIN and not entity.disabled)
+
+
+@callback
+def sensor_dimension(hass: HomeAssistant, state: State | None) -> Dimension | None:
+    if state is None or state.domain != "sensor" or state.attributes.get("restored") is True:
+        return None
+    if not allowed_sensor(hass, state.entity_id):
+        return None
+    try:
+        return Unit(state.attributes.get(ATTR_UNIT_OF_MEASUREMENT)).dimension
+    except (TypeError, ValueError):
+        return None
+
+
+@callback
+def sensor_choices(hass: HomeAssistant, active: tuple[str, ...]) -> dict[str, list[State]]:
+    """Bound the discovery scan while preserving the saved selector values."""
+    candidates = dict.fromkeys(state.entity_id for state in islice(
+        hass.states.async_all("sensor"), REGISTRY_SCAN_LIMIT,
+    ))
+    candidates.update(dict.fromkeys(source for source in active if source))
+    choices: dict[str, list[State]] = {"power": [], "percent": []}
+    categories = {Dimension.POWER: "power", Dimension.PERCENTAGE: "percent"}
+    for source in candidates:
+        state = hass.states.get(source)
+        if state is None:
+            continue
+        category = categories.get(sensor_dimension(hass, state))
+        if category and (len(choices[category]) < SUGGESTION_LIMIT or source in active):
+            choices[category].append(state)
+    return choices
+
+
+def sensor_options(states: list[State]) -> list[dict[str, str]]:
+    return sorted(
+        ({"entity_id": state.entity_id, "name": state.name[:256],
+          "unit": state.attributes[ATTR_UNIT_OF_MEASUREMENT]} for state in states),
+        key=lambda item: (item["name"].casefold(), item["entity_id"]),
+    )
 
 
 def _attribute(attrs: Mapping[str, object], key: str) -> str | None:

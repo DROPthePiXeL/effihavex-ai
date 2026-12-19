@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.5
+
+- Share the pure baseline forecasting model with the native HA integration.
+  Keep the worker forecast API and chronological evaluation tools compatible.
+
 ## 0.4.4
 
 - Package the shared, bounded compiler for future manual tariff windows.

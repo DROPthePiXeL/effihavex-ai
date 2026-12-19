@@ -22,6 +22,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: EffiHavexConfigEntry) ->
     from .const import DOMAIN, NAME, PLATFORMS
     from .development import async_setup_development
     from .ehx_core.compute_capability import detect_compute_capabilities
+    from .forecast_runtime import ForecastController
+    from .forecast_ws import async_register_forecast_commands
     from .runtime import EntrySettings, Runtime
     from .sources import Acquisition
     from .tariff_runtime import TariffController
@@ -47,9 +49,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: EffiHavexConfigEntry) ->
     await async_setup_development(hass, str(integration.version))
     runtime.advisory = AdvisoryController(hass, entry, integration_version=str(integration.version))
     runtime.advisory.start()
+    runtime.forecasts = ForecastController(hass, entry)
     runtime.tariffs = TariffController(hass, entry)
     await runtime.tariffs.async_load()
     async_register_advisory_commands(hass)
+    async_register_forecast_commands(hass)
     async_register_tariff_commands(hass)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     await async_setup_advisory_panel(hass, entry)

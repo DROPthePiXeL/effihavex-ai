@@ -338,6 +338,29 @@ class OperationalStore:
         self, snapshot: ForecastSnapshot, *, available_at: datetime | None = None
     ) -> None:
         """Store a vintage. For local generation, issue time is its availability."""
+        with self._connect() as connection:
+            self._insert_forecast(connection, snapshot, available_at)
+
+    def record_recorder_forecasts(self, snapshots: tuple[ForecastSnapshot, ...], available_at: datetime) -> None:
+        """Publish both opt-in forecasts together and retain up to 720 issues per signal."""
+        signals = {snapshot.signal_id for snapshot in snapshots}
+        if (len(signals) != len(snapshots) or not signals <= {"recorder:pv", "recorder:base_load"}
+                or any(len(snapshot.points) > 24 for snapshot in snapshots)):
+            raise ValueError("invalid Recorder forecast batch")
+        with self._connect() as connection:
+            for snapshot in snapshots:
+                self._insert_forecast(connection, snapshot, available_at)
+                connection.execute(
+                    "DELETE FROM forecast_snapshots WHERE id IN ("
+                    "SELECT id FROM forecast_snapshots WHERE signal = ? "
+                    "ORDER BY issued DESC, available DESC, id DESC LIMIT -1 OFFSET 720)",
+                    (snapshot.signal_id,),
+                )
+
+    @staticmethod
+    def _insert_forecast(
+        connection: sqlite3.Connection, snapshot: ForecastSnapshot, available_at: datetime | None,
+    ) -> None:
         available = as_utc(available_at) if available_at is not None else snapshot.issued_at
         if available < snapshot.issued_at:
             raise ValueError("a forecast cannot be available before it was issued")
@@ -351,22 +374,21 @@ class OperationalStore:
             if value := getattr(snapshot, field):
                 body[field] = value
         payload = _encoded(body)
-        with self._connect() as connection:
+        connection.execute(
+            "INSERT INTO forecast_snapshots (id, signal, issued, payload, available) "
+            "VALUES (?, ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING",
+            (snapshot.snapshot_id, snapshot.signal_id, _stamp(snapshot.issued_at), payload, _stamp(available)),
+        )
+        stored = connection.execute(
+            "SELECT payload, available FROM forecast_snapshots WHERE id = ?", (snapshot.snapshot_id,)
+        ).fetchone()
+        if stored == (payload, None) and available_at is not None:
             connection.execute(
-                "INSERT INTO forecast_snapshots (id, signal, issued, payload, available) "
-                "VALUES (?, ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING",
-                (snapshot.snapshot_id, snapshot.signal_id, _stamp(snapshot.issued_at), payload, _stamp(available)),
+                "UPDATE forecast_snapshots SET available = ? WHERE id = ?",
+                (_stamp(available), snapshot.snapshot_id),
             )
-            stored = connection.execute(
-                "SELECT payload, available FROM forecast_snapshots WHERE id = ?", (snapshot.snapshot_id,)
-            ).fetchone()
-            if stored == (payload, None) and available_at is not None:
-                connection.execute(
-                    "UPDATE forecast_snapshots SET available = ? WHERE id = ?",
-                    (_stamp(available), snapshot.snapshot_id),
-                )
-            elif stored != (payload, _stamp(available)):
-                raise ValueError("record ID conflicts with existing forecast content or availability")
+        elif stored != (payload, _stamp(available)):
+            raise ValueError("record ID conflicts with existing forecast content or availability")
 
     def forecast_at(self, signal_id: str, *, as_of: datetime) -> ForecastSnapshot | None:
         """Return the latest published issue available at the requested instant."""
@@ -379,7 +401,27 @@ class OperationalStore:
             ).fetchone()
         if row is None:
             return None
-        body = json.loads(row[0])
+        return self._decode_forecast(row[0])
+
+    def recorder_forecast_history(
+        self, signal_id: str, *, start: datetime, as_of: datetime,
+    ) -> tuple[tuple[ForecastSnapshot, datetime], ...]:
+        """Bound historical scoring to recent issues that could overlap the observation window."""
+        if signal_id not in {"recorder:pv", "recorder:base_load"}:
+            raise ValueError("expected a Recorder forecast signal")
+        with self._connect() as connection:
+            rows = connection.execute(
+                "SELECT payload, available FROM forecast_snapshots "
+                "WHERE signal = ? AND issued >= ? AND issued <= ? AND available <= ? "
+                "ORDER BY issued DESC, available DESC, id DESC LIMIT 72",
+                (signal_id, _stamp(start - timedelta(hours=25)), _stamp(as_of), _stamp(as_of)),
+            )
+            return tuple((self._decode_forecast(payload), datetime.fromisoformat(available))
+                         for payload, available in rows)
+
+    @staticmethod
+    def _decode_forecast(payload: str) -> ForecastSnapshot:
+        body = json.loads(payload)
         return ForecastSnapshot(
             body["id"], body["signal"], datetime.fromisoformat(body["issued"]),
             body["revision"], body["source"], tuple(_decode_point(point) for point in body["points"]),

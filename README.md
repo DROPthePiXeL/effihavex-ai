@@ -24,6 +24,9 @@ statistics for the saved sensors. [First setup](docs/user_manual/FIRST_SETUP.md)
 explains mapping, Recorder coverage and sidebar troubleshooting.
 The [Tariffs view](docs/user_manual/TARIFF_PROFILES.md) lets an
 administrator configure manual and entity-sourced electricity prices.
+In [Monitor → Forecasts](docs/user_manual/FORECASTS_PL.md), select a PV
+or base-load power sensor with Recorder statistics to generate a 24-hour
+forecast and check earlier forecasts against completed measurements.
 The [development loop](docs/user_manual/DEV_LOOP_PL.md) explains local
 builds, redacted issue reports and rollback. See [compact project context](docs/CONTEXT.md)
 and [the task queue](docs/NEXT_TASKS.md) to resume implementation.

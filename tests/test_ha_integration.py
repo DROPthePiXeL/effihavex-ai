@@ -1,6 +1,6 @@
 """Exercise the component through the official Home Assistant harness."""
 
-from asyncio import Event
+from asyncio import Event, wait_for
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 import json
@@ -34,6 +34,7 @@ from pytest_homeassistant.components.recorder.common import async_recorder_block
 from custom_components.effihavex_ai.const import (
     CONFIG_MINOR_VERSION,
     CONF_ADVISORY,
+    CONF_FORECASTS,
     CONF_OPERATING_MODE,
     CONF_RESOURCE_PROFILE,
     CONF_SIMULATION_STEP,
@@ -69,6 +70,11 @@ async def _configure_advisory(client, **settings):
 
 async def _tariff_call(client, command, **arguments):
     await client.send_json_auto_id({"type": f"{DOMAIN}/tariff/{command}", **arguments})
+    return await client.receive_json()
+
+
+async def _forecast_call(client, command, **arguments):
+    await client.send_json_auto_id({"type": f"{DOMAIN}/forecast/{command}", **arguments})
     return await client.receive_json()
 
 
@@ -672,6 +678,190 @@ async def test_history_command_counts_only_configured_recorder_statistics(
     history = (await _advisory_call(client, "history"))["result"]
     assert history["status"] == "not_configured"
     assert history["configuration_revision"] == updated["configuration_revision"]
+
+
+async def test_power_forecast_access_revision_and_recorder_fallback(
+    hass: HomeAssistant, settings, hass_ws_client, hass_read_only_access_token,
+) -> None:
+    entry = MockConfigEntry(domain=DOMAIN, data=settings, minor_version=CONFIG_MINOR_VERSION)
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    admin = await hass_ws_client()
+    viewer = await hass_ws_client(access_token=hass_read_only_access_token)
+    for entity_id, unit in (("sensor.pv", "W"), ("sensor.load", "kW"), ("sensor.energy", "kWh"),
+                            ("sensor.utility", "MW")):
+        hass.states.async_set(entity_id, "0", {"unit_of_measurement": unit})
+    hass.states.async_set("sensor.old", "1", {"unit_of_measurement": "W", "restored": True})
+    dashboard = (await _forecast_call(admin, "dashboard"))["result"]
+    assert dashboard["settings"] == {"pv_entity_id": "", "base_load_entity_id": ""}
+    ids = {option["entity_id"] for option in dashboard["sources"]}
+    assert {"sensor.pv", "sensor.load"} <= ids
+    assert not ids.intersection({"sensor.energy", "sensor.utility", "sensor.old"})
+    assert CONF_FORECASTS not in entry.options
+    revision = dashboard["configuration_revision"]
+    mapping = {"pv_entity_id": "sensor.pv", "base_load_entity_id": ""}
+    for command, args in (
+        ("dashboard", {}), ("generate", {"configuration_revision": revision}),
+        ("configure", {"configuration_revision": revision, "settings": mapping}),
+    ):
+        denied = await _forecast_call(viewer, command, **args)
+        assert denied["error"]["code"] == "unauthorized"
+    for invalid in (
+        {**mapping, "base_load_entity_id": "sensor.pv"}, {**mapping, "pv_entity_id": "sensor.energy"},
+        {**mapping, "pv_entity_id": "sensor.unknown"}, {**mapping, "pv_entity_id": "sensor.old"},
+        {**mapping, "pv_entity_id": "switch.relay"}, {**mapping, "extra": True},
+    ):
+        rejected = await _forecast_call(admin, "configure", configuration_revision=revision, settings=invalid)
+        assert rejected["error"]["code"] == "invalid_configuration"
+    assert CONF_FORECASTS not in entry.options
+    saved = await _forecast_call(admin, "configure", configuration_revision=revision, settings=mapping)
+    assert saved["success"], saved
+    current = saved["result"]["configuration_revision"]
+    assert current != revision and entry.options[CONF_FORECASTS]["settings"] == mapping
+    for command, args in (("generate", {}), ("configure", {"settings": mapping})):
+        stale = await _forecast_call(admin, command, configuration_revision=revision, **args)
+        assert stale["error"]["code"] == "stale_configuration"
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    reloaded = (await _forecast_call(admin, "dashboard"))["result"]
+    assert reloaded["settings"] == mapping and reloaded["configuration_revision"] == current
+    result = await _forecast_call(admin, "generate", configuration_revision=current)
+    assert result["success"], result
+    assert [item["status"] for item in result["result"]["targets"]] == ["recorder_unavailable", "not_configured"]
+    hass.states.async_remove("sensor.pv")
+    missing = (await _forecast_call(admin, "generate", configuration_revision=current))["result"]
+    assert missing["targets"][0]["status"] == "source_unavailable"
+    assert not missing["targets"][0]["points"]
+    cleared = await _forecast_call(admin, "configure", configuration_revision=current, settings=dashboard["settings"])
+    assert cleared["success"] and cleared["result"]["settings"] == dashboard["settings"]
+
+
+async def test_power_forecast_rejects_overlapping_requests_and_changed_sensor(
+    hass: HomeAssistant, settings, hass_ws_client,
+) -> None:
+    from custom_components.effihavex_ai.forecast_history import async_read_forecast_history
+
+    entry = MockConfigEntry(domain=DOMAIN, data=settings, minor_version=CONFIG_MINOR_VERSION)
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    client, other = await hass_ws_client(), await hass_ws_client()
+    hass.states.async_set("sensor.pv", "0", {"unit_of_measurement": "W"})
+    dashboard = (await _forecast_call(client, "dashboard"))["result"]
+    mapping = {"pv_entity_id": "sensor.pv", "base_load_entity_id": ""}
+    saved = await _forecast_call(
+        client, "configure", settings=mapping, configuration_revision=dashboard["configuration_revision"],
+    )
+    revision = saved["result"]["configuration_revision"]
+    started, resume = Event(), Event()
+
+    async def delayed_read(*args, **kwargs):
+        started.set()
+        await resume.wait()
+        return await async_read_forecast_history(*args, **kwargs)
+
+    with patch("custom_components.effihavex_ai.forecast_runtime.async_read_forecast_history", delayed_read):
+        pending = hass.async_create_task(_forecast_call(client, "generate", configuration_revision=revision))
+        try:
+            await wait_for(started.wait(), 5)
+            for command, args in (("generate", {}), ("configure", {"settings": dashboard["settings"]})):
+                reply = await _forecast_call(other, command, configuration_revision=revision, **args)
+                assert reply["error"]["code"] == "unavailable"
+            hass.states.async_remove("sensor.pv")
+        finally:
+            resume.set()
+        assert (await pending)["error"]["code"] == "stale_configuration"
+    assert entry.options[CONF_FORECASTS]["settings"] == mapping
+    assert (await _forecast_call(client, "generate", configuration_revision=revision))["success"]
+
+
+async def test_power_forecast_hourly_medians_gaps_and_published_vintages(
+    recorder_mock, hass: HomeAssistant, settings, hass_ws_client,
+) -> None:
+    entry = MockConfigEntry(domain=DOMAIN, data=settings, minor_version=CONFIG_MINOR_VERSION)
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    client = await hass_ws_client()
+    issued = datetime(2026, 2, 10, 11, 23, tzinfo=UTC)
+    first = issued.replace(minute=0) + timedelta(hours=1)
+    start = first - timedelta(hours=2)
+    solar_samples = [(first - timedelta(days=day), watts) for day, watts in enumerate((300, 700, 500), 1)]
+    solar_samples.extend((first - timedelta(days=day) + timedelta(hours=1), 0) for day in (1, 2, 3))
+    # This isolated observation must never be projected across future PV gaps.
+    solar_samples.append((start, 900))
+    for entity_id, samples in (("sensor.array", solar_samples), ("sensor.demand", [(start, 420)])):
+        hass.states.async_set(entity_id, "10", {"unit_of_measurement": "W"})
+        async_import_statistics(
+            hass, {"statistic_id": entity_id, "source": "recorder", "name": None, "has_sum": False,
+                   "mean_type": StatisticMeanType.ARITHMETIC, "unit_class": "power", "unit_of_measurement": "W"},
+            [{"start": stamp, "mean": float(value), "min": float(value), "max": float(value)}
+             for stamp, value in sorted(samples)],
+        )
+    await async_recorder_block_till_done(hass)
+    dashboard = (await _forecast_call(client, "dashboard"))["result"]
+    mapping = {"pv_entity_id": "sensor.array", "base_load_entity_id": "sensor.demand"}
+    configured = await _forecast_call(
+        client, "configure", settings=mapping, configuration_revision=dashboard["configuration_revision"],
+    )
+    revision = configured["result"]["configuration_revision"]
+    with patch.object(dt_util, "utcnow", return_value=issued):
+        response = await _forecast_call(client, "generate", configuration_revision=revision)
+        assert response["success"], response
+        report = response["result"]
+        with patch("custom_components.effihavex_ai.forecast_runtime.async_read_forecast_history") as read_history:
+            assert (await _forecast_call(client, "generate", configuration_revision=revision))["result"] == report
+            read_history.assert_not_called()
+    assert report["lookback_hours"] == 336 and report["horizon_hours"] == 24
+    assert report["source"] == "recorder_hourly_mean" and report["issued_at"] == issued.isoformat()
+    pv, load = report["targets"]
+    assert pv["status"] == load["status"] == "partial"
+    assert pv["history_hours"] == 7 and load["history_hours"] == 1
+    assert len(pv["points"]) == len(load["points"]) == 24
+    assert pv["points"][0] == {
+        "start": first.isoformat(), "end": (first + timedelta(hours=1)).isoformat(),
+        "kw": 0.5, "sample_count": 3, "method": "daily_profile",
+    }
+    assert pv["points"][1]["kw"] == 0
+    assert all(point["kw"] is None and point["method"] is None for point in pv["points"][2:])
+    assert [point["kw"] for point in load["points"]] == [0.42] * 6 + [None] * 18
+    assert all(point["method"] == "persistence" for point in load["points"][:6])
+    assert "sensor." not in json.dumps(report)
+
+    def archived():
+        store = OperationalStore(entry.runtime_data.acquisition.path)
+        return [store.forecast_at(f"recorder:{role}", as_of=issued) for role in ("pv", "base_load")]
+
+    solar, demand = await hass.async_add_executor_job(archived)
+    assert solar.snapshot_id == pv["snapshot_id"] and demand.snapshot_id == load["snapshot_id"]
+    assert len(solar.points) == 2 and len(demand.points) == 6
+    assert solar.configuration_revision == revision and solar.confidence == "point_only"
+    assert all(point.p10 is None and point.p90 is None for point in solar.points)
+    assert "sensor." not in str(solar.provenance)
+    assert pv["accuracy"] is None and load["accuracy"] is None
+
+    # A later, independently reported observation settles a previously forecast hour.
+    async_import_statistics(
+        hass, {"statistic_id": "sensor.array", "source": "recorder", "name": None, "has_sum": False,
+               "mean_type": StatisticMeanType.ARITHMETIC, "unit_class": "power", "unit_of_measurement": "W"},
+        [{"start": first, "mean": 800.0, "min": 750.0, "max": 850.0}],
+    )
+    await async_recorder_block_till_done(hass)
+    with patch.object(dt_util, "utcnow", return_value=issued + timedelta(hours=2)):
+        next_report = (await _forecast_call(client, "generate", configuration_revision=revision))["result"]
+    assert next_report["targets"][0]["accuracy"] == {"hours": 1, "mae_kw": 0.3}
+    assert next_report["targets"][1]["accuracy"] is None
+
+    # The original profile can expire before its matching observation leaves the lookback.
+    with (
+        patch.object(dt_util, "utcnow", return_value=issued + timedelta(days=13, hours=3)),
+        patch.object(OperationalStore, "record_recorder_forecasts") as publish,
+    ):
+        sparse = (await _forecast_call(client, "generate", configuration_revision=revision))["result"]
+        publish.assert_not_called()
+    assert all(target["status"] == "insufficient_history" for target in sparse["targets"])
+    assert sparse["targets"][0]["accuracy"] == {"hours": 1, "mae_kw": 0.3}
 
 
 async def test_tariff_profile_uses_live_entity_price_and_separate_flow_estimate(

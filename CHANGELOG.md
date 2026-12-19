@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.10.0 development
+
+- Enable Monitor → Forecasts for administrators. Save separate PV and
+  base-load power sensors and request 24 hourly estimates from local
+  Recorder statistics. Display HA time, data gaps, kW and sample counts.
+- Compare earlier published estimates with completed hours. Report mean
+  absolute error in kW and the number of matched hours per signal.
+- Share the baseline model with Engine 0.4.5. The native integration
+  works on its own and keeps forecasts separate from device control.
+
 ## 0.9.0 development
 
 - Show live grid power, available directional readings and mapped battery

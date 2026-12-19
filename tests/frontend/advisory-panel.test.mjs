@@ -57,8 +57,10 @@ test("default text, controls and focus meet selected AA contrast thresholds", ()
 test("both translations cover every setting, theme and navigation label", async () => {
   const moduleSource = `const HTMLElement = class {}; const customElements = { get: () => true };
     ${source}
-    export { LANG, SETTING_LABELS, THEMES, VIEWS, VIEW_GROUPS, TARIFF_LABELS, SOURCE_ROLES };`;
-  const { LANG, SETTING_LABELS, THEMES, VIEWS, VIEW_GROUPS, TARIFF_LABELS, SOURCE_ROLES } = await import(
+    export { LANG, SETTING_LABELS, THEMES, VIEWS, VIEW_GROUPS, TARIFF_LABELS, SOURCE_ROLES,
+      FORECAST_TARGETS, FORECAST_STATUSES, FORECAST_METHODS };`;
+  const { LANG, SETTING_LABELS, THEMES, VIEWS, VIEW_GROUPS, TARIFF_LABELS, SOURCE_ROLES,
+    FORECAST_TARGETS, FORECAST_STATUSES, FORECAST_METHODS } = await import(
     `data:text/javascript;base64,${Buffer.from(moduleSource).toString("base64")}`
   );
   assert.deepEqual(Object.keys(LANG.pl).sort(), Object.keys(LANG.en).sort());
@@ -76,6 +78,11 @@ test("both translations cover every setting, theme and navigation label", async 
       "discoveryHelp", "discoveryMedium", "discoveryLow", "sourceConflict", "duplicate_source", "invalid_direction",
       ...Object.values(SOURCE_ROLES).map(([, reason]) => reason),
       "monitoringInputs", "monitoringQuality", "monitoringSplitMissing", "monitoringSignedDirection", "monitoringLegacy",
+      "forecastSources", "forecastChoose", "forecastSaveFirst", "forecastRun", "forecastRecorder", "forecastPage",
+      "forecastAccuracy",
+      ...Object.values(FORECAST_TARGETS),
+      ...Array.from(FORECAST_STATUSES, (status) => "forecast_status_" + status),
+      ...Array.from(FORECAST_METHODS, (method) => "forecast_method_" + method),
       ...["ready", "partial", "unavailable"].map((status) => "monitoring_" + status),
       ...["ready", "missing", "stale", "invalid", "unavailable", "not_configured"].map((status) => "monitor_role_" + status),
     ]) {

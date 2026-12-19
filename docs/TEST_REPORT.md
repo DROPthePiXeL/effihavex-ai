@@ -1,5 +1,36 @@
 # Development test report
 
+## 0.10.0 native forecasts, 2026-12-17
+
+- Windows Python 3.12.14 `python -B -m pytest -q -rs -p no:cacheprovider`
+  passed 326 tests and 169 subtests, with zero failures and ten skips.
+  The three HA modules and seven OpenSSL cases ran separately in Ubuntu.
+  The HA pytest socket guard blocked the standalone worker suite on its
+  first run. With its intended runner, `python3 -B -m unittest -q tests.test_remote_worker`,
+  all ten loopback worker tests passed without skips.
+- Python 3.14 and HA 2026.12.2 ran `tests/test_ha_integration.py`,
+  `tests/test_advisory_history.py` and `tests/test_forecast_history.py`
+  in WSL. All 33 passed. The extracted ZIP passed 27 HA integration
+  tests via `python -B -m tools.check_packages --home-assistant`. Both
+  runs had zero failures, zero skips and 33 dependency warnings.
+  Cases include concurrent requests, stale revisions, a disabled Recorder,
+  actual Recorder statistics with seeded readings, genuine zeros, sparse
+  profiles, six-hour persistence and a 0.3 kW error after settlement.
+- Windows source and release Fast Gate passed. The release ran 34 safety,
+  isolation and API tests, 144 subtests and four Node tests without failures
+  or skips. Linux Fast Gate passed YAML and 12 HA cases with 15 deselected.
+  TypeScript is inapplicable. Edge desktop and 320 px fixtures used synthetic
+  WebSocket replies, including the two occurrences of 02:00 in Warsaw.
+- The seven-run synthetic worker comparison took 0.194 s median and
+  0.248 s maximum. Native history is limited to 336 hours per role.
+  CPU work, database access and time-zone lookup run off the HA event loop.
+  End-to-end owner performance, accuracy, shared N100 and endurance remain open.
+
+The manual archive has 66 files, 187,838 bytes and SHA-256
+`e533945c9a789fe3ded685d422af68251670ef02c8dda3cddfae7219f6fa92fe`.
+Panel digest `df10dd343fcd`. Engine 0.4.5 retains API 1. See
+`dist/manifests/0.10.0/BUILD_MANIFEST.json`.
+
 ## 0.9.0 live monitoring, 2026-12-14
 
 - Windows Python 3.12.14 `python -B -m pytest -q -p no:cacheprovider`

@@ -110,3 +110,41 @@ read-only policy behavior is also covered by
 the Home Assistant integration tests when run with the pinned Linux harness.
 `tests/test_advisory_history.py` exercises the Recorder adapter against a
 local in-memory Recorder in that same harness.
+
+## On-demand PV and base-load forecasts
+
+An administrator explicitly maps up to two distinct nonnegative power
+sensors. The forecast query uses the last 336 completed UTC hours per
+role. Eligible Recorder statistics carry arithmetic power means in W
+or kW with compatible finite minima and maxima. Each accepted hourly
+mean becomes a kW observation. Extraction completion supplies a conservative
+availability timestamp for this issue. A live history query cannot establish
+which revisions were available to earlier forecasts.
+
+The local baseline evaluates 24 consecutive hourly intervals starting
+at the next UTC hour. It groups observations by wall-clock hour in the
+Home Assistant time zone. The median for the matching weekday and hour
+takes precedence when at least three observations qualify. This can occur
+within 14 days when a local hour repeats at the autumn clock change.
+Otherwise the daily median requires at least three observations for the
+hour. For base load alone, a missing profile can use the latest hourly mean
+when the forecast interval starts within six hours of that observation's
+end. Other unsupported intervals are gaps. Valid zero estimates survive.
+
+Only supported point estimates enter the local SQLite forecast history,
+with at most 720 snapshots per role per configuration entry. The issue
+time, input and configuration revisions, model and method identify the
+basis of each forecast. Requests using the same configuration can reuse
+a successful result for up to five minutes within the same UTC hour.
+
+Each newly generated report checks up to 72 recent stored forecast issues
+per role against the eligible completed hours in the same 14-day Recorder
+window. Only the matching configuration revision qualifies. For a given
+hour, the comparison uses the latest eligible prediction available by the
+start of that hour. This counts each observed hour once even when forecast
+horizons overlap. The score is the mean absolute difference between
+forecast and measured hourly power in kW. The panel shows the score and
+the number of matching hours when at least one pair is available.
+This comparison uses archived predictions and requires no retrospective
+model fitting. Calibrated prediction intervals remain open.
+[Polish setup guide](../user_manual/FORECASTS_PL.md)

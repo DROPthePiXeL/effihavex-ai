@@ -81,6 +81,22 @@ button.menu { display: grid; place-items: center; padding: 0; inline-size: 44px;
 .measured { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 5px; color: var(--ehx-text-secondary); font-size: .88rem; }
 .measured::before { content: ""; inline-size: 18px; border-block-start: 3px solid var(--ehx-data-measured); }
 .two-column { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 14px; align-items: start; }
+#view-forecasts, #forecast-report { grid-template-columns: minmax(0, 1fr); }
+#forecast-fields { margin-block-start: 10px; }
+#forecast-summaries { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(min(345px, 100%), 1fr)); }
+.forecast-chart { margin: 8px 0 0; font-size: .86rem; font-variant-numeric: tabular-nums; align-self: end; }
+.forecast-plot { display: flex; height: 100px; margin-block: 10px 6px; border-block: 1px solid var(--ehx-chart-grid);
+  color: var(--ehx-data-forecast); }
+.forecast-plot span { flex: 1; position: relative; }
+.forecast-plot span.gap { background: var(--ehx-navigation-background); }
+.forecast-plot span:not(.gap)::before, .forecast-plot span:not(.gap)::after { content: ""; position: absolute; }
+.forecast-plot span:not(.gap)::before { bottom: var(--level); width: 100%; border-block-start: 2px dashed currentColor; }
+.forecast-plot span:not(.gap)::after { bottom: var(--base); height: var(--step, 0); border-inline-start: 2px dashed currentColor; }
+.forecast-scale { display: flex; justify-content: space-between; color: var(--ehx-text-secondary); font-size: .79rem; }
+.forecast-table caption { font-weight: 650; text-align: start; margin-block-end: 8px; }
+.forecast-table td strong, .forecast-table td small { display: block; font-variant-numeric: tabular-nums; }
+.forecast-table td small { color: var(--ehx-text-secondary); font-size: .8rem; }
+#forecast-details .actions { justify-content: space-between; }
 .tariff-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr); gap: 14px; align-items: start; }
 .tariff-fields { display: grid; gap: 13px; margin-block-start: 13px; }
 .tariff-rate { border: 1px solid var(--ehx-border); border-radius: 8px; padding: 8px 10px 11px; }
@@ -172,6 +188,10 @@ input[type="number"], input[type="text"], input[type="date"], select { color: va
   main { padding-block-start: 14px; padding-block-end: 25px; }
 }
 @media (max-width: 550px) {
+  .forecast-table td, .forecast-table th { padding-inline: 5px; overflow-wrap: anywhere; }
+  .forecast-table time { display: block; }
+  #forecast-details .actions { gap: 6px; }
+  #forecast-page { order: -1; flex-basis: 100%; text-align: center; }
   .hero { grid-template-columns: 1fr; gap: 12px; }
   .hero-power { border-inline-start: 0; border-block-start: 1px solid var(--ehx-border); padding: 10px 0 0; }
   .actions button { flex: 1 1 auto; }

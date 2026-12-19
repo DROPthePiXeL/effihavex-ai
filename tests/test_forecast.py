@@ -137,6 +137,19 @@ def test_newest_available_observation_overrides_older_conflict_in_any_order() ->
         issue_forecast(_request(), (old1, old2))
 
 
+def test_native_forecast_pair_rolls_back_on_conflict_and_retries_atomically(tmp_path) -> None:
+    store = OperationalStore(tmp_path / "forecasts.sqlite")
+    forecast = issue_forecast(_request(), (_history(MONDAY - HOUR, 1),))
+    load = replace(forecast, signal_id="recorder:base_load", snapshot_id="load")
+    pv = replace(forecast, signal_id="recorder:pv", snapshot_id="pv")
+    store.record_recorder_forecasts((load,), MONDAY)
+    with pytest.raises(ValueError, match="conflicts"):
+        store.record_recorder_forecasts((pv, replace(load, input_revision="changed")), MONDAY)
+    assert store.forecast_at("recorder:pv", as_of=MONDAY) is None
+    store.record_recorder_forecasts((pv, load), MONDAY)
+    assert store.recorder_forecast_history("recorder:pv", start=MONDAY, as_of=MONDAY) == ((pv, MONDAY),)
+
+
 def test_validation_gap_and_bounded_persistence_fall_back_to_default() -> None:
     last = _history(MONDAY - HOUR, 1)
     options = BaselineOptions(max_persistence_age=HOUR)
