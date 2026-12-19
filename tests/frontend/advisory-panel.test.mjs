@@ -54,15 +54,18 @@ test("default text, controls and focus meet selected AA contrast thresholds", ()
   }
 });
 
-test("both translations cover every setting, theme and navigation label", async () => {
+async function loadPanelModule() {
   const moduleSource = `const HTMLElement = class {}; const customElements = { get: () => true };
     ${source}
     export { LANG, SETTING_LABELS, THEMES, VIEWS, VIEW_GROUPS, TARIFF_LABELS, SOURCE_ROLES,
-      FORECAST_TARGETS, FORECAST_STATUSES, FORECAST_METHODS };`;
+      FORECAST_TARGETS, FORECAST_STATUSES, FORECAST_METHODS, TIMELINE_BLOCKERS, TIMELINE_GAPS,
+      validTimeline, timelineFields };`;
+  return import(`data:text/javascript;base64,${Buffer.from(moduleSource).toString("base64")}`);
+}
+
+test("both translations cover every setting, theme and navigation label", async () => {
   const { LANG, SETTING_LABELS, THEMES, VIEWS, VIEW_GROUPS, TARIFF_LABELS, SOURCE_ROLES,
-    FORECAST_TARGETS, FORECAST_STATUSES, FORECAST_METHODS } = await import(
-    `data:text/javascript;base64,${Buffer.from(moduleSource).toString("base64")}`
-  );
+    FORECAST_TARGETS, FORECAST_STATUSES, FORECAST_METHODS, TIMELINE_BLOCKERS, TIMELINE_GAPS } = await loadPanelModule();
   assert.deepEqual(Object.keys(LANG.pl).sort(), Object.keys(LANG.en).sort());
   assert.equal(Object.keys(VIEW_GROUPS).length, 5);
   assert.equal(Object.keys(VIEWS).length, 33);
@@ -80,6 +83,8 @@ test("both translations cover every setting, theme and navigation label", async 
       "monitoringInputs", "monitoringQuality", "monitoringSplitMissing", "monitoringSignedDirection", "monitoringLegacy",
       "forecastSources", "forecastChoose", "forecastSaveFirst", "forecastRun", "forecastRecorder", "forecastPage",
       "forecastAccuracy",
+      "timelineCompare", "timelineInvalidHours", "timelineInvalidPower", "timelineSaving", "timelineExpired",
+      ...[...TIMELINE_BLOCKERS, ...TIMELINE_GAPS, "no_valid_start"].map((code) => "timeline_" + code),
       ...Object.values(FORECAST_TARGETS),
       ...Array.from(FORECAST_STATUSES, (status) => "forecast_status_" + status),
       ...Array.from(FORECAST_METHODS, (method) => "forecast_method_" + method),
@@ -88,6 +93,34 @@ test("both translations cover every setting, theme and navigation label", async 
     ]) {
       assert.equal(typeof dictionary[key], "string", key);
     }
+  }
+});
+
+test("timeline input keeps decimal precision and rejects invalid operating windows", async () => {
+  const { timelineFields } = await loadPanelModule();
+  assert.deepEqual(timelineFields("0,001", "1", "1"), { power_kw: "0.001", duration_hours: 1, horizon_hours: 1 });
+  assert.deepEqual(timelineFields("10000", "12", "24"), { power_kw: "10000", duration_hours: 12, horizon_hours: 24 });
+  for (const kw of ["", "0", "0,0001", "0.000", "-1", "1e2", "10000.001", "Infinity"]) {
+    assert.equal(timelineFields(kw, "1", "24").error, "timelineInvalidPower");
+  }
+  for (const [duration, horizon] of [["0", "1"], ["2", "1"], ["13", "24"], ["1", "25"], ["1.5", "2"]]) {
+    assert.equal(timelineFields("1", duration, horizon).error, "timelineInvalidHours");
+  }
+});
+
+test("timeline display rejects mismatched, expired-at-issue and malformed comparisons", async () => {
+  const { validTimeline } = await loadPanelModule();
+  const request = { power_kw: "1", duration_hours: 1, horizon_hours: 1 };
+  const slot = { start: "2026-10-25T00:00:00Z", end: "2026-10-25T01:00:00Z",
+    cost: "0", grid_kwh: "1", pv_kwh: "0", reason: null };
+  const report = { ...request, schema_version: 1, status: "ready", reason: null, profile_name: "Test", currency: "PLN",
+    issued_at: "2026-10-24T23:10:00Z", as_of: "2026-10-24T23:15:00Z", expires_at: slot.start,
+    candidates: [slot], valid_count: 1, best_index: 0, savings: "0" };
+  assert.ok(validTimeline(report, request));
+  for (const changed of [{ schema_version: 2 }, { power_kw: "2" }, { best_index: 1 }, { valid_count: 2 },
+    { candidates: [] }, { as_of: slot.start }, { expires_at: slot.end }, { candidates: [{ ...slot, cost: "NaN" }] },
+    { candidates: [{ ...slot, grid_kwh: "-1" }] }, { candidates: [{ ...slot, end: slot.start }] }]) {
+    assert.equal(validTimeline({ ...report, ...changed }, request), false);
   }
 });
 

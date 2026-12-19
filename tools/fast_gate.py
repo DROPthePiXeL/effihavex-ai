@@ -283,7 +283,7 @@ def _home_assistant_check(tests: list[str], *, required: bool) -> Check:
             "tests/test_ha_integration.py", "-k",
             "defaults_validation or native_entities or permissions_preview or requires_admin or serves_bundled_assets"
             " or development_diagnostics or tariff_forecast or advisory_discovery_role_hints or live_monitoring_is_bounded"
-            " or power_forecast",
+            " or power_forecast or flexible_timeline",
         ],
         f"Native HA {installed} setup/unload, asset serving and administrator authorization",
         timeout=60, home_assistant=True,

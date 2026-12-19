@@ -229,6 +229,11 @@ class TariffController:
             "default_time_zone": self._hass.config.time_zone,
         }
 
+    @property
+    def planning_inputs(self) -> tuple[TariffCatalog, datetime | None]:
+        """Return the immutable saved catalog and its local publication time."""
+        return self._catalog, self._saved_at
+
     async def async_forecast(self, hours: int) -> dict:
         """Compile bounded future price windows from the actually saved rules."""
         if type(hours) is not int or not 1 <= hours <= 48:

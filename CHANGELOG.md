@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.11.0 development
+
+- Enable Strategy Studio in the administrator panel. Compare uninterrupted
+  runs of 1–12 hours within a 24-hour horizon using published PV and
+  base-load forecasts and the saved tariff calendar.
+- Show grid purchases, displaced PV exports, incremental costs, missing
+  inputs, earliest lowest-cost start and estimated savings against the
+  first hour. Expire the comparison at that hour.
+- Reject stale inputs and honor the supervisory stop. The comparison
+  creates no device schedules. Engine 0.4.6 includes the shared cost logic.
+
 ## 0.10.0 development
 
 - Enable Monitor → Forecasts for administrators. Save separate PV and

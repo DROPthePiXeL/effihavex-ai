@@ -27,6 +27,8 @@ administrator configure manual and entity-sourced electricity prices.
 In [Monitor → Forecasts](docs/user_manual/FORECASTS_PL.md), select a PV
 or base-load power sensor with Recorder statistics to generate a 24-hour
 forecast and check earlier forecasts against completed measurements.
+With both sensors and a saved tariff, [Strategy Studio](docs/user_manual/STRATEGY_STUDIO_PL.md)
+compares the estimated cost of running a flexible load at different hours.
 The [development loop](docs/user_manual/DEV_LOOP_PL.md) explains local
 builds, redacted issue reports and rollback. See [compact project context](docs/CONTEXT.md)
 and [the task queue](docs/NEXT_TASKS.md) to resume implementation.

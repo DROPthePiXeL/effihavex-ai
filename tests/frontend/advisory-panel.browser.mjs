@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join, relative } from "node:path";
 import { promisify } from "node:util";
 
-const [, , browser, screenshot] = process.argv;
+const [, , browser, screenshot, captureView] = process.argv;
 assert.ok(browser, "Pass the path to a Chromium browser executable");
 const assets = new URL("../../custom_components/effihavex_ai/panel/", import.meta.url);
 const files = new Map(await Promise.all(["advisory-panel.js", "tokens.css", "panel.css"].map(async (name) =>
@@ -132,6 +132,29 @@ async function exercise(mobile, capture, registration) {
     };
   };
   let diagnosticsFetches = 0;
+  const firstSlot = Date.UTC(2026, 9, 25);
+  let timelineScenario;
+  let finishTimeline;
+  const timelineResponse = () => {
+    const instant = (hours) => new Date(firstSlot + hours * 3_600_000).toISOString();
+    const data = {
+      schema_version: 1, power_kw: "1.25", duration_hours: 1, horizon_hours: 4, profile_name: "Dom", currency: "PLN",
+      issued_at: instant(-0.25), as_of: instant(-0.2), expires_at: instant(0),
+      status: "partial", reason: null, best_index: 1, valid_count: 3, savings: "1.55",
+      candidates: ["1.25", "-0.30", null, "0"].map((amount, index) => {
+        const reason = timelineScenario === "gaps" ? "forecast_gap" : !index && timelineScenario === "first-gap"
+          ? "import_price_gap" : amount === null ? "export_price_gap" : null;
+        return { start: instant(index), end: instant(index + 1), reason, cost: reason ? null : amount,
+          grid_kwh: reason ? null : index === 1 ? "0.5" : "1.25", pv_kwh: reason ? null : index === 1 ? "0.75" : "0" };
+      }),
+    };
+    if (timelineScenario === "first-gap") return { ...data, valid_count: 2, savings: null };
+    if (timelineScenario === "gaps") return { ...data, valid_count: 0, best_index: null,
+      savings: null, status: "unavailable", reason: "no_valid_start" };
+    if (timelineScenario === "sources") return { ...data, valid_count: 0, best_index: null,
+      savings: null, status: "unavailable", reason: "forecast_sources", candidates: [] };
+    return data;
+  };
   let discoveryFetches = 0;
   let discoveryUnavailable = false;
   const hass = {
@@ -141,6 +164,13 @@ async function exercise(mobile, capture, registration) {
     user: { id: "reader", is_admin: false },
     callWS: async (request) => {
       calls.push(request);
+      if (request.type === "effihavex_ai/timeline/compare") {
+        assert(request.power_kw === "1.25" && request.duration_hours === 1 && request.horizon_hours === 4
+          && Object.keys(request).length === 4, "run comparison used invalid input or sent additional settings");
+        if (timelineScenario === "stale") throw { code: "stale_configuration" };
+        if (timelineScenario === "pending") return new Promise((resolve) => { finishTimeline = resolve; });
+        return timelineResponse();
+      }
       if (request.type === "effihavex_ai/forecast/dashboard") return forecastDashboard();
       if (request.type === "effihavex_ai/forecast/configure") {
         assert(request.configuration_revision === forecastRevision, "forecast save omitted the mapping revision");
@@ -526,7 +556,7 @@ async function exercise(mobile, capture, registration) {
   navigate("optimize");
   el("manual").click();
   await waitFor(() => !el("evaluate").disabled && el("log").textContent.includes("ręczne wykonanie"), "manual audit was not displayed");
-  if (capture) {
+  if (capture && capture !== "timeline") {
     el("theme").value = "light";
     el("theme").dispatchEvent(new Event("change"));
     return;
@@ -604,6 +634,85 @@ async function exercise(mobile, capture, registration) {
     "a missing directional source looked like measured zero");
   assert(calls.filter(({ type }) => type === "effihavex_ai/advisory/configure").length === 2
     && calls.filter(({ type }) => type === "effihavex_ai/tariff/configure").length === 2, "unexpected configuration writes");
+  navigate("strategy-studio");
+  assert(el("timeline-run").disabled && el("timeline-status").textContent.includes("wstrzymane"),
+    "comparison available while safety stop is active");
+  input(el("timeline-power"), "1");
+  assert(el("timeline-run").disabled, "editing after stop re-enabled comparisons");
+  el("safety-toggle").click();
+  await waitFor(() => !el("timeline-run").disabled, "comparison unavailable after resume");
+  assert(el("view-unavailable").hidden && !el("view-strategy-studio").hidden
+    && el("timeline-power").value === "1" && el("timeline-duration").value === "1" && el("timeline-horizon").value === "24",
+  "incorrect strategy studio view or defaults");
+  input(el("timeline-power"), "1,25");
+  input(el("timeline-horizon"), "4");
+  input(el("timeline-duration"), "5");
+  el("timeline-run").click();
+  assert(el("timeline-status").textContent.includes("pełne godziny") && !calls.some(({ type }) => type.includes("/timeline/")),
+    "comparison sent automatically or for an invalid duration");
+  input(el("timeline-duration"), "1");
+  const nativeNow = Date.now;
+  Date.now = () => firstSlot - 300_000;
+  el("timeline-run").click();
+  await waitFor(() => !el("timeline-report").hidden, "no cost comparison");
+  const slots = el("timeline-rows").rows;
+  assert(slots.length === 4 && slots[1].classList.contains("timeline-best") && slots[0].textContent.includes("02:00 GMT+2")
+    && slots[0].textContent.includes("02:00 GMT+1") && el("timeline-heading").textContent.includes("02:00 GMT+1"),
+  "missed earliest best slot or repeated local hour");
+  assert(el("timeline-status").textContent.includes("3 z 4") && el("timeline-cost").textContent.includes("-0,30 PLN")
+    && el("timeline-energy").textContent.includes("PV 0,75 kWh") && el("timeline-savings").textContent.includes("1,55 PLN")
+    && slots[2].textContent.includes("Brak ceny sprzedaży") && slots[3].textContent.includes("0,00 PLN")
+    && el("timeline-info").textContent.includes("Europe/Warsaw") && el("timeline-info").textContent.includes("Dom"),
+  "wrong local price, savings, split, coverage, profile or gap reason");
+  assert(document.documentElement.scrollWidth <= innerWidth && el("timeline-table").clientWidth <= el("timeline-table").parentElement.clientWidth,
+    "cost comparison overflows the browser");
+  if (capture === "timeline") {
+    el("theme").value = "light";
+    el("theme").dispatchEvent(new Event("change"));
+    Date.now = nativeNow;
+    return;
+  }
+  input(el("timeline-power"), "1.25");
+  assert(el("timeline-report").hidden && slots.length === 0, "a draft edit left an obsolete comparison visible");
+  timelineScenario = "first-gap";
+  el("timeline-run").click();
+  await waitFor(() => el("timeline-savings").textContent.includes("Nie można"), "fabricated savings against a missing first slot");
+  timelineScenario = "gaps";
+  el("timeline-run").click();
+  await waitFor(() => slots.length === 4 && el("timeline-winner").hidden, "comparison without any priced slots showed a winner");
+  assert(slots[0].textContent.includes("Brak prognozy"), "missing gap reason");
+  timelineScenario = "sources";
+  el("timeline-run").click();
+  await waitFor(() => el("timeline-status").textContent.includes("dwa źródła"), "missing guidance when sources are unavailable");
+  timelineScenario = "stale";
+  el("timeline-run").click();
+  await waitFor(() => el("timeline-status").textContent.includes("zmieniły"), "obsolete comparison was not discarded");
+  timelineScenario = "pending";
+  el("timeline-run").click();
+  await waitFor(() => finishTimeline, "comparison request not sent");
+  navigate("overview");
+  navigate("strategy-studio");
+  finishTimeline(timelineResponse());
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert(el("timeline-report").hidden && slots.length === 0, "comparison returned after leaving the view");
+  finishTimeline = null;
+  el("timeline-run").click();
+  await waitFor(() => finishTimeline, "second comparison request not sent");
+  el("safety-toggle").click();
+  await waitFor(() => el("safety-label").textContent.includes("wstrzymane"), "stop blocked by a comparison");
+  finishTimeline(timelineResponse());
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert(el("timeline-report").hidden && el("timeline-run").disabled, "a late reply overrode the safety stop");
+  el("safety-toggle").click();
+  await waitFor(() => !el("timeline-run").disabled, "comparison did not recover from stop");
+  timelineScenario = "expiry";
+  const started = performance.now();
+  Date.now = () => firstSlot - 170 + performance.now() - started;
+  el("timeline-run").click();
+  await waitFor(() => !el("timeline-report").hidden, "no current comparison before expiry");
+  await waitFor(() => el("timeline-status").textContent.includes("wygasł"), "timeline result did not expire locally");
+  assert(el("timeline-report").hidden && slots.length === 0, "expired comparison survived");
+  Date.now = nativeNow;
   assert(!calls.some(({ type }) => type.includes("/forecast/")), "forecast called before opening its view");
   navigate("forecasts");
   await waitFor(() => !el("forecast-fields").disabled, "forecast dashboard missing");
@@ -683,9 +792,17 @@ async function exercise(mobile, capture, registration) {
   forecastFailure = "pending";
   el("forecast-run").click();
   await waitFor(() => finishForecast, "missing in-progress forecast request");
+  navigate("strategy-studio");
+  timelineScenario = "pending";
+  finishTimeline = null;
+  el("timeline-run").click();
+  await waitFor(() => finishTimeline, "no comparison in progress at authorization change");
   panel.hass = hass;
+  finishTimeline(timelineResponse());
   finishForecast(forecastResponse());
   await new Promise((resolve) => setTimeout(resolve, 10));
+  assert(el("timeline-report").hidden && !el("timeline-rows").childElementCount && el("timeline-run").disabled,
+    "comparison survived loss of admin access");
   assert(el("forecast-report").hidden && el("forecast-rows").childElementCount === 0
     && el("forecast-pv").options.length === 0, "forecast data survived loss of admin access");
   assert(panel._exportableReport() === null && el("content").hidden && el("monitoring-roles").rows.length === 0
@@ -722,7 +839,7 @@ const fixture = `<!doctype html><meta charset="utf-8"><meta name="viewport" cont
   <body data-result="pending">
   <script type="module">
     const mobile = location.pathname === "/mobile";
-    const capture = location.pathname === "/screenshot";
+    const capture = location.pathname === "/screenshot" && (${captureView === "timeline"} ? "timeline" : "optimize");
     const run = ${exercise.toString()};
     const loadRevision = ${loadPanelRevision.toString()};
     try {

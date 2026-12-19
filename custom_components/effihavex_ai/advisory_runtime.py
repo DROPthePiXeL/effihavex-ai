@@ -133,6 +133,11 @@ class AdvisoryController:
     def stopped(self) -> bool:
         return self._stopped
 
+    @property
+    def stop_generation(self) -> int:
+        """Invalidate a pending comparison even if another user has since resumed."""
+        return self._stop_generation
+
     @callback
     def start(self) -> None:
         if self._stopped:

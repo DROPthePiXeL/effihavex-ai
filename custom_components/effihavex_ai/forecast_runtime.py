@@ -249,6 +249,11 @@ class ForecastController:
                 result[role] = entity_id
         return result
 
+    @property
+    def planning_sources_ready(self) -> bool:
+        """A cost comparison needs two eligible, explicitly mapped measurements."""
+        return len(self._eligible(self._settings)) == len(_TARGETS)
+
     def dashboard(self) -> dict:
         active = tuple(self._settings.sources().values())
         choices = sensor_choices(self._hass, active)["power"]

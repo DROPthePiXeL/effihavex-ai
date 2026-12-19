@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.6
+
+- Package the shared comparison of flexible-load start times using published
+  point forecasts and price windows. Worker API and wire schema stay at 1.
+
 ## 0.4.5
 
 - Share the pure baseline forecasting model with the native HA integration.

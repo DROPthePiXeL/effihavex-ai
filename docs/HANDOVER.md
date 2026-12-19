@@ -81,7 +81,12 @@ are in [TEST_REPORT.md](TEST_REPORT.md).
 
 ## Local release
 
-Use `dist/effihavex-ai-0.10.0-ha-integration.zip` for direct installation.
+Use `dist/effihavex-ai-0.11.0-ha-integration.zip` for direct installation.
+Optimize → Strategy Studio compares start times for a single uninterrupted
+load using `timeline_ws.py`, `timeline_runtime.py` and
+`ehx_core/flexible_plan.py`. The cost comparison uses the latest published
+forecast pair and saved manual price windows. It sends no device commands.
+See the [Polish cost comparison guide](user_manual/STRATEGY_STUDIO_PL.md).
 Monitor → Forecasts uses `forecast_ws.py` and `forecast_runtime.py`.
 `forecast_history.py` loads selected hourly statistics, the shared
 `ehx_core/forecast_baseline.py` issues forecasts and `forecast_accuracy.py`
@@ -90,11 +95,11 @@ works without Engine. See the [Polish guide](user_manual/FORECASTS_PL.md).
 Monitor shows live power for the saved grid mapping, optional battery readings,
 and per-role quality and expiry independently of recommendations. Settings
 contains advisory sensor hints and preserves manual mapping and preview/apply.
-The Engine app uses `effihavex_engine` and has a separate 0.4.5 ZIP with
+The Engine app uses `effihavex_engine` and has a separate 0.4.6 ZIP with
 API 1 and wire schema 1. The standalone context and private Marketplace
 layout are separate artifacts. Windows, Ubuntu, and Chromium checks
 passed. The archived integration was verified using the pinned Home
-Assistant harness. Release 0.10.0 has yet to be verified on the owner's
+Assistant harness. Release 0.11.0 has yet to be verified on the owner's
 installation. Docker and Supervisor installation evidence remains open.
 Physical actuator qualification, shared N100 performance and endurance
 remain pending. [First setup](user_manual/FIRST_SETUP.md) describes the
@@ -108,11 +113,11 @@ under [accelerated development v1.5](spec/ACCELERATED_DEVELOPMENT_1_5.md).
 The WP4 compiler now creates bounded future UTC `PriceWindow` records
 from saved manual rates. Qualify explicit provider interval and
 publication evidence before issuing a schedule from entities.
-Next is the WP6 read-only Optimization Timeline. Start with a flexible
-load of known power and duration, match complete forecast and manual price
-windows by UTC interval, then verify import costs and forgone export
-revenue against independent examples. Keep recommendation validity and
-input revisions explicit. Site-wide topology, device and area correlation and
+Next extend the WP6 start comparison with explicit earliest start and
+latest finish limits. Compare maximum self-consumption against minimum
+incremental cost on the same eligible intervals. Preserve supervisor
+stop, input validity, time-zone disambiguation and read-only scope.
+Site-wide topology, device and area correlation and
 historian continuity qualification remain open.
 On the E01 packaging track, complete private worker pairing, credential
 rotation and revocation without giving Tier B HA access. Qualify a local

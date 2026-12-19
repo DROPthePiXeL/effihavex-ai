@@ -1,5 +1,54 @@
 # Development test report
 
+## 0.11.0 flexible-load cost comparison, 2026-12-19
+
+- Windows Python 3.12 ran `python -B -m pytest -q -rs -p no:cacheprovider --tb=short`.
+  Results were 335 passed, 175 passing subtests, zero failures and ten
+  skips. Three modules require Linux HA and seven cases require OpenSSL.
+  The Linux checks below cover them. The 21-test subset in
+  `test_flexible_plan.py`, `test_tariff_forecast.py` and
+  `test_forecast_accuracy.py` passed separately.
+- Nine planner cases include an independent full-horizon bill comparison,
+  conservation, mixed imports and displaced exports, negative rates,
+  intra-hour switches, the Warsaw autumn clock change, gaps, timing,
+  precision and invalid inputs. An additional seeded rational-arithmetic
+  cross-check matched 883 prices and 100 winning indices.
+- Ubuntu WSL, Python 3.14.4 and HA 2026.12.2 passed all 36 tests in
+  `test_ha_integration.py`, `test_forecast_history.py` and
+  `test_advisory_history.py`, with 36 dependency warnings.
+  `python -B -m tools.check_packages --home-assistant` passed all 30
+  integration cases from the unpacked ZIP. The loopback worker suite
+  passed all 10 cases under `python3 -B -m unittest -q tests.test_remote_worker`.
+  These Linux runs had zero failures and zero skips.
+- The comparison fixture seeded Recorder with hourly data and measured
+  a 1 kW, two-hour shift at 1.06 versus 0.51 PLN. Tests verify unchanged
+  entry options, zero HA service calls, privilege and mode checks, stale
+  snapshot refusal and invalidation on expiry, stop or a tariff edit.
+  These are controlled examples. No owner's data or devices were used.
+- Source and release Fast Gate passed. The first release run hit the
+  45-second timeout in the safety, isolation and worker group. Two runs
+  with unchanged limits then passed 34 tests and 150 subtests with zero
+  failures or skips and verified all four archives. Six Node cases passed.
+  Linux Fast Gate passed YAML and 15 HA cases, with 15 deselected.
+  TypeScript is inapplicable to this JavaScript panel.
+  Standalone Edge desktop and 320 px fixtures passed with synthetic
+  WebSocket replies. They include input validation, negative and zero
+  costs, time-zone offsets, gaps, expiry, navigation and loss of access.
+
+An isolated WSL CPU probe used two 336-hour series and temporary SQLite
+storage, seeded with 721 hourly issues per role. After one warm-up and
+30 more hourly issues, each signal retained 720 records. The database
+was 6,438,912 bytes. Forecasting, scoring and publication took 17.40 ms
+median and 24.81 ms p95. Reading the published pair and pricing 23 two-hour
+starts on a fixed tariff took 0.78 ms median and 1.41 ms p95. This excludes
+Recorder extraction, executor scheduling and frontend time. Shared N100,
+installation, accuracy, endurance and production performance remain open.
+
+The manual integration ZIP has 69 files, 199,864 bytes and SHA-256
+`c4ae636c742ae6f1fd33c7f9fcb47c1f6084cab08e775a9cc1ac411eafbed093`.
+Panel digest `c04cf15b7cbe`. Engine 0.4.6 retains API 1. See
+`dist/manifests/0.11.0/BUILD_MANIFEST.json`.
+
 ## 0.10.0 native forecasts, 2026-12-17
 
 - Windows Python 3.12.14 `python -B -m pytest -q -rs -p no:cacheprovider`

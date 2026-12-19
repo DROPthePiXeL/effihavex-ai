@@ -1,10 +1,10 @@
 {
   "build": {
     "api": 1,
-    "engine": "0.4.5",
+    "engine": "0.4.6",
     "git_revision": null,
-    "id": "dev-0.10.0",
-    "product": "0.10.0"
+    "id": "dev-0.11.0",
+    "product": "0.11.0"
   },
   "fast_gate": {
     "checks": [
@@ -99,12 +99,13 @@
   },
   "modules": [
     {
-      "build_id": "dev-0.10.0",
+      "build_id": "dev-0.11.0",
       "feature_level": "S1 LP/MILP and S2 MILP planning",
       "id": "EHX-201",
       "implementation_status": "BASELINE",
       "implemented_requirements": [
-        "S1 LP/MILP and S2 MILP planning"
+        "S1 LP/MILP and S2 MILP planning",
+        "Bounded single-load cost comparison across published power and price windows"
       ],
       "last_validation": "test_optimization.py",
       "limitations": [
@@ -114,7 +115,8 @@
         "S2 wall-time target and S3 optimizer"
       ],
       "required_dependencies": [
-        "scipy worker"
+        "SciPy worker for offline LP/MILP only",
+        "Native cost comparison uses the shared standard library domain"
       ],
       "test_debt": [
         "Target deployment or advanced scope"
@@ -122,7 +124,7 @@
       "validation_status": "SIMULATION TESTED"
     },
     {
-      "build_id": "dev-0.10.0",
+      "build_id": "dev-0.11.0",
       "feature_level": "Local PV and base-load forecasts from Recorder, with hourly gaps and source evidence",
       "id": "EHX-202",
       "implementation_status": "BASELINE",
@@ -146,7 +148,7 @@
       "validation_status": "INTEGRATION TESTED"
     },
     {
-      "build_id": "dev-0.10.0",
+      "build_id": "dev-0.11.0",
       "feature_level": "Single-bus electrical model and one-zone 1R1C thermal model",
       "id": "EHX-203",
       "implementation_status": "BASELINE",
@@ -169,7 +171,7 @@
       "validation_status": "SIMULATION TESTED"
     },
     {
-      "build_id": "dev-0.10.0",
+      "build_id": "dev-0.11.0",
       "feature_level": "Live manual and entity rates, tariff calendars, published future manual windows and Decimal settlement",
       "id": "EHX-204",
       "implementation_status": "FUNCTIONAL",
@@ -192,7 +194,7 @@
       "validation_status": "INTEGRATION TESTED"
     },
     {
-      "build_id": "dev-0.10.0",
+      "build_id": "dev-0.11.0",
       "feature_level": "Battery SOC guards exist in advisory",
       "id": "EHX-205",
       "implementation_status": "UNAVAILABLE",
@@ -215,7 +217,7 @@
       "validation_status": "NOT TESTED"
     },
     {
-      "build_id": "dev-0.10.0",
+      "build_id": "dev-0.11.0",
       "feature_level": "Synthetic thermal storage and heat-pump scenarios",
       "id": "EHX-206",
       "implementation_status": "BASELINE",
@@ -238,7 +240,7 @@
       "validation_status": "SIMULATION TESTED"
     },
     {
-      "build_id": "dev-0.10.0",
+      "build_id": "dev-0.11.0",
       "feature_level": "Directional power, counters and a mapped live grid flow view",
       "id": "EHX-207",
       "implementation_status": "BASELINE",
@@ -262,7 +264,7 @@
       "validation_status": "INTEGRATION TESTED"
     },
     {
-      "build_id": "dev-0.10.0",
+      "build_id": "dev-0.11.0",
       "feature_level": "No operational device signature analysis",
       "id": "EHX-208",
       "implementation_status": "UNAVAILABLE",
@@ -285,7 +287,7 @@
       "validation_status": "NOT TESTED"
     },
     {
-      "build_id": "dev-0.10.0",
+      "build_id": "dev-0.11.0",
       "feature_level": "Portable model artifact and isolated inference contracts",
       "id": "EHX-209",
       "implementation_status": "STUB",
@@ -308,7 +310,7 @@
       "validation_status": "UNIT TESTED"
     },
     {
-      "build_id": "dev-0.10.0",
+      "build_id": "dev-0.11.0",
       "feature_level": "Offline scenario building blocks",
       "id": "EHX-210",
       "implementation_status": "STUB",
@@ -331,7 +333,7 @@
       "validation_status": "SIMULATION TESTED"
     },
     {
-      "build_id": "dev-0.10.0",
+      "build_id": "dev-0.11.0",
       "feature_level": "Causal S1 replay with deterministic baselines",
       "id": "EHX-211",
       "implementation_status": "BASELINE",
@@ -354,7 +356,7 @@
       "validation_status": "SIMULATION TESTED"
     },
     {
-      "build_id": "dev-0.10.0",
+      "build_id": "dev-0.11.0",
       "feature_level": "Synthetic virtual equipment and deterministic clock",
       "id": "EHX-212",
       "implementation_status": "BASELINE",
@@ -377,12 +379,13 @@
       "validation_status": "SIMULATION TESTED"
     },
     {
-      "build_id": "dev-0.10.0",
+      "build_id": "dev-0.11.0",
       "feature_level": "Live readiness, decision reasons and local audit",
       "id": "EHX-213",
       "implementation_status": "BASELINE",
       "implemented_requirements": [
-        "Live readiness, decision reasons and local audit"
+        "Live readiness, decision reasons and local audit",
+        "Cost, grid and surplus PV shares for valid starts with explicit gap reasons"
       ],
       "last_validation": "test_ha_integration.py",
       "limitations": [
@@ -400,7 +403,7 @@
       "validation_status": "INTEGRATION TESTED"
     },
     {
-      "build_id": "dev-0.10.0",
+      "build_id": "dev-0.11.0",
       "feature_level": "Offline rolling evaluation and settled hourly error for the native baseline",
       "id": "EHX-214",
       "implementation_status": "BASELINE",
@@ -424,7 +427,7 @@
       "validation_status": "UNIT TESTED"
     },
     {
-      "build_id": "dev-0.10.0",
+      "build_id": "dev-0.11.0",
       "feature_level": "Live measurement quality, freshness, readiness and scoped Recorder coverage",
       "id": "EHX-215",
       "implementation_status": "FUNCTIONAL",
@@ -448,7 +451,7 @@
       "validation_status": "INTEGRATION TESTED"
     },
     {
-      "build_id": "dev-0.10.0",
+      "build_id": "dev-0.11.0",
       "feature_level": "Shadow control boundary and independent read-only advisory",
       "id": "EHX-216",
       "implementation_status": "STUB",
@@ -471,7 +474,7 @@
       "validation_status": "UNIT TESTED"
     },
     {
-      "build_id": "dev-0.10.0",
+      "build_id": "dev-0.11.0",
       "feature_level": "Native HA entry, local storage and sidebar",
       "id": "TIER-A",
       "implementation_status": "FUNCTIONAL",
@@ -494,7 +497,7 @@
       "validation_status": "INTEGRATION TESTED"
     },
     {
-      "build_id": "dev-0.10.0",
+      "build_id": "dev-0.11.0",
       "feature_level": "Isolated scheduler, bounded statistics and forecast jobs",
       "id": "TIER-B",
       "implementation_status": "BASELINE",
@@ -517,7 +520,7 @@
       "validation_status": "INTEGRATION TESTED"
     },
     {
-      "build_id": "dev-0.10.0",
+      "build_id": "dev-0.11.0",
       "feature_level": "Saved advisory and tariff settings with preview/apply",
       "id": "CONFIGURATION",
       "implementation_status": "BASELINE",
@@ -540,7 +543,7 @@
       "validation_status": "INTEGRATION TESTED"
     },
     {
-      "build_id": "dev-0.10.0",
+      "build_id": "dev-0.11.0",
       "feature_level": "Declarative device capability and discovery contracts",
       "id": "DEVICE-PROFILES",
       "implementation_status": "STUB",
@@ -563,7 +566,7 @@
       "validation_status": "UNIT TESTED"
     },
     {
-      "build_id": "dev-0.10.0",
+      "build_id": "dev-0.11.0",
       "feature_level": "Local manual, Marketplace, HA OS app and compute source layouts",
       "id": "PACKAGING",
       "implementation_status": "FUNCTIONAL",
@@ -586,7 +589,7 @@
       "validation_status": "FAST GATE VERIFIED"
     },
     {
-      "build_id": "dev-0.10.0",
+      "build_id": "dev-0.11.0",
       "feature_level": "Virtual-only command gateway and persisted supervisory stop",
       "id": "SAFETY",
       "implementation_status": "BASELINE",
@@ -609,7 +612,7 @@
       "validation_status": "INTEGRATION TESTED"
     },
     {
-      "build_id": "dev-0.10.0",
+      "build_id": "dev-0.11.0",
       "feature_level": "Default CPU backend and bounded worker jobs",
       "id": "CPU",
       "implementation_status": "FUNCTIONAL",
@@ -632,7 +635,7 @@
       "validation_status": "INTEGRATION TESTED"
     },
     {
-      "build_id": "dev-0.10.0",
+      "build_id": "dev-0.11.0",
       "feature_level": "Optional ONNX CPU inference",
       "id": "ONNX",
       "implementation_status": "BASELINE",
@@ -655,7 +658,7 @@
       "validation_status": "UNIT TESTED"
     },
     {
-      "build_id": "dev-0.10.0",
+      "build_id": "dev-0.11.0",
       "feature_level": "Optional OpenVINO backend with previous scalar probe",
       "id": "INTEL-IGPU",
       "implementation_status": "BASELINE",
@@ -678,7 +681,7 @@
       "validation_status": "HARDWARE VALIDATION PENDING"
     },
     {
-      "build_id": "dev-0.10.0",
+      "build_id": "dev-0.11.0",
       "feature_level": "Optional backend admission contract",
       "id": "CUDA",
       "implementation_status": "STUB",
@@ -701,7 +704,7 @@
       "validation_status": "HARDWARE VALIDATION PENDING"
     },
     {
-      "build_id": "dev-0.10.0",
+      "build_id": "dev-0.11.0",
       "feature_level": "No ROCm execution evidence",
       "id": "ROCM",
       "implementation_status": "UNAVAILABLE",
@@ -724,7 +727,7 @@
       "validation_status": "NOT TESTED"
     },
     {
-      "build_id": "dev-0.10.0",
+      "build_id": "dev-0.11.0",
       "feature_level": "Private mutually authenticated LAN job path",
       "id": "REMOTE-WORKER",
       "implementation_status": "BASELINE",
@@ -747,7 +750,7 @@
       "validation_status": "INTEGRATION TESTED"
     },
     {
-      "build_id": "dev-0.10.0",
+      "build_id": "dev-0.11.0",
       "feature_level": "Native shell, dashboard, languages and local diagnostics",
       "id": "WP1",
       "implementation_status": "BASELINE",
@@ -771,7 +774,7 @@
       "validation_status": "INTEGRATION TESTED"
     },
     {
-      "build_id": "dev-0.10.0",
+      "build_id": "dev-0.11.0",
       "feature_level": "Persistent settings, role-specific sensor hints and validated configuration preview",
       "id": "WP2",
       "implementation_status": "BASELINE",
@@ -796,7 +799,7 @@
       "validation_status": "INTEGRATION TESTED"
     },
     {
-      "build_id": "dev-0.10.0",
+      "build_id": "dev-0.11.0",
       "feature_level": "Local telemetry, live grid and battery power, measurement quality and Recorder coverage",
       "id": "WP3",
       "implementation_status": "BASELINE",
@@ -820,7 +823,7 @@
       "validation_status": "INTEGRATION TESTED"
     },
     {
-      "build_id": "dev-0.10.0",
+      "build_id": "dev-0.11.0",
       "feature_level": "Live tariffs, calendars and Decimal invoicing primitives",
       "id": "WP4",
       "implementation_status": "BASELINE",
@@ -843,7 +846,7 @@
       "validation_status": "INTEGRATION TESTED"
     },
     {
-      "build_id": "dev-0.10.0",
+      "build_id": "dev-0.11.0",
       "feature_level": "Native PV and base-load forecasts, with offline digital twin baselines",
       "id": "WP5",
       "implementation_status": "BASELINE",
@@ -867,30 +870,32 @@
       "validation_status": "INTEGRATION TESTED"
     },
     {
-      "build_id": "dev-0.10.0",
-      "feature_level": "Offline solver and S1 replay with live explanations",
+      "build_id": "dev-0.11.0",
+      "feature_level": "Flexible-load start comparison in Strategy Studio, offline solver and replay",
       "id": "WP6",
       "implementation_status": "BASELINE",
       "implemented_requirements": [
-        "Offline solver and S1 replay with live explanations"
+        "Offline solver and S1 replay with live explanations",
+        "Cost timeline with hourly gaps, publication evidence and expiry"
       ],
-      "last_validation": "test_backtest.py",
+      "last_validation": "test_ha_integration.py",
       "limitations": [
-        "Strategy Studio and shadow timeline"
+        "One uninterrupted load, fixed hourly power, incremental energy cost only"
       ],
       "missing_requirements": [
-        "Strategy Studio and shadow timeline"
+        "Multi-objective strategy editing, constrained schedules and qualified Shadow Mode"
       ],
       "required_dependencies": [
-        "EHX-201, EHX-211"
+        "EHX-201, EHX-202, EHX-204, EHX-211",
+        "Recorder and a saved tariff for Strategy Studio"
       ],
       "test_debt": [
         "Target deployment or advanced scope"
       ],
-      "validation_status": "SIMULATION TESTED"
+      "validation_status": "INTEGRATION TESTED"
     },
     {
-      "build_id": "dev-0.10.0",
+      "build_id": "dev-0.11.0",
       "feature_level": "Typed graph compiler and portable model contracts",
       "id": "WP7",
       "implementation_status": "STUB",
@@ -913,7 +918,7 @@
       "validation_status": "UNIT TESTED"
     },
     {
-      "build_id": "dev-0.10.0",
+      "build_id": "dev-0.11.0",
       "feature_level": "CPU-first worker, profile budgets and checked archives",
       "id": "WP8",
       "implementation_status": "BASELINE",
@@ -936,7 +941,7 @@
       "validation_status": "INTEGRATION TESTED"
     },
     {
-      "build_id": "dev-0.10.0",
+      "build_id": "dev-0.11.0",
       "feature_level": "Periodic test runs and local fixture evidence exist",
       "id": "WP9",
       "implementation_status": "UNAVAILABLE",
@@ -998,10 +1003,10 @@
       "reason": null
     },
     {
-      "available": false,
+      "available": true,
       "id": "strategy-studio",
       "module_id": "WP6",
-      "reason": "panel_view_pending"
+      "reason": null
     },
     {
       "available": true,

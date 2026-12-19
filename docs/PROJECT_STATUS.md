@@ -1,6 +1,6 @@
 # Project status
 
-Development release **0.10.0**. [Compact context](CONTEXT.md) and
+Development release **0.11.0**. [Compact context](CONTEXT.md) and
 [module status](MODULE_STATUS.json) carry the accelerated work package
 and validation states. E00 has a verified initial baseline from the
 available specification. E01 is implemented and integration tested as a
@@ -19,6 +19,7 @@ remain pending.
 | E04 forecasts | Native 24-hour PV and base-load point forecasts, profiles, bounded persistence, local vintages and observed MAE. Optional worker models share the baseline. | Pinned HA Recorder and WebSocket tests, browser fixtures, rolling-origin tests and authenticated worker checks. Site calibration, weather inputs, thermal forecasts and qualified uncertainty remain open. |
 | E05 simulation | Single-bus battery simulation, calibrated 1R1C model, and synthetic S2 heat pump and DHW trajectory | Deterministic S1 and S2 traces, including modeled outages. S3, measured equipment fidelity, and expanded fault coverage remain open. |
 | E06 optimization | S1 LP bounds and validated S1/S2 MILP proposals in isolated HiGHS | S2 replay validates heat-pump timers, end temperatures and energy. The 48-hour S2 case produced a feasible incumbent under an explicit development gap policy. The default 1% performance target, S3 optimization and runtime scheduling remain open. |
+| WP6 Strategy Studio | Compare the incremental costs of one constant-power load using stored PV and base-load forecasts, saved tariffs, hourly start times and a declared duration. | Independent bill differences, negative prices, gaps, DST, real Recorder with seeded statistics and UI fixtures. Multi-objective plans, operational constraints and measured savings remain open. |
 | E07 replay | Offline S1 MPC, idle and self-consumption strategies | Late-data sentinel tests, safe fallback and counterfactual billing. S2/S3 closed-loop replay and operating qualification remain open. |
 | v1.4 capacity, acceleration and topology | Versioned host reports, Extended and custom budgets, independent parallel jobs, CPU-first backend registry, optional portable inference, private LAN mTLS and minimized data | Synthetic HC0–HC3, actual CPU training and inference, and loopback mutual TLS tests. GPU qualification, direct HA configuration of a remote worker and reference-class qualification remain open. |
 | E08 advisory foundation | Live Home Assistant snapshot recommendations for a flexible load or battery, local audit with manual dispositions | Official HA fixture tests use controlled sensor values. Advisory does not require the compute worker. Full optimization explanations and qualified Shadow Mode remain open. |

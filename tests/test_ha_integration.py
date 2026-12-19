@@ -78,6 +78,14 @@ async def _forecast_call(client, command, **arguments):
     return await client.receive_json()
 
 
+async def _timeline_call(client, **arguments):
+    await client.send_json_auto_id({
+        "type": f"{DOMAIN}/timeline/compare", "power_kw": "1", "duration_hours": 1, "horizon_hours": 3,
+        **arguments,
+    })
+    return await client.receive_json()
+
+
 def _tariff_settings(*profiles, active="home"):
     return {"schema_version": 1, "profiles": list(profiles), "active_profile_id": active}
 
@@ -862,6 +870,193 @@ async def test_power_forecast_hourly_medians_gaps_and_published_vintages(
         publish.assert_not_called()
     assert all(target["status"] == "insufficient_history" for target in sparse["targets"])
     assert sparse["targets"][0]["accuracy"] == {"hours": 1, "mae_kw": 0.3}
+
+
+async def test_flexible_timeline_authorization_validation_and_opt_in(
+    hass: HomeAssistant, settings, hass_ws_client, hass_read_only_access_token,
+) -> None:
+    from custom_components.effihavex_ai.forecast_history import async_read_forecast_history
+
+    entry = MockConfigEntry(domain=DOMAIN, data=settings, minor_version=CONFIG_MINOR_VERSION)
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    admin = await hass_ws_client()
+    viewer = await hass_ws_client(access_token=hass_read_only_access_token)
+    denied = await _timeline_call(viewer)
+    assert not denied["success"] and denied["error"]["code"] == "unauthorized"
+    for invalid in (
+        {"power_kw": "0"}, {"power_kw": "-1"}, {"power_kw": "0.0001"}, {"power_kw": "10000.001"},
+        {"power_kw": "1,5"}, {"power_kw": "1e2"}, {"power_kw": "NaN"}, {"power_kw": 1.5},
+        {"duration_hours": 0}, {"duration_hours": 13, "horizon_hours": 24}, {"duration_hours": 4},
+        {"horizon_hours": 0}, {"horizon_hours": 25}, {"horizon_hours": True}, {"duration_hours": True},
+        {"entity_id": "switch.relay"},
+    ):
+        rejected = await _timeline_call(admin, **invalid)
+        assert not rejected["success"], invalid
+        assert rejected["error"]["code"] in ("invalid_configuration", "invalid_format")
+
+    tariff = (await _tariff_call(admin, "dashboard"))["result"]
+    await _save_tariff(admin, tariff["configuration_revision"], _tariff_settings(_tariff_profile()))
+    for entity_id in ("sensor.array", "sensor.demand"):
+        hass.states.async_set(entity_id, "0", {"unit_of_measurement": "W"})
+    dashboard = (await _forecast_call(admin, "dashboard"))["result"]
+    revision = dashboard["configuration_revision"]
+    mapping = {"pv_entity_id": "sensor.array", "base_load_entity_id": ""}
+    with patch("custom_components.effihavex_ai.forecast_runtime.async_read_forecast_history") as read_history:
+        for selected in (mapping, {**mapping, "base_load_entity_id": "sensor.demand"}):
+            missing = (await _timeline_call(admin))["result"]
+            assert missing["status"] == "unavailable" and missing["reason"] == "forecast_sources"
+            assert missing["best_index"] is None and not missing["candidates"]
+            saved = await _forecast_call(admin, "configure", settings=selected, configuration_revision=revision)
+            revision = saved["result"]["configuration_revision"]
+        read_history.assert_not_called()
+    no_history = (await _timeline_call(admin, power_kw="0.001", duration_hours=12, horizon_hours=24))["result"]
+    assert no_history["status"] == "unavailable" and no_history["reason"] == "forecast_history"
+    assert no_history["best_index"] is None and no_history["savings"] is None
+
+    # A stop received from another session while Recorder is busy invalidates this comparison.
+    other = await hass_ws_client()
+    started, resume = Event(), Event()
+
+    async def delayed_read(*args, **kwargs):
+        started.set()
+        await resume.wait()
+        return await async_read_forecast_history(*args, **kwargs)
+
+    with patch("custom_components.effihavex_ai.forecast_runtime.async_read_forecast_history", delayed_read):
+        pending = hass.async_create_task(_timeline_call(admin))
+        try:
+            await wait_for(started.wait(), 5)
+            overlap = await _timeline_call(other)
+            assert overlap["error"]["code"] == "unavailable"
+            assert (await _advisory_call(other, "stop"))["result"]["stopped"]
+        finally:
+            resume.set()
+        assert (await pending)["error"]["code"] == "stale_configuration"
+    with patch("custom_components.effihavex_ai.forecast_runtime.async_read_forecast_history") as read_history:
+        blocked = (await _timeline_call(admin, power_kw="10000"))["result"]
+        assert blocked["status"] == "unavailable" and blocked["reason"] == "stopped"
+        assert blocked["best_index"] is None and not blocked["candidates"]
+        read_history.assert_not_called()
+
+
+async def test_flexible_timeline_isolated_from_simulation(hass: HomeAssistant, settings, hass_ws_client) -> None:
+    entry = MockConfigEntry(
+        domain=DOMAIN, data={**settings, CONF_OPERATING_MODE: "simulation"}, minor_version=CONFIG_MINOR_VERSION,
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    client = await hass_ws_client()
+    result = (await _timeline_call(client))["result"]
+    assert result["status"] == "unavailable" and result["reason"] == "mode_unavailable"
+    assert result["best_index"] is None and not result["candidates"]
+
+
+async def test_flexible_timeline_recorder_shift_and_unpublished_export_price(
+    recorder_mock, hass: HomeAssistant, settings, hass_ws_client,
+) -> None:
+    entry = MockConfigEntry(domain=DOMAIN, data=settings, minor_version=CONFIG_MINOR_VERSION)
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    client = await hass_ws_client()
+    now = datetime(2026, 2, 10, 11, 23, tzinfo=UTC)
+    hour = timedelta(hours=1)
+    first = now.replace(minute=0) + hour
+    for entity_id, watts in (("sensor.array", (0, 1200, 1400)), ("sensor.demand", (400, 400, 400))):
+        hass.states.async_set(entity_id, "0", {"unit_of_measurement": "W"})
+        async_import_statistics(
+            hass, {"statistic_id": entity_id, "source": "recorder", "name": None, "has_sum": False,
+                   "mean_type": StatisticMeanType.ARITHMETIC, "unit_class": "power", "unit_of_measurement": "W"},
+            [{"start": first - timedelta(days=day) + i * hour, "mean": float(w), "min": float(w), "max": float(w)}
+             for day in (3, 2, 1) for i, w in enumerate(watts)],
+        )
+    await async_recorder_block_till_done(hass)
+    dashboard = (await _forecast_call(client, "dashboard"))["result"]
+    mapping = {"pv_entity_id": "sensor.array", "base_load_entity_id": "sensor.demand"}
+    configured = await _forecast_call(
+        client, "configure", settings=mapping, configuration_revision=dashboard["configuration_revision"],
+    )
+    assert configured["success"], configured
+    tariff = (await _tariff_call(client, "dashboard"))["result"]
+    profile = {**_tariff_profile(), "export_price": {"mode": "manual", "value": "0.20", "entity_id": None}}
+    with patch.object(dt_util, "utcnow", return_value=now) as clock:
+        missing = (await _timeline_call(client))["result"]
+        assert missing["status"] == "unavailable" and missing["reason"] == "tariff_profile"
+        saved = await _save_tariff(client, tariff["configuration_revision"], _tariff_settings(profile))
+        options = dict(entry.options)
+        with patch.object(type(hass.services), "async_call", autospec=True) as call:
+            response = await _timeline_call(client, duration_hours=2, horizon_hours=4)
+            call.assert_not_called()
+        assert response["success"], response
+        result = response["result"]
+        assert entry.options == options
+        assert result["schema_version"] == 1 and result["status"] == "partial" and result["reason"] is None
+        assert result["profile_name"] == "Home" and result["currency"] == "PLN"
+        assert result["as_of"] == result["issued_at"] == now.isoformat()
+        assert result["expires_at"] == first.isoformat()
+        assert result["tariff_revision"] == saved["configuration_revision"]
+        assert result["forecast_revision"] == configured["result"]["configuration_revision"]
+        assert result["tariff_published_at"] == entry.options[CONF_TARIFFS_SAVED_AT]
+        assert all(result["snapshot_ids"][role] for role in ("pv", "base_load"))
+        assert result["best_index"] == 1 and result["valid_count"] == 2
+        first_run, shifted, gap = result["candidates"]
+        assert first_run["start"] == first.isoformat() and shifted["start"] == (first + hour).isoformat()
+        assert shifted["end"] == (first + 3 * hour).isoformat()
+        # A two-hour 1 kW load replaces exports worth 0.20 PLN/kWh and buys the rest at 0.75.
+        assert Decimal(first_run["cost"]) == Decimal("1.06")
+        assert Decimal(shifted["grid_kwh"]) == Decimal("0.2") and Decimal(shifted["pv_kwh"]) == Decimal("1.8")
+        assert Decimal(shifted["cost"]) == Decimal("0.51") and Decimal(result["savings"]) == Decimal("0.55")
+        assert gap["reason"] == "forecast_gap" and gap["cost"] is None
+        assert "sensor." not in json.dumps(result)
+        with patch.object(OperationalStore, "forecast_at", return_value=None):
+            stale = await _timeline_call(client)
+            assert stale["error"]["code"] == "stale_configuration"
+
+        # A calculation spanning its first proposed start must never reach the user.
+        original_generate = entry.runtime_data.forecasts.async_generate
+
+        async def late_report(revision):
+            report = await original_generate(revision)
+            clock.return_value = first
+            return report
+
+        with patch.object(entry.runtime_data.forecasts, "async_generate", late_report):
+            expired = await _timeline_call(client)
+            assert expired["error"]["code"] == "stale_configuration"
+        clock.return_value = now
+
+        # A valid current export price cannot stand in for a published future rate.
+        hass.states.async_set("sensor.export_price", "0.5", {"unit_of_measurement": "PLN/kWh"},
+                              timestamp=now.timestamp())
+        # Editing the saved catalog while the forecast job is pending invalidates its result.
+        other = await hass_ws_client()
+        started, resume = Event(), Event()
+
+        async def delayed_report(revision):
+            report = await original_generate(revision)
+            started.set()
+            await resume.wait()
+            return report
+
+        with patch.object(entry.runtime_data.forecasts, "async_generate", delayed_report):
+            pending = hass.async_create_task(_timeline_call(client))
+            try:
+                await wait_for(started.wait(), 5)
+                mixed = await _save_tariff(other, saved["configuration_revision"], _tariff_settings(_tariff_profile()))
+            finally:
+                resume.set()
+            assert (await pending)["error"]["code"] == "stale_configuration"
+        assert mixed["quote"]["export_price"]["status"] == "ready"
+        revised = (await _timeline_call(client))["result"]
+        assert revised["status"] == "partial" and revised["valid_count"] == 1 and revised["best_index"] == 0
+        assert [row["reason"] for row in revised["candidates"]] == [None, "export_price_gap", "export_price_gap"]
+        assert Decimal(revised["candidates"][0]["cost"]) == Decimal("0.75")
+        unavailable = (await _timeline_call(client, duration_hours=2))["result"]
+        assert unavailable["status"] == "unavailable" and unavailable["reason"] == "no_valid_start"
+        assert unavailable["best_index"] is None and unavailable["savings"] is None
 
 
 async def test_tariff_profile_uses_live_entity_price_and_separate_flow_estimate(

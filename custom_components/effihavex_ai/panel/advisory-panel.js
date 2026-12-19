@@ -1,6 +1,7 @@
 const COMMAND = "effihavex_ai/advisory/";
 const TARIFF_COMMAND = "effihavex_ai/tariff/";
 const FORECAST_COMMAND = "effihavex_ai/forecast/";
+const TIMELINE_COMMAND = "effihavex_ai/timeline/compare";
 const DEVELOPMENT_COMMAND = "effihavex_ai/development/diagnostics";
 const ELEMENT_PREFIX = "effihavex-advisory-panel";
 const SETTING_LABELS = {
@@ -30,7 +31,7 @@ const VIEW_GROUPS = {
   ] },
 };
 const VIEWS = Object.fromEntries(Object.entries(VIEW_GROUPS).flatMap(([group, { views }]) => views.map((view) => [view, group])));
-const DATA_VIEWS = new Set(["overview", "energy-flow", "data-quality", "optimize", "decision-history"]);
+const DATA_VIEWS = new Set(["overview", "energy-flow", "data-quality", "optimize", "strategy-studio", "decision-history"]);
 const WORKING_VIEWS = new Set([...DATA_VIEWS, "forecasts", "tariffs", "diagnostics", "system"]);
 const FORECAST_TARGETS = { pv: "forecastPV", base_load: "forecastBaseLoad" };
 const FORECAST_SETTINGS = { pv_entity_id: "pv", base_load_entity_id: "base_load" };
@@ -43,6 +44,8 @@ const FORECAST_HORIZON_HOURS = 24;
 const FORECAST_REVISION = /^[a-f0-9]{64}$/;
 const SENSOR_ID = /^sensor\.[a-z0-9_]{1,250}$/;
 const HOUR_MS = 3_600_000;
+const TIMELINE_BLOCKERS = new Set(["stopped", "mode_unavailable", "forecast_sources", "forecast_history", "tariff_profile"]);
+const TIMELINE_GAPS = new Set(["forecast_gap", "import_price_gap", "export_price_gap", "tariff_gap"]);
 const MONITORING_ROLES = { grid_power: "kW", grid_import: "kW", grid_export: "kW", battery_power: "kW", soc: "%" };
 const MONITORING_STATUSES = new Set(["ready", "missing", "stale", "invalid", "unavailable", "not_configured"]);
 const SOURCE_ROLES = {
@@ -55,6 +58,7 @@ const SOURCE_ROLES = {
 const ROUTE_PREFIX = "#ehx/";
 const REQUEST_LIMIT = 40;
 const REQUEST_COMMANDS = new Set([
+  TIMELINE_COMMAND,
   ...["dashboard", "discovery", "evaluate", "history", "preview", "configure", "record", "stop", "resume"].map((command) => COMMAND + command),
   ...["dashboard", "preview", "configure", "forecast"].map((command) => TARIFF_COMMAND + command), DEVELOPMENT_COMMAND,
   ...["dashboard", "configure", "generate"].map((command) => FORECAST_COMMAND + command),
@@ -325,6 +329,30 @@ const LANG = {
     forecast_status_partial: "Prognoza dostępna dla części okresu.",
     forecast_method_weekly_profile: "Profil tygodniowy", forecast_method_daily_profile: "Profil dobowy",
     forecast_method_persistence: "Ostatni odczyt godzinowy",
+    timelineTitle: "Kiedy włączyć odbiornik?", timelinePower: "Moc odbiornika (kW)", timelineDuration: "Czas pracy (h)",
+    timelineHorizon: "Horyzont (h)", timelineCompare: "Porównaj godziny", timelinePending: "Porównywanie godzin…",
+    timelineHelp: "Porównaj koszt pracy ze stałą mocą od kolejnych pełnych godzin. Obliczenia pomijają akumulator i inne sterowane odbiorniki. Program nie uruchomi urządzenia.",
+    timelineSources: "Program przygotuje prognozy na podstawie zapisanych źródeł i uwzględni stawki wpisane ręcznie w aktywnej taryfie.",
+    timelineCost: "Koszt pracy", timelineEnergy: "Źródła energii", timelineGrid: "Sieć", timelinePV: "PV",
+    timelineCoverage: "Wycenione terminy · {count} z {total}", timelineBest: "Najtańszy z wycenionych terminów",
+    timelineTie: "Przy równym koszcie pierwszeństwo ma wcześniejsza godzina.",
+    timelineSaving: "Oszczędność względem pierwszego terminu ({start}) · {value}",
+    timelineNoSaving: "Nie można obliczyć oszczędności, bo dla pierwszej godziny brakuje wyceny.",
+    timelineEstimate: "Szacowany koszt obejmuje dodatkowy zakup energii z sieci i utracony przychód ze sprzedaży nadwyżki PV.",
+    timelineTable: "Porównanie godzin startu", timelineMark: "Najtaniej", timelineExpires: "Wynik ważny do",
+    timelineExpired: "Wynik wygasł. Porównaj godziny ponownie.", timelineIssued: "Prognoza z",
+    timelineInvalidPower: "Podaj moc od 0,001 do 10 000 kW z dokładnością do trzech miejsc po przecinku.",
+    timelineInvalidHours: "Podaj pełne godziny. Czas pracy wynosi od 1 do 12 h, a horyzont od czasu pracy do 24 h.",
+    timelineStale: "Dane zmieniły się podczas obliczeń. Porównaj godziny ponownie.",
+    timelineError: "Nie udało się porównać godzin. Spróbuj ponownie.",
+    timeline_stopped: "Porównywanie godzin jest wstrzymane razem z rekomendacjami.",
+    timeline_mode_unavailable: "Porównanie wymaga trybu monitorowania lub doradczego.",
+    timeline_forecast_sources: "W Prognozach zapisz dwa źródła mocy dla produkcji PV i obciążenia bazowego.",
+    timeline_forecast_history: "Brakuje prognozy PV lub obciążenia bazowego. Sprawdź dostępność historii w Prognozach.",
+    timeline_tariff_profile: "W Taryfach zapisz aktywny profil z ręcznymi stawkami za energię.",
+    timeline_no_valid_start: "Nie udało się wycenić żadnego terminu. Sprawdź przyczyny w tabeli.",
+    timeline_forecast_gap: "Brak prognozy", timeline_import_price_gap: "Brak ceny zakupu",
+    timeline_export_price_gap: "Brak ceny sprzedaży", timeline_tariff_gap: "Brak stawki w taryfie",
     safetyHelp: "Programowe zatrzymanie wstrzymuje rekomendacje. Urządzeniami sterujesz w Home Assistant.",
     advisoryOnly: "Wyłącznie rekomendacje", stopped: "Rekomendacje wstrzymane", stop: "Wstrzymaj rekomendacje", resume: "Wznów rekomendacje",
     stopHelp: "Wstrzymano publikowanie nowych rekomendacji.", resumed: "Wznowiono rekomendacje.",
@@ -499,6 +527,30 @@ const LANG = {
     forecast_status_partial: "Forecast available for part of the horizon.",
     forecast_method_weekly_profile: "Weekly profile", forecast_method_daily_profile: "Daily profile",
     forecast_method_persistence: "Latest hourly reading",
+    timelineTitle: "When should the load run?", timelinePower: "Load power (kW)", timelineDuration: "Duration (h)",
+    timelineHorizon: "Horizon (h)", timelineCompare: "Compare start times", timelinePending: "Comparing start times…",
+    timelineHelp: "Compare a fixed power draw starting on each upcoming hour. Estimates exclude battery operation and other flexible loads. This comparison does not start a device.",
+    timelineSources: "The comparison uses your saved settings to prepare local forecasts and look up future manual rates.",
+    timelineCost: "Running cost", timelineEnergy: "Energy sources", timelineGrid: "Grid", timelinePV: "PV",
+    timelineCoverage: "Start times with a cost estimate · {count} of {total}", timelineBest: "Lowest cost among priced start times",
+    timelineTie: "When costs are equal, the earliest start takes precedence.",
+    timelineSaving: "Savings compared with the first start time ({start}) · {value}",
+    timelineNoSaving: "Savings are unavailable because the first start time has no cost estimate.",
+    timelineEstimate: "Estimated cost includes extra grid purchases and lost revenue from exporting less surplus PV.",
+    timelineTable: "Start time comparison", timelineMark: "Lowest cost", timelineExpires: "Result valid until",
+    timelineExpired: "The result expired. Compare start times again.", timelineIssued: "Forecast issued",
+    timelineInvalidPower: "Enter 0.001 to 10,000 kW with up to three decimal places.",
+    timelineInvalidHours: "Use whole hours. Set a duration of 1–12 h and a horizon from the duration up to 24 h.",
+    timelineStale: "Inputs changed during calculation. Compare start times again.",
+    timelineError: "Unable to compare start times. Please try again.",
+    timeline_stopped: "Start time comparisons are suspended along with recommendations.",
+    timeline_mode_unavailable: "Comparisons require monitoring or advisory mode.",
+    timeline_forecast_sources: "In Forecasts, save two power sensors for PV generation and base load.",
+    timeline_forecast_history: "A PV or base-load forecast is missing. Check history coverage in Forecasts.",
+    timeline_tariff_profile: "Save an active profile with manual energy rates in Tariffs.",
+    timeline_no_valid_start: "Every start time has missing data. See the table for details.",
+    timeline_forecast_gap: "Missing forecast", timeline_import_price_gap: "Missing import rate",
+    timeline_export_price_gap: "Missing export rate", timeline_tariff_gap: "Missing tariff rate",
     safetyHelp: "The software stop suspends recommendations. You control devices through Home Assistant.",
     advisoryOnly: "Recommendations only", stopped: "Recommendations suspended", stop: "Suspend recommendations", resume: "Resume recommendations",
     stopHelp: "Publishing of new recommendations is suspended.", resumed: "Recommendations resumed.",
@@ -544,6 +596,49 @@ function validForecast(report, revision) {
   return true;
 }
 
+function timelineFields(power, duration, horizon) {
+  const kw = power.trim().replace(",", ".");
+  if (!/^\d{1,5}(?:\.\d{1,3})?$/.test(kw) || Number(kw) <= 0 || Number(kw) > 10_000) {
+    return { error: "timelineInvalidPower" };
+  }
+  const hours = [duration, horizon];
+  if (!hours.every((value) => /^\d{1,2}$/.test(value) && Number(value) > 0)
+      || Number(duration) > 12 || Number(horizon) > 24 || Number(duration) > Number(horizon)) {
+    return { error: "timelineInvalidHours" };
+  }
+  return { power_kw: String(Number(kw)), duration_hours: Number(duration), horizon_hours: Number(horizon) };
+}
+
+function validTimeline(report, fields) {
+  const decimal = (value) => typeof value === "string" && /^-?\d+(?:\.\d+)?$/.test(value) && Number.isFinite(Number(value));
+  if (report?.schema_version !== 1 || !Array.isArray(report.candidates) || !decimal(report.power_kw)
+      || Number(report.power_kw) !== Number(fields.power_kw) || report.duration_hours !== fields.duration_hours
+      || report.horizon_hours !== fields.horizon_hours) return false;
+  const { candidates, status, reason, valid_count: count, best_index: best, savings } = report;
+  if (!candidates.length) return status === "unavailable" && TIMELINE_BLOCKERS.has(reason)
+    && count === 0 && best === null && savings === null;
+  const expiry = Date.parse(report.expires_at);
+  const issued = Date.parse(report.issued_at);
+  if (candidates.length !== fields.horizon_hours - fields.duration_hours + 1
+      || typeof report.profile_name !== "string" || !/^[A-Z]{3}$/.test(report.currency)
+      || !(issued <= Date.parse(report.as_of) && Date.parse(report.as_of) < expiry)
+      || expiry !== (Math.floor(issued / HOUR_MS) + 1) * HOUR_MS) return false;
+  let valid = 0;
+  for (const [index, slot] of candidates.entries()) {
+    const start = expiry + index * HOUR_MS;
+    if (Date.parse(slot?.start) !== start || Date.parse(slot.end) !== start + fields.duration_hours * HOUR_MS) return false;
+    if (TIMELINE_GAPS.has(slot.reason) && slot.cost === null && slot.grid_kwh === null && slot.pv_kwh === null) continue;
+    if (slot.reason !== null || !decimal(slot.cost)
+        || ![slot.grid_kwh, slot.pv_kwh].every((value) => decimal(value) && Number(value) >= 0)) return false;
+    valid += 1;
+  }
+  if (valid !== count) return false;
+  if (!valid) return status === "unavailable" && reason === "no_valid_start" && best === null && savings === null;
+  return status === (valid === candidates.length ? "ready" : "partial") && reason === null
+    && Number.isInteger(best) && candidates[best]?.reason === null
+    && (candidates[0].reason ? savings === null : decimal(savings) && Number(savings) >= 0);
+}
+
 class EffiHavexAdvisoryPanel extends HTMLElement {
   constructor() {
     super();
@@ -552,6 +647,7 @@ class EffiHavexAdvisoryPanel extends HTMLElement {
     this._view = "overview";
     this._session = 0;
     this._forecastSession = 0;
+    this._timelineSession = 0;
     this._tariffSession = 0;
     this._diagnosticSession = 0;
     this._discoverySession = 0;
@@ -563,6 +659,7 @@ class EffiHavexAdvisoryPanel extends HTMLElement {
     };
     this._refreshMeasurements = () => {
       if (!document.hidden && this._dashboard) this._renderMonitoring();
+      if (!document.hidden) this._expireTimeline();
     };
     this._busy = false;
     this._theme = "light";
@@ -577,6 +674,7 @@ class EffiHavexAdvisoryPanel extends HTMLElement {
       || this._hass.user?.is_admin !== value.user?.is_admin;
     const language = String(value.locale?.language ?? value.language ?? "en").toLowerCase().startsWith("pl") ? "pl" : "en";
     const localeChanged = language !== this._language;
+    if (changed || localeChanged || value.config?.time_zone !== this._hass?.config?.time_zone) this._clearTimeline();
     this._hass = value;
     this._language = language;
     if (changed) {
@@ -623,6 +721,7 @@ class EffiHavexAdvisoryPanel extends HTMLElement {
     this._busy = false;
     this._clearTariffs();
     this._clearForecast();
+    this._clearTimeline();
     this._clearDevelopment();
     this._clearDiscovery();
     clearTimeout(this._expiryTimer);
@@ -785,6 +884,43 @@ class EffiHavexAdvisoryPanel extends HTMLElement {
                 <div class="section-head"><h2 id="history-heading">${t("history")}</h2></div>
                 <p class="empty" id="empty">${t("noHistory")}</p><ul class="log" id="log"></ul>
               </section>
+            </div>
+            <div class="body" id="view-strategy-studio" hidden>
+              <section class="card compact" aria-labelledby="timeline-title">
+                <h2 id="timeline-title">${t("timelineTitle")}</h2>
+                <p id="timeline-help" class="muted">${t("timelineHelp")}</p>
+                <form id="timeline-form" aria-describedby="timeline-help timeline-status" novalidate>
+                  <label>${t("timelinePower")}<input type="text" id="timeline-power" inputmode="decimal" maxlength="9" value="1" required></label>
+                  <label>${t("timelineDuration")}<input type="number" id="timeline-duration" min="1" max="12" value="1" required></label>
+                  <label>${t("timelineHorizon")}<input type="number" id="timeline-horizon" min="1" max="24" value="24" required></label>
+                  <button type="submit" class="primary" id="timeline-run" disabled>${t("timelineCompare")}</button>
+                </form>
+                <p class="muted">${t("timelineSources")} <a href="#ehx/forecasts">${t("forecasts")}</a> · <a href="#ehx/tariffs">${t("tariffs")}</a></p>
+                <p role="status" id="timeline-status"></p>
+              </section>
+              <div id="timeline-report" class="body" hidden>
+                <section class="hero" id="timeline-winner" aria-labelledby="timeline-heading" hidden>
+                  <div>
+                    <p class="status" data-state="proposed">${t("timelineBest")}</p>
+                    <h2 id="timeline-heading"></h2>
+                    <p id="timeline-energy"></p>
+                    <p id="timeline-savings"></p>
+                  </div>
+                  <div class="hero-power"><small>${t("timelineCost")}</small><strong id="timeline-cost"></strong></div>
+                </section>
+                <section class="card compact" aria-labelledby="timeline-table-heading">
+                  <h2 id="timeline-table-heading">${t("timelineTable")}</h2>
+                  <p class="muted" id="timeline-info"></p>
+                  <p class="muted">${t("timelineEstimate")} ${t("timelineTie")}</p>
+                  <div class="table-scroll">
+                    <table class="monitoring-table" id="timeline-table" aria-labelledby="timeline-table-heading">
+                      <thead><tr><th scope="col">${t("forecastInterval")}</th><th scope="col">${t("timelineEnergy")}</th>
+                        <th scope="col">${t("timelineCost")}</th></tr></thead>
+                      <tbody id="timeline-rows"></tbody>
+                    </table>
+                  </div>
+                </section>
+              </div>
             </div>
             <div class="body" id="view-forecasts" hidden>
               <section class="card compact" aria-labelledby="forecast-sources-title">
@@ -1053,6 +1189,13 @@ class EffiHavexAdvisoryPanel extends HTMLElement {
     this._element("settings").addEventListener("input", invalidateDraft);
     this._element("settings").addEventListener("change", invalidateDraft);
     this._element("settings").addEventListener("submit", (event) => this._previewSettings(event));
+    this._element("timeline-form").addEventListener("input", () => {
+      if (!this._timelineBlocked) this._clearTimeline();
+    });
+    this._element("timeline-form").addEventListener("submit", (event) => {
+      event.preventDefault();
+      if (!this._element("timeline-run").disabled) this._compareTimeline();
+    });
     this._element("forecast-form").addEventListener("input", () => {
       this._forecastDraft = Object.fromEntries(new FormData(this._element("forecast-form")));
       this._forecastReport = null;
@@ -1096,6 +1239,7 @@ class EffiHavexAdvisoryPanel extends HTMLElement {
 
   _setView(view, push = false) {
     if (!Object.hasOwn(VIEWS, view)) view = "overview";
+    if (this._view === "strategy-studio" && view !== this._view) this._clearTimeline();
     this._view = view;
     if (push && window.location.hash !== ROUTE_PREFIX + view) {
       window.history.pushState(window.history.state, "", ROUTE_PREFIX + view);
@@ -1121,6 +1265,7 @@ class EffiHavexAdvisoryPanel extends HTMLElement {
     this._element("overview-readiness").hidden = view === "energy-flow";
     this._element("overview-recorder").hidden = view === "energy-flow";
     this._element("view-optimize").hidden = !optimize;
+    this._element("view-strategy-studio").hidden = view !== "strategy-studio";
     this._element("optimization-recommendation").hidden = view === "decision-history";
     this._element("view-system").hidden = view !== "system";
     this._element("view-tariffs").hidden = view !== "tariffs";
@@ -1156,6 +1301,7 @@ class EffiHavexAdvisoryPanel extends HTMLElement {
       return;
     }
     // Supersede an earlier request so its response cannot restore an obsolete proposal.
+    this._clearTimeline();
     this._session += 1;
     this._busy = false;
     this._send("stop");
@@ -1440,6 +1586,7 @@ class EffiHavexAdvisoryPanel extends HTMLElement {
     this._element("refresh").disabled = Boolean(development ? this._diagnosticBusy : refreshing ?? this._busy);
     this._element("retry").disabled = this._busy;
     this._element("content").setAttribute("aria-busy", String(this._busy));
+    if (this._view === "strategy-studio") this._syncTimeline();
     this._syncTariffControls();
   }
 
@@ -1702,6 +1849,155 @@ class EffiHavexAdvisoryPanel extends HTMLElement {
     catch { delete options.timeZone; target.textContent = new Intl.DateTimeFormat(this._language, options).format(date); }
   }
 
+  _displayZone() {
+    const zone = this._hass?.config?.time_zone || "UTC";
+    try { return new Intl.DateTimeFormat(this._language, { timeZone: zone }).resolvedOptions().timeZone; }
+    catch { return "UTC"; }
+  }
+
+  _clearTimeline(message = "") {
+    this._timelineSession += 1;
+    this._timelineBusy = false;
+    this._timelineExpiry = null;
+    clearTimeout(this._timelineTimer);
+    if (!this._element("timeline-report")) return;
+    this._element("timeline-report").hidden = true;
+    this._element("timeline-winner").hidden = true;
+    this._element("timeline-rows").replaceChildren();
+    for (const id of ["heading", "cost", "energy", "savings", "info"]) this._text("timeline-" + id, "");
+    this._text("timeline-status", this._translation(message));
+    this._element("timeline-form").setAttribute("aria-busy", "false");
+    this._element("timeline-run").disabled = Boolean(this._timelineBlocked || this._hass?.user?.is_admin !== true);
+  }
+
+  _expireTimeline() {
+    if (this._timelineExpiry && this._timelineExpiry <= Date.now()) this._clearTimeline("timelineExpired");
+  }
+
+  _syncTimeline() {
+    const state = this._dashboard;
+    const reason = state?.stopped || this._running === "stop" ? "timeline_stopped"
+      : !state || !this._connected ? "timelineError"
+      : !["monitor", "advisory"].includes(state.mode) ? "timeline_mode_unavailable" : "";
+    if (reason) this._clearTimeline(reason);
+    else if (this._timelineBlocked) this._text("timeline-status", "");
+    this._timelineBlocked = Boolean(reason);
+    this._element("timeline-run").disabled = Boolean(reason || this._timelineBusy || this._hass?.user?.is_admin !== true);
+    this._element("timeline-form").setAttribute("aria-busy", String(Boolean(this._timelineBusy)));
+  }
+
+  async _compareTimeline() {
+    if (!this.isConnected || this._view !== "strategy-studio" || this._timelineBusy
+        || this._timelineBlocked || this._hass?.user?.is_admin !== true) return;
+    const fields = timelineFields(this._element("timeline-power").value,
+      this._element("timeline-duration").value, this._element("timeline-horizon").value);
+    this._clearTimeline(fields.error ?? "timelinePending");
+    if (fields.error) return;
+    const session = this._timelineSession;
+    this._timelineBusy = true;
+    this._syncTimeline();
+    try {
+      const report = await this._callTimed(TIMELINE_COMMAND, fields);
+      if (session !== this._timelineSession) return;
+      if (!validTimeline(report, fields)) throw new Error("timeline");
+      if (!report.candidates.length) return this._clearTimeline("timeline_" + report.reason);
+      this._timelineExpiry = Date.parse(report.expires_at);
+      if (this._timelineExpiry <= Date.now()) return this._expireTimeline();
+      this._timelineTimer = setTimeout(() => this._expireTimeline(), this._timelineExpiry - Date.now() + 1);
+      this._renderTimeline(report);
+    } catch (error) {
+      if (session !== this._timelineSession) return;
+      const code = error?.code;
+      this._clearTimeline(code === "unauthorized" ? code : code === "stale_configuration" ? "timelineStale" : "timelineError");
+    } finally {
+      if (session === this._timelineSession) {
+        this._timelineBusy = false;
+        this._syncTimeline();
+      }
+    }
+  }
+
+  _renderTimeline(report) {
+    const t = (key) => this._translation(key);
+    const { candidates, best_index: best, currency } = report;
+    const zone = this._displayZone();
+    const date = new Intl.DateTimeFormat(this._language, { timeZone: zone, day: "numeric", month: "short" });
+    const clock = this._forecastClock(zone);
+    const stamp = (value) => date.format(new Date(value)) + " · " + clock.format(new Date(value));
+    const amount = new Intl.NumberFormat(this._language, { minimumFractionDigits: 2, maximumFractionDigits: 4 });
+    const fine = new Intl.NumberFormat(this._language, { maximumSignificantDigits: 3 });
+    const money = (value) => {
+      const magnitude = Math.abs(Number(value));
+      return (magnitude > 0 && magnitude < 0.0001 ? fine : amount).format(value) + " " + currency;
+    };
+    const addInterval = (parent, slot) => {
+      for (const value of [slot.start, slot.end]) {
+        const time = document.createElement("time");
+        const sameDay = value === slot.end && date.format(new Date(slot.start)) === date.format(new Date(slot.end));
+        time.dateTime = new Date(value).toISOString();
+        time.textContent = sameDay ? clock.format(new Date(value)) : stamp(value);
+        if (value === slot.end) parent.append(" – ");
+        parent.append(time);
+      }
+    };
+    const energy = (slot) => [
+      t("timelineGrid") + " " + this._format(slot.grid_kwh, "kWh"), t("timelinePV") + " " + this._format(slot.pv_kwh, "kWh"),
+    ];
+    const coverage = t("timelineCoverage").replace("{count}", report.valid_count).replace("{total}", candidates.length);
+    this._text("timeline-status", report.reason ? coverage + " · " + t("timeline_" + report.reason) : coverage);
+    this._text("timeline-info", [report.profile_name, zone, t("timelineIssued") + " " + stamp(report.issued_at),
+      t("timelineExpires") + " " + stamp(report.expires_at)].join(" · "));
+    if (best !== null) {
+      const winner = candidates[best];
+      addInterval(this._element("timeline-heading"), winner);
+      this._text("timeline-cost", money(winner.cost));
+      this._text("timeline-energy", energy(winner).join(" · "));
+      this._text("timeline-savings", report.savings === null ? t("timelineNoSaving")
+        : t("timelineSaving").replace("{start}", stamp(candidates[0].start)).replace("{value}", money(report.savings)));
+      this._element("timeline-winner").hidden = false;
+    }
+    const rows = this._element("timeline-rows");
+    const costs = candidates.filter((slot) => !slot.reason).map(({ cost }) => Number(cost));
+    const low = Math.min(0, ...costs);
+    const span = Math.max(0, ...costs) - low || 1;
+    rows.style.setProperty("--origin", -100 * low / span + "%");
+    for (const [index, slot] of candidates.entries()) {
+      const row = rows.insertRow();
+      const heading = document.createElement("th");
+      heading.scope = "row";
+      addInterval(heading, slot);
+      row.append(heading);
+      if (slot.reason) {
+        const gap = row.insertCell();
+        gap.colSpan = 2;
+        gap.className = "muted";
+        gap.textContent = t("timeline_" + slot.reason);
+        continue;
+      }
+      const split = row.insertCell();
+      for (const label of energy(slot)) {
+        const line = document.createElement("span");
+        line.textContent = label;
+        split.append(line);
+      }
+      const price = row.insertCell();
+      const cost = Number(slot.cost);
+      const bar = document.createElement("span");
+      bar.className = "timeline-bar";
+      bar.setAttribute("aria-hidden", "true");
+      bar.style.setProperty("--offset", 100 * (Math.min(0, cost) - low) / span + "%");
+      bar.style.setProperty("--extent", 100 * Math.abs(cost) / span + "%");
+      price.append(money(slot.cost), bar);
+      if (index === best) {
+        row.className = "timeline-best";
+        const mark = document.createElement("strong");
+        mark.textContent = t("timelineMark");
+        heading.append(mark);
+      }
+    }
+    this._element("timeline-report").hidden = false;
+  }
+
   _clearForecast() {
     this._forecastSession += 1;
     this._forecastDashboard = null;
@@ -1808,9 +2104,7 @@ class EffiHavexAdvisoryPanel extends HTMLElement {
       ? "feedback error" : "muted";
     const report = this._forecastReport;
     this._element("forecast-report").hidden = !report;
-    this._forecastZone = this._hass?.config?.time_zone || "UTC";
-    try { new Intl.DateTimeFormat(this._language, { timeZone: this._forecastZone }); }
-    catch { this._forecastZone = "UTC"; }
+    this._forecastZone = this._displayZone();
     this._text("forecast-zone", this._forecastZone);
     this._writeTime(this._element("forecast-issued"), report?.issued_at, this._forecastZone);
     const summaries = this._element("forecast-summaries");
@@ -1850,9 +2144,9 @@ class EffiHavexAdvisoryPanel extends HTMLElement {
     this._renderForecastTable();
   }
 
-  _forecastClock() {
+  _forecastClock(zone = this._forecastZone) {
     return new Intl.DateTimeFormat(this._language, {
-      timeZone: this._forecastZone, hourCycle: "h23", hour: "2-digit", minute: "2-digit", timeZoneName: "shortOffset",
+      timeZone: zone, hourCycle: "h23", hour: "2-digit", minute: "2-digit", timeZoneName: "shortOffset",
     });
   }
 

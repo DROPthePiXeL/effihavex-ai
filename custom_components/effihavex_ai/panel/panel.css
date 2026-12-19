@@ -97,6 +97,24 @@ button.menu { display: grid; place-items: center; padding: 0; inline-size: 44px;
 .forecast-table td strong, .forecast-table td small { display: block; font-variant-numeric: tabular-nums; }
 .forecast-table td small { color: var(--ehx-text-secondary); font-size: .8rem; }
 #forecast-details .actions { justify-content: space-between; }
+#view-strategy-studio, #timeline-report { grid-template-columns: minmax(0, 1fr); overflow-wrap: anywhere; }
+#timeline-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(185px, 100%), 1fr));
+  align-items: end; gap: 12px; margin-block: 10px 6px; }
+#view-strategy-studio a { color: var(--ehx-accent-primary); font-weight: 650; }
+#timeline-status:empty { display: none; }
+#timeline-status { font-weight: 620; }
+#timeline-winner time { color: var(--ehx-text-primary); font-variant-numeric: tabular-nums; }
+#timeline-energy { margin-block-end: 4px; }
+#timeline-table { table-layout: fixed; font-variant-numeric: tabular-nums; margin-block-start: 10px; }
+#timeline-table th:first-child { width: 42%; }
+#timeline-table td, #timeline-table th { vertical-align: middle; padding-block: 9px; }
+#timeline-table span, #timeline-table strong { display: block; }
+.timeline-best { background: var(--ehx-navigation-background); }
+.timeline-best strong { color: var(--ehx-success-text); font-size: .82rem; }
+.timeline-bar { position: relative; margin-block: 6px; block-size: 5px; background: var(--ehx-chart-grid); }
+.timeline-bar::before, .timeline-bar::after { content: ""; position: absolute; }
+.timeline-bar::before { inset-inline-start: var(--offset); inline-size: var(--extent); block-size: 100%; background: var(--ehx-data-estimated); }
+.timeline-bar::after { inset-inline-start: var(--origin); inset-block: -2px; border-inline-start: 1px solid var(--ehx-text-secondary); }
 .tariff-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr); gap: 14px; align-items: start; }
 .tariff-fields { display: grid; gap: 13px; margin-block-start: 13px; }
 .tariff-rate { border: 1px solid var(--ehx-border); border-radius: 8px; padding: 8px 10px 11px; }
@@ -188,6 +206,9 @@ input[type="number"], input[type="text"], input[type="date"], select { color: va
   main { padding-block-start: 14px; padding-block-end: 25px; }
 }
 @media (max-width: 550px) {
+  #timeline-table td, #timeline-table th { padding-inline: 4px; font-size: .8rem; }
+  #timeline-table th:first-child { width: 39%; }
+  #timeline-table time, #timeline-heading time { display: block; }
   .forecast-table td, .forecast-table th { padding-inline: 5px; overflow-wrap: anywhere; }
   .forecast-table time { display: block; }
   #forecast-details .actions { gap: 6px; }

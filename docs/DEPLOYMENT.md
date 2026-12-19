@@ -26,8 +26,8 @@ structure, with legacy installation outside the tested Core range.
 ## Standalone worker
 
 Build the standalone OCI image using the generated
-`effihavex-worker-0.4.5-standalone-lan-source.zip` context or the workspace root with
-`docker build -t effihavex-worker:0.4.5-cpu-slim .`. The image runs as UID 65532
+`effihavex-worker-0.4.6-standalone-lan-source.zip` context or the workspace root with
+`docker build -t effihavex-worker:0.4.6-cpu-slim .`. The image runs as UID 65532
 and binds its own loopback by default. For an explicitly configured
 private development deployment, mount a token file readable by that UID
 as `/run/secrets/worker.token`. Set `EHX_WORKER_TOKEN_FILE` to that path.
