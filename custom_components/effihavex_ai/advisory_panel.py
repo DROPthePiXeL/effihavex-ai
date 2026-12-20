@@ -25,7 +25,7 @@ if TYPE_CHECKING:
 PANEL_PATH = "effihavex-ai"
 PANEL_ELEMENT = "effihavex-advisory-panel"
 _ASSET_PREFIX = "/api/effihavex_ai/panel"
-_ASSET_FILES = ("advisory-panel.js", "panel.css", "tokens.css")
+_ASSET_FILES = ("advisory-panel.js", "panel.css", "tokens.css", "shadow.js")
 _ASSET_DIRECTORY = Path(__file__).parent / "panel"
 PANEL_ASSET_PATH = f"{_ASSET_PREFIX}/{_ASSET_FILES[0]}"
 _LOGGER = logging.getLogger(__name__)

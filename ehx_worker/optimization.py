@@ -322,12 +322,15 @@ def _formulate(
     *,
     program: LinearProgram | None = None,
     additional_demand: tuple[tuple[int, float], ...] | None = None,
+    flexible_demand: tuple[dict[int, float], ...] | None = None,
     eliminate_dominated_grid_pairs: bool = False,
 ) -> tuple[LinearProgram, tuple[ElectricalColumns, ...]]:
     if program is None:
         program = LinearProgram()
     if additional_demand is not None and len(additional_demand) != len(problem.intervals):
         raise ValueError("additional electrical demand must match the planning horizon")
+    if flexible_demand is not None and len(flexible_demand) != len(problem.intervals):
+        raise ValueError("flexible demand must match the planning horizon")
     peak_floor = float(problem.pricing.peak_floor_kw)
     peak = program.column(
         lower=peak_floor,
@@ -359,6 +362,9 @@ def _formulate(
         if additional_demand is not None:
             column, coefficient = additional_demand[index]
             bus_balance[column] = -coefficient
+        if flexible_demand is not None:
+            for column, energy in flexible_demand[index].items():
+                bus_balance[column] = -energy
         program.row(bus_balance, lower=required, upper=required)
         transition = {
             state: 1, charge: -float(battery.charge_efficiency), discharge: 1 / float(battery.discharge_efficiency),

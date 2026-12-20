@@ -98,6 +98,29 @@ button.menu { display: grid; place-items: center; padding: 0; inline-size: 44px;
 .forecast-table td small { color: var(--ehx-text-secondary); font-size: .8rem; }
 #forecast-details .actions { justify-content: space-between; }
 #view-strategy-studio, #timeline-report { grid-template-columns: minmax(0, 1fr); overflow-wrap: anywhere; }
+.feature-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr)); gap: 14px; align-items: end; }
+.feature-grid > * { min-width: 0; overflow-wrap: anywhere; }
+#view-feature .card { overflow-wrap: anywhere; }
+#plan-modes { display: flex; flex-wrap: wrap; gap: 5px; }
+#plan-modes button { flex: 1 1 160px; }
+#plan-modes [aria-pressed="true"] { background: var(--ehx-selected); border-color: var(--ehx-accent-primary); color: var(--ehx-accent-primary); }
+#plan-advanced, #plan-form, #plan-single, #plan-report, #plan-advanced .compact { grid-template-columns: minmax(0, 1fr); }
+#plan-advanced .compact { gap: 12px; }
+#plan-advanced fieldset { padding: 12px; border-radius: 9px; border: 1px solid var(--ehx-border); }
+#plan-advanced legend { padding-inline: 5px; font-size: .92rem; font-weight: 720; }
+#plan-advanced details { margin-block-start: 10px; }
+#plan-advanced summary { display: list-item; padding-block: 10px; cursor: pointer; font-weight: 650; color: var(--ehx-accent-primary); }
+#plan-advanced details p { margin-block-end: 8px; }
+#plan-advanced [data-remove] { margin-block-start: 10px; }
+#plan-add { justify-self: start; }
+#plan-loads { display: grid; gap: 12px; min-width: 0; }
+#plan-status:empty { display: none; }
+#plan-status { font-weight: 630; }
+#plan-report table { min-inline-size: 540px; font-variant-numeric: tabular-nums; }
+#plan-report .forecast-scale { flex-wrap: wrap; }
+.plan-rail { position: relative; margin-block: 6px; height: 10px; background: var(--ehx-navigation-background); border-radius: 5px; overflow: hidden; }
+.plan-rail span { position: absolute; background: var(--ehx-accent-primary); height: 100%; }
+.plan-row p { font-size: .87rem; font-variant-numeric: tabular-nums; color: var(--ehx-text-secondary); }
 #timeline-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(185px, 100%), 1fr));
   align-items: end; gap: 12px; margin-block: 10px 6px; }
 #view-strategy-studio a { color: var(--ehx-accent-primary); font-weight: 650; }

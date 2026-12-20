@@ -25,6 +25,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: EffiHavexConfigEntry) ->
     from .forecast_runtime import ForecastController
     from .forecast_ws import async_register_forecast_commands
     from .runtime import EntrySettings, Runtime
+    from .shadow_runtime import ShadowController
+    from .shadow_ws import async_register_shadow_commands
     from .sources import Acquisition
     from .tariff_runtime import TariffController
     from .tariff_ws import async_register_tariff_commands
@@ -55,6 +57,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: EffiHavexConfigEntry) ->
     runtime.tariffs = TariffController(hass, entry)
     await runtime.tariffs.async_load()
     runtime.timeline = TimelineController(hass, entry)
+    runtime.shadow = ShadowController(hass, entry)
+    async_register_shadow_commands(hass)
     async_register_advisory_commands(hass)
     async_register_forecast_commands(hass)
     async_register_tariff_commands(hass)

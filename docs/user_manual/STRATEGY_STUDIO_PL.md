@@ -59,3 +59,27 @@ Porównanie nie uruchamia urządzenia i nie tworzy automatyzacji. Pomija
 akumulator, inne sterowane odbiorniki, opłaty stałe, opłaty za moc
 szczytową oraz ograniczenia techniczne instalacji. Pokazana różnica
 to szacunek oparty na prognozach. Rzeczywiste koszty mogą być inne.
+
+## Plan wielu odbiorników
+
+Wybierz **Plan wielu odbiorników** i podaj limity instalacji. Dodaj do
+ośmiu odbiorników. Podaj moc pracy, moc znamionową, wymagany czas, priorytet,
+okna dozwolone i wykluczone. Minuty licz od pierwszej pełnej godziny
+planu. Dla urządzeń dopuszczających przerwy podaj minimalny czas pracy
+i postoju. Minimalna energia dotyczy wybranego okresu, maksymalnie 24 godzin.
+Przy kroku 15 lub 30 minut program nadal używa godzinowych prognoz mocy.
+
+Wybierz cel i porównaj strategie. Limity pozostają obowiązkowe przy
+każdym celu. Plan zastępczy spełnia sprawdzone ograniczenia, ale może
+istnieć lepsze rozwiązanie. Porównanie w panelu zakłada bezczynny
+akumulator. Wspólne planowanie magazynu i ogrzewania jest dostępne
+w odrębnym silniku obliczeń do testów.
+
+## Bezpieczeństwo i obserwacja
+
+Wybierz osobny czujnik mocy jednego odbiornika, którego pobór jest
+wyłączony z obciążenia bazowego. Zapisz propozycję i po upływie całego
+okresu wybierz **Oceń wynik**. Program przechowuje lokalnie 12 ostatnich
+zapisów z cenami znanymi w chwili propozycji. Braki pomiarów uniemożliwiają
+ocenę. Przy różnej ilości energii program nie wylicza oszczędności.
+Wstrzymanie rekomendacji blokuje tworzenie i ocenę propozycji.

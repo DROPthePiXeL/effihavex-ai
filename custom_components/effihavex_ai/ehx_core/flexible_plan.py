@@ -106,14 +106,17 @@ def _check_prices(prices: TariffForecast, now: datetime) -> None:
 
 def _price_hour(
     start: datetime, solar: Decimal | None, base: Decimal | None, power: Decimal,
-    windows: tuple[ForecastPriceWindow, ...],
+    windows: tuple[ForecastPriceWindow, ...], *, interval_duration: timedelta = _HOUR,
 ) -> _Hour | GapReason:
+    """Value a constant power during a whole hour or an aligned part of it."""
+    if interval_duration not in (_HOUR, _HOUR / 2, _HOUR / 4):
+        raise ValueError("the comparison step must be 15, 30 or 60 minutes")
     if solar is None or base is None:
         return "forecast_gap"
     # Only surplus PV can displace an export. The rest increases grid imports.
     pv = min(max(_ZERO, solar - base), power)
     grid = power - pv
-    end = start + _HOUR
+    end = start + interval_duration
     cursor = start
     numerator = _ZERO
     for window in windows:
@@ -133,7 +136,7 @@ def _price_hour(
             numerator += pv * window.export_rate * microseconds
         cursor = stop
         if cursor == end:
-            return _Hour(numerator, pv)
+            return _Hour(numerator, pv * (interval_duration // _MICROSECOND) / _PER_HOUR)
     return "tariff_gap"
 
 

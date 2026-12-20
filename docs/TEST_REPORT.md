@@ -1,5 +1,14 @@
 # Development test report
 
+## Multi-stage batch after upload-5
+
+- WP6 targeted tests passed on Windows. The 54-case planner, S1/S2, joint
+  MILP and foundation selection passed, as did 11 replay cases and six Shadow metric and
+  isolation cases. HA 2026.12.2 on Linux passed 11 selected timeline,
+  Shadow, asset and authorization cases (24 deselected). Eight Node cases
+  and desktop and 320 px Edge fixtures passed. These runs used seeded
+  measurements. No deployment, physical actuation or field qualification.
+
 ## 0.11.0 flexible-load cost comparison, 2026-12-19
 
 - Windows Python 3.12 ran `python -B -m pytest -q -rs -p no:cacheprovider --tb=short`.

@@ -3,22 +3,22 @@
 from bisect import bisect_left
 from dataclasses import dataclass, replace
 from datetime import datetime
-from decimal import Decimal
+from decimal import Decimal, localcontext
 from enum import StrEnum
-from math import fsum, isfinite
-from typing import Protocol
+from math import fsum, isclose, isfinite
+from typing import Literal, Protocol
 
 from custom_components.effihavex_ai.ehx_core.contracts import required_text
 from custom_components.effihavex_ai.ehx_core.engineering import Unit, finite_decimal
 from custom_components.effihavex_ai.ehx_core.forecasts import ForecastSnapshot
 from custom_components.effihavex_ai.ehx_core.tariffs import (
-    CostProjection, GridEnergy, Settlement, SettlementRule, TariffSchedule, project_cost, settle,
+    TARIFF_DECIMAL_PRECISION, CostProjection, GridEnergy, Settlement, SettlementRule, TariffSchedule, project_cost, settle,
 )
 from custom_components.effihavex_ai.ehx_core.temporal import TimeInterval, as_utc
 
 from .digital_twin import BatteryModel, ElectricalInput, ElectricalStep, advance_electrical
 from .optimization import (
-    MAX_INTERVALS, OptimizationResult, PlanningInterval, S1Problem, SolveStatus, SolverSettings,
+    ENERGY_ABS_TOL, MAX_INTERVALS, OptimizationResult, PlanningInterval, S1Problem, SolveStatus, SolverSettings,
     solve_s1, validate_schedule,
 )
 
@@ -331,3 +331,128 @@ def backtest_s1(
         strategy, tuple(steps), bill, throughput, Decimal(str(throughput)) * settings.throughput_cost_per_kwh,
         fsum(step.realized.unserved_kwh for step in steps), stored_kwh, max(0.0, terminal - stored_kwh),
     )
+
+
+@dataclass(frozen=True, slots=True)
+class ReplayMetrics:
+    """Simulated monetary and engineering outcomes, with the original trace for auditing."""
+
+    replay: ReplayResult
+    total_cost: Decimal
+    pv_self_consumed_kwh: float
+    equivalent_cycles: float
+    battery_loss_kwh: float
+    forecast_samples: int
+    pv_mae_kw: float | None
+    load_mae_kw: float | None
+    fallback_steps: int
+    unserved_steps: int
+    comfort_violations: None = None  # The S1 electrical model has no thermal measurements.
+
+
+@dataclass(frozen=True, slots=True)
+class StrategyComparison:
+    """Differences are candidate minus reference. Savings have the opposite sign."""
+
+    strategy: Strategy
+    metrics: ReplayMetrics
+    savings: Decimal | None
+    excluded_reason: Literal["unserved_load", "terminal_shortfall", "unequal_terminal_energy"] | None
+    peak_difference_kw: Decimal
+    pv_difference_kwh: float
+    cycle_difference: float
+
+
+@dataclass(frozen=True, slots=True)
+class ReplayComparison:
+    reference: Strategy
+    results: tuple[StrategyComparison, ...]
+    evidence: Literal["simulated"] = "simulated"
+    schema_version: int = 1
+
+
+def _metrics(
+    replay: ReplayResult, battery: BatteryModel, settings: ReplaySettings,
+    actuals: tuple[ElectricalInput, ...], vintages: dict[str, ForecastVintage],
+) -> ReplayMetrics:
+    """Score only the two forecast IDs used at each decision, after the replay ends."""
+    pv_errors: list[float] = []
+    load_errors: list[float] = []
+    fallback = 0
+    for step, observed in zip(replay.steps, actuals, strict=True):
+        decision = step.decision
+        if decision.reason not in (DecisionReason.IDLE, DecisionReason.SELF_CONSUMPTION, DecisionReason.OPTIMIZED):
+            fallback += 1
+        if not decision.forecast_ids:
+            continue
+        for identity, signal, value, errors in zip(
+            decision.forecast_ids, (settings.pv_signal, settings.load_signal),
+            (observed.pv_kw, observed.load_kw), (pv_errors, load_errors), strict=True,
+        ):
+            selected = _forecast_powers(
+                (vintages[identity],), signal, settings.configuration_revision, (decision.interval,),
+            )
+            if selected is None:
+                raise ValueError("the replayed forecast was unavailable at the decision boundary")
+            errors.append(abs(selected[1][0] - value))
+
+    # Attribute generated PV to local served demand and charging first. A battery
+    # exporting stored energy cannot cause negative or repeated PV consumption.
+    points = tuple(step.realized for step in replay.steps)
+    used = fsum(max(0.0, min(p.pv_kwh - p.curtailed_kwh, p.load_kwh - p.unserved_kwh + p.charge_kwh))
+                for p in points)
+    cell_throughput = fsum(
+        p.charge_kwh * battery.charge_efficiency + p.discharge_kwh / battery.discharge_efficiency
+        for p in points
+    )
+    return ReplayMetrics(
+        replay, replay.bill.amount_due + replay.battery_throughput_cost, used,
+        cell_throughput / (2 * battery.capacity_kwh), fsum(p.battery_loss_kwh for p in points),
+        len(pv_errors), fsum(pv_errors) / len(pv_errors) if pv_errors else None,
+        fsum(load_errors) / len(load_errors) if load_errors else None, fallback,
+        sum(p.unserved_kwh > ENERGY_ABS_TOL for p in points),
+    )
+
+
+def _difference(metrics: ReplayMetrics, reference: ReplayMetrics) -> StrategyComparison:
+    replay, baseline = metrics.replay, reference.replay
+    # Do not reward shedding load, consuming reserves or leaving the next period
+    # with a different end state. Never monetize an assumed terminal energy value.
+    reason = None
+    if max(replay.unserved_kwh, baseline.unserved_kwh) > ENERGY_ABS_TOL:
+        reason = "unserved_load"
+    elif max(replay.terminal_shortfall_kwh, baseline.terminal_shortfall_kwh) > ENERGY_ABS_TOL:
+        reason = "terminal_shortfall"
+    elif not isclose(replay.terminal_kwh, baseline.terminal_kwh, rel_tol=0.0, abs_tol=ENERGY_ABS_TOL):
+        reason = "unequal_terminal_energy"
+    return StrategyComparison(
+        replay.strategy, metrics, None if reason else reference.total_cost - metrics.total_cost, reason,
+        replay.bill.peak_kw - baseline.bill.peak_kw, metrics.pv_self_consumed_kwh - reference.pv_self_consumed_kwh,
+        metrics.equivalent_cycles - reference.equivalent_cycles,
+    )
+
+
+def compare_s1(
+    battery: BatteryModel, initial_kwh: float, actuals: tuple[ElectricalInput, ...],
+    forecasts: tuple[ForecastVintage, ...], tariffs: tuple[TariffVintage, ...],
+    final_tariff: TariffVintage, settings: ReplaySettings, *, reference: Strategy,
+    strategies: tuple[Strategy, ...] = tuple(Strategy), planner: Planner = solve_s1,
+) -> ReplayComparison:
+    """Replay distinct strategies on the same chronology, battery, settlement and degradation assumptions."""
+    if not isinstance(strategies, tuple) or not 2 <= len(strategies) <= len(Strategy):
+        raise ValueError("select at least two distinct replay strategies")
+    reference = Strategy(reference)
+    selected = tuple(Strategy(value) for value in strategies)
+    if reference not in selected or len(set(selected)) != len(selected):
+        raise ValueError("select distinct strategies including the reference")
+    # A final settlement vintage is never inserted into the historical planning feed.
+    with localcontext(prec=TARIFF_DECIMAL_PRECISION):
+        traces = tuple(backtest_s1(
+            battery, initial_kwh, actuals, forecasts, tariffs, final_tariff, settings,
+            strategy=strategy, planner=planner,
+        ) for strategy in selected)
+        vintages = {v.snapshot.snapshot_id: v for v in forecasts}
+        summaries = {trace.strategy: _metrics(trace, battery, settings, actuals, vintages) for trace in traces}
+        return ReplayComparison(reference, tuple(
+            _difference(summaries[strategy], summaries[reference]) for strategy in selected
+        ))

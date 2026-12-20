@@ -11,7 +11,7 @@ from homeassistant.util.hass_dict import HassKey
 
 from .const import DOMAIN
 from .forecast_runtime import ForecastUnavailable, StaleForecastSettings
-from .timeline_runtime import TimelineRequest
+from .timeline_runtime import ScheduleRequest, TimelineRequest
 
 _REGISTERED = HassKey[bool](f"{DOMAIN}.timeline_commands")
 
@@ -25,6 +25,22 @@ _REGISTERED = HassKey[bool](f"{DOMAIN}.timeline_commands")
 @websocket_api.require_admin
 @websocket_api.async_response
 async def _compare(hass: HomeAssistant, connection: websocket_api.ActiveConnection, message: dict[str, Any]) -> None:
+    await _dispatch(hass, connection, message, multi=False)
+
+
+@websocket_api.websocket_command({
+    "type": f"{DOMAIN}/timeline/plan",
+    probatio.Required("settings"): dict,
+})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def _plan(hass: HomeAssistant, connection: websocket_api.ActiveConnection, message: dict[str, Any]) -> None:
+    await _dispatch(hass, connection, message, multi=True)
+
+
+async def _dispatch(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, message: dict[str, Any], *, multi: bool,
+) -> None:
     timeline = next((
         entry.runtime_data.timeline for entry in hass.config_entries.async_entries(DOMAIN)
         if entry.state is ConfigEntryState.LOADED
@@ -33,7 +49,9 @@ async def _compare(hass: HomeAssistant, connection: websocket_api.ActiveConnecti
         connection.send_error(message["id"], "unavailable", "EffiHavex has no loaded configuration")
         return
     try:
-        request = TimelineRequest(message["power_kw"], message["duration_hours"], message["horizon_hours"])
+        request = ScheduleRequest(message["settings"]) if multi else TimelineRequest(
+            message["power_kw"], message["duration_hours"], message["horizon_hours"],
+        )
         result = await timeline.async_compare(request)
     except StaleForecastSettings as error:
         connection.send_error(message["id"], "stale_configuration", str(error))
@@ -49,4 +67,5 @@ async def _compare(hass: HomeAssistant, connection: websocket_api.ActiveConnecti
 def async_register_timeline_commands(hass: HomeAssistant) -> None:
     if _REGISTERED not in hass.data:
         websocket_api.async_register_command(hass, _compare)
+        websocket_api.async_register_command(hass, _plan)
         hass.data[_REGISTERED] = True

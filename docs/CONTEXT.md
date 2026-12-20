@@ -1,5 +1,10 @@
 # EffiHavex AI resume context
 
+Source batch after upload-5 follows the [multi-stage directive](spec/MULTI_STAGE_ACCELERATED_DEVELOPMENT.md).
+WP6 adds multi-load constraints, joint worker dispatch and an opt-in
+non-actuating Shadow journal. Next implement WP7 laboratory modules and
+WP8 resource diagnostics. Keep the last installable version until packaging.
+
 Product and integration **0.11.0**. Engine **0.4.6**, compute API **1**, wire
 schema **1**, build **dev-0.11.0**. The Home Assistant 2026.12.2 harness is
 the compatibility baseline. This is a local, non-actuating development

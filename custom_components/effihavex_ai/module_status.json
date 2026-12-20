@@ -100,23 +100,23 @@
   "modules": [
     {
       "build_id": "dev-0.11.0",
-      "feature_level": "S1 LP/MILP and S2 MILP planning",
+      "feature_level": "Constrained native load planner and S1/S2 joint MILP with flexible demand",
       "id": "EHX-201",
       "implementation_status": "BASELINE",
       "implemented_requirements": [
         "S1 LP/MILP and S2 MILP planning",
-        "Bounded single-load cost comparison across published power and price windows"
+        "Bounded single-load cost comparison across published power and price windows",
+        "Constrained native load planner and S1/S2 joint MILP with flexible demand"
       ],
-      "last_validation": "test_optimization.py",
+      "last_validation": "test_joint_dispatch.py",
       "limitations": [
-        "S2 wall-time target and S3 optimizer"
+        "S3 two-zone solver and target performance"
       ],
       "missing_requirements": [
-        "S2 wall-time target and S3 optimizer"
+        "S3 two-zone solver and target performance"
       ],
       "required_dependencies": [
-        "SciPy worker for offline LP/MILP only",
-        "Native cost comparison uses the shared standard library domain"
+        "Native profiles and the optional SciPy worker for joint dispatch"
       ],
       "test_debt": [
         "Target deployment or advanced scope"
@@ -452,26 +452,27 @@
     },
     {
       "build_id": "dev-0.11.0",
-      "feature_level": "Shadow control boundary and independent read-only advisory",
+      "feature_level": "Opt-in Shadow journal with separate meter and frozen tariff comparison",
       "id": "EHX-216",
-      "implementation_status": "STUB",
+      "implementation_status": "BASELINE",
       "implemented_requirements": [
-        "Shadow control boundary and independent read-only advisory"
+        "Shadow control boundary and independent read-only advisory",
+        "Opt-in Shadow journal with separate meter and frozen tariff comparison"
       ],
-      "last_validation": "test_foundation.py",
+      "last_validation": "test_ha_shadow.py",
       "limitations": [
-        "Operational shadow schedule evaluation"
+        "Field qualification and multi-device outcomes"
       ],
       "missing_requirements": [
-        "Operational shadow schedule evaluation"
+        "Field qualification and multi-device outcomes"
       ],
       "required_dependencies": [
-        "EHX-201, EHX-215"
+        "Recorder and three distinct power meters"
       ],
       "test_debt": [
         "Target deployment or advanced scope"
       ],
-      "validation_status": "UNIT TESTED"
+      "validation_status": "INTEGRATION TESTED"
     },
     {
       "build_id": "dev-0.11.0",
@@ -871,23 +872,23 @@
     },
     {
       "build_id": "dev-0.11.0",
-      "feature_level": "Flexible-load start comparison in Strategy Studio, offline solver and replay",
+      "feature_level": "Multi-load comparison, independent feasibility checks and measured Shadow outcomes",
       "id": "WP6",
       "implementation_status": "BASELINE",
       "implemented_requirements": [
         "Offline solver and S1 replay with live explanations",
-        "Cost timeline with hourly gaps, publication evidence and expiry"
+        "Cost timeline with hourly gaps, publication evidence and expiry",
+        "Multi-load comparison, independent feasibility checks and measured Shadow outcomes"
       ],
       "last_validation": "test_ha_integration.py",
       "limitations": [
-        "One uninterrupted load, fixed hourly power, incremental energy cost only"
+        "Live worker scheduling, two-zone S3 and qualified operating constraints"
       ],
       "missing_requirements": [
-        "Multi-objective strategy editing, constrained schedules and qualified Shadow Mode"
+        "Live worker scheduling, two-zone S3 and qualified operating constraints"
       ],
       "required_dependencies": [
-        "EHX-201, EHX-202, EHX-204, EHX-211",
-        "Recorder and a saved tariff for Strategy Studio"
+        "EHX-201, EHX-202, EHX-204, EHX-211, EHX-216"
       ],
       "test_debt": [
         "Target deployment or advanced scope"
@@ -1117,10 +1118,10 @@
       "reason": "panel_view_pending"
     },
     {
-      "available": false,
+      "available": true,
       "id": "safety-shadow",
       "module_id": "SAFETY",
-      "reason": "panel_view_pending"
+      "reason": null
     },
     {
       "available": false,

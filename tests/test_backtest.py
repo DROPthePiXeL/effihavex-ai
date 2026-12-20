@@ -8,7 +8,7 @@ from custom_components.effihavex_ai.ehx_core import Quantity, TimeInterval, Unit
 from custom_components.effihavex_ai.ehx_core.forecasts import ForecastPoint, ForecastSnapshot
 from custom_components.effihavex_ai.ehx_core.tariffs import PriceWindow, SettlementRule, TariffSchedule
 from ehx_worker.backtest import (
-    DecisionReason, ForecastVintage, ReplaySettings, Strategy, TariffVintage, backtest_s1,
+    DecisionReason, ForecastVintage, ReplaySettings, Strategy, TariffVintage, backtest_s1, compare_s1,
 )
 from ehx_worker.digital_twin import BatteryModel, ElectricalInput
 from ehx_worker.optimization import OptimizationResult, ScheduledInterval, SolveStatus
@@ -216,3 +216,68 @@ def test_actual_solver_replans_and_outperforms_battery_idle_with_same_terminal_s
     assert [step.decision.reason for step in controlled.steps] == [DecisionReason.OPTIMIZED] * 2
     assert controlled.steps[0].realized.stored_kwh == 1
     assert controlled.steps[1].realized.grid_import_kwh == 0
+
+
+def test_comparison_settles_identical_prices_and_scores_selected_forecasts_only():
+    intervals = _timeline()
+    tariff = _tariff(intervals, ("0.10", "0.60"), export="0.10", available=START + 3 * HOUR)
+    observed = (ElectricalInput(intervals[0], 2, 1, 3, 2), ElectricalInput(intervals[1], 0, 1, 3, 2))
+    forecasts = (
+        _forecast("load", intervals, 1000),
+        _forecast("pv", intervals, 3000),
+        _forecast("pv", intervals[1:], 0, issue=START + HOUR, available=START + HOUR, label="updated"),
+        _forecast("pv", intervals[1:], 5000, issue=START + HOUR, available=START + 2 * HOUR, label="late"),
+    )
+    settings = replace(SETTINGS, grid_export_limit_kw=2, throughput_cost_per_kwh=Decimal("0.02"))
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("the final settlement schedule leaked to the planning feed")
+
+    report = compare_s1(BATTERY, 0, observed, forecasts, (), tariff, settings, reference=Strategy.IDLE,
+                        planner=forbidden)
+    assert report.reference is Strategy.IDLE and report.evidence == "simulated"
+    idle, pv, mpc = report.results
+    assert idle.metrics.total_cost == Decimal("0.50") and idle.savings == 0
+    assert idle.metrics.pv_mae_kw is None and idle.metrics.forecast_samples == 0
+    assert pv.metrics.total_cost == Decimal("0.04") and pv.savings == Decimal("0.46")
+    assert pv.peak_difference_kw == -1 and pv.pv_difference_kwh == 1
+    assert pv.cycle_difference == 1 and pv.metrics.battery_loss_kwh == 0
+    assert pv.metrics.forecast_samples == 2 and pv.metrics.pv_mae_kw == 0.5 and pv.metrics.load_mae_kw == 0
+    assert pv.metrics.comfort_violations is None
+    assert mpc.metrics.fallback_steps == 2 and mpc.savings == 0
+    assert all(step.decision.reason is DecisionReason.FALLBACK_TARIFF for step in mpc.metrics.replay.steps)
+    reverse = compare_s1(
+        BATTERY, 0, observed, forecasts, (), tariff, settings, reference=Strategy.SELF_CONSUMPTION,
+        strategies=(Strategy.IDLE, Strategy.SELF_CONSUMPTION),
+    )
+    assert reverse.results[0].savings == -pv.savings
+
+
+def test_comparison_never_credits_missing_service_or_unequal_terminal_energy():
+    intervals = _timeline(1)
+    tariff = _tariff(intervals, ("0.50",))
+    strategies = (Strategy.IDLE, Strategy.SELF_CONSUMPTION)
+
+    def compare(observed, pv, initial):
+        forecasts = (_forecast("pv", intervals, pv), _forecast("load", intervals, 1000))
+        return compare_s1(
+            BATTERY, initial, (observed,), forecasts, (tariff,), tariff, SETTINGS,
+            strategies=strategies, reference=Strategy.IDLE,
+        ).results[1]
+
+    deficit = compare(ElectricalInput(intervals[0], 0, 1, 0, 0), 0, 0)
+    assert deficit.metrics.unserved_steps == 1 and deficit.excluded_reason == "unserved_load"
+    drawdown = compare(ElectricalInput(intervals[0], 0, 1, 1, 0), 0, 1)
+    assert drawdown.excluded_reason == "terminal_shortfall"
+    surplus = compare(ElectricalInput(intervals[0], 2, 1, 1, 0), 2000, 0)
+    assert surplus.excluded_reason == "unequal_terminal_energy"
+    assert all(item.savings is None for item in (deficit, drawdown, surplus))
+
+
+def test_comparison_requires_distinct_strategies_including_reference():
+    intervals = _timeline()
+    tariff = _tariff(intervals, ("1", "1"))
+    for selected in ((Strategy.IDLE,), (Strategy.IDLE, Strategy.IDLE), (Strategy.SELF_CONSUMPTION, Strategy.MPC)):
+        with pytest.raises(ValueError):
+            compare_s1(BATTERY, 0, _actuals(intervals), (), (), tariff, SETTINGS,
+                       reference=Strategy.IDLE, strategies=selected)

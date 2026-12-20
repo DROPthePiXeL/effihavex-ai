@@ -2,6 +2,10 @@ const COMMAND = "effihavex_ai/advisory/";
 const TARIFF_COMMAND = "effihavex_ai/tariff/";
 const FORECAST_COMMAND = "effihavex_ai/forecast/";
 const TIMELINE_COMMAND = "effihavex_ai/timeline/compare";
+const PLAN_COMMAND = "effihavex_ai/timeline/plan";
+const PLAN_WEIGHTS = ["cost", "pv", "independence", "peak", "comfort"];
+const PLAN_OBJECTIVES = [...PLAN_WEIGHTS, "battery", "balanced"];
+const PLAN_LIMIT = 8;
 const DEVELOPMENT_COMMAND = "effihavex_ai/development/diagnostics";
 const ELEMENT_PREFIX = "effihavex-advisory-panel";
 const SETTING_LABELS = {
@@ -32,7 +36,10 @@ const VIEW_GROUPS = {
 };
 const VIEWS = Object.fromEntries(Object.entries(VIEW_GROUPS).flatMap(([group, { views }]) => views.map((view) => [view, group])));
 const DATA_VIEWS = new Set(["overview", "energy-flow", "data-quality", "optimize", "strategy-studio", "decision-history"]);
-const WORKING_VIEWS = new Set([...DATA_VIEWS, "forecasts", "tariffs", "diagnostics", "system"]);
+const LAZY_VIEWS = Object.freeze({
+  "safety-shadow": "shadow.js",
+});
+const WORKING_VIEWS = new Set([...DATA_VIEWS, ...Object.keys(LAZY_VIEWS), "forecasts", "tariffs", "diagnostics", "system"]);
 const FORECAST_TARGETS = { pv: "forecastPV", base_load: "forecastBaseLoad" };
 const FORECAST_SETTINGS = { pv_entity_id: "pv", base_load_entity_id: "base_load" };
 const FORECAST_STATUSES = new Set(["not_configured", "source_unavailable", "insufficient_history", "recorder_unavailable",
@@ -58,7 +65,7 @@ const SOURCE_ROLES = {
 const ROUTE_PREFIX = "#ehx/";
 const REQUEST_LIMIT = 40;
 const REQUEST_COMMANDS = new Set([
-  TIMELINE_COMMAND,
+  TIMELINE_COMMAND, PLAN_COMMAND,
   ...["dashboard", "discovery", "evaluate", "history", "preview", "configure", "record", "stop", "resume"].map((command) => COMMAND + command),
   ...["dashboard", "preview", "configure", "forecast"].map((command) => TARIFF_COMMAND + command), DEVELOPMENT_COMMAND,
   ...["dashboard", "configure", "generate"].map((command) => FORECAST_COMMAND + command),
@@ -353,6 +360,33 @@ const LANG = {
     timeline_no_valid_start: "Nie udało się wycenić żadnego terminu. Sprawdź przyczyny w tabeli.",
     timeline_forecast_gap: "Brak prognozy", timeline_import_price_gap: "Brak ceny zakupu",
     timeline_export_price_gap: "Brak ceny sprzedaży", timeline_tariff_gap: "Brak stawki w taryfie",
+    planSimple: "Jeden odbiornik", planMany: "Plan wielu odbiorników", planGoal: "Cel", planResolution: "Krok (min)",
+    planLoadCap: "Limit poboru budynku (kW)", planImport: "Limit importu (kW)", planExport: "Limit eksportu (kW)",
+    planSite: "Ustawienia instalacji", planStart: "Początek planu", planFinish: "Koniec planu",
+    planUnconfirmed: "Brak potwierdzenia spełnienia ograniczeń. Plan został ukryty.",
+    planPriorityHelp: "Wyższy priorytet premiuje wcześniejsze zakończenie pracy w ocenie komfortu. Ograniczenia obowiązują dla każdego celu.",
+    planCosts: "Koszt dodatkowy", planLoadError: "Sprawdź dane odbiornika",
+    planGridHelp: "Limit poboru obejmuje obciążenie bazowe. Podaj limity w kW. Zero oznacza zakaz importu lub eksportu.",
+    planHelp: "Wprowadź limity swojej instalacji i czas pracy każdego odbiornika. Plan jest szacunkiem. Program nie wyśle poleceń do urządzeń.",
+    planTimes: "Podaj czasy w minutach od następnej pełnej godziny, zgodnie z wybranym krokiem. Przedział 0-120 oznacza pierwsze dwie godziny.",
+    planWeights: "Wagi celów od 0 do 100", planAdd: "Dodaj odbiornik", planRemove: "Usuń odbiornik",
+    planLoad: "Odbiornik", planName: "Nazwa", planRated: "Moc znamionowa (kW)", planPower: "Moc pracy (kW)",
+    planDuration: "Czas pracy (min)", planEarliest: "Najwcześniejszy start (min)", planLatest: "Koniec najpóźniej (min)",
+    planPriority: "Priorytet (10 najwyższy)", planEnergy: "Minimum energii w planie (kWh)",
+    planMore: "Okna pracy i przerwy", planAllow: "Dozwolone okna", planForbid: "Wykluczone okna",
+    planWindows: "Oddziel przedziały przecinkiem. Puste pole nie wprowadza ograniczeń.",
+    planInterruptible: "Można przerywać pracę", planRun: "Minimum ciągłej pracy (min)", planDown: "Minimalna przerwa (min)",
+    planCompare: "Porównaj strategie", planCalculating: "Wyszukiwanie harmonogramów…",
+    planInvalid: "Sprawdź moce, limity, przedziały i zgodność czasów z krokiem obliczeń.",
+    planReady: "Plan spełnia ograniczenia", planFallback: "Plan zastępczy spełnia ograniczenia. Może istnieć lepszy wynik.",
+    planUnknown: "Nie znaleziono potwierdzonego planu.", planRuns: "Proponowane godziny pracy",
+    planVariants: "Porównanie strategii", planEvaluated: "Sprawdzone warianty", planPeak: "Szczyt importu",
+    planSaving: "Różnica kosztu względem najwcześniejszego planu", planCostHelp: "Porównujemy dodatkowy koszt pracy odbiorników. Model zakłada, że akumulator pozostaje bezczynny. Rzeczywista produkcja i pobór mogą odbiegać od prognoz.",
+    goal_cost: "Najniższy koszt", goal_pv: "Autokonsumpcja PV", goal_independence: "Samowystarczalność",
+    goal_peak: "Ograniczenie szczytu", goal_comfort: "Komfort i priorytety", goal_balanced: "Własne wagi",
+    goal_battery: "Ochrona akumulatora", goal_earliest: "Najwcześniejszy plan",
+    plan_deadline: "Upłynął czas obliczeń.", plan_search_limit: "Osiągnięto limit przeszukiwania.",
+    plan_infeasible: "Brak rozwiązania dla tych ograniczeń.", plan_validation_failed: "Nie udało się potwierdzić zgodności planu.",
     safetyHelp: "Programowe zatrzymanie wstrzymuje rekomendacje. Urządzeniami sterujesz w Home Assistant.",
     advisoryOnly: "Wyłącznie rekomendacje", stopped: "Rekomendacje wstrzymane", stop: "Wstrzymaj rekomendacje", resume: "Wznów rekomendacje",
     stopHelp: "Wstrzymano publikowanie nowych rekomendacji.", resumed: "Wznowiono rekomendacje.",
@@ -551,6 +585,33 @@ const LANG = {
     timeline_no_valid_start: "Every start time has missing data. See the table for details.",
     timeline_forecast_gap: "Missing forecast", timeline_import_price_gap: "Missing import rate",
     timeline_export_price_gap: "Missing export rate", timeline_tariff_gap: "Missing tariff rate",
+    planSimple: "Single load", planMany: "Multi-load plan", planGoal: "Objective", planResolution: "Step (min)",
+    planLoadCap: "Site demand limit (kW)", planImport: "Import limit (kW)", planExport: "Export limit (kW)",
+    planSite: "Installation settings", planStart: "Plan start", planFinish: "End of plan",
+    planUnconfirmed: "Constraints could not be verified. The schedule has been hidden.",
+    planPriorityHelp: "Higher priority rewards earlier completion in the comfort score. Constraints apply to every objective.",
+    planCosts: "Additional cost", planLoadError: "Check the load settings",
+    planGridHelp: "Site demand includes the base load. Enter limits in kW. Zero prohibits imports or exports.",
+    planHelp: "Enter installation limits and operating times for each load. The plan is an estimate. No device commands are sent.",
+    planTimes: "Use minutes from the next full hour in multiples of the selected step. The interval 0-120 covers the first two hours.",
+    planWeights: "Objective weights from 0 to 100", planAdd: "Add load", planRemove: "Remove load",
+    planLoad: "Load", planName: "Name", planRated: "Rated power (kW)", planPower: "Operating power (kW)",
+    planDuration: "Duration (min)", planEarliest: "Earliest start (min)", planLatest: "Latest finish (min)",
+    planPriority: "Priority (10 highest)", planEnergy: "Minimum plan energy (kWh)",
+    planMore: "Operating windows and breaks", planAllow: "Allowed windows", planForbid: "Excluded windows",
+    planWindows: "Separate intervals with commas. Leave blank for no restrictions.",
+    planInterruptible: "Allow interruptions", planRun: "Minimum run (min)", planDown: "Minimum break (min)",
+    planCompare: "Compare strategies", planCalculating: "Searching for schedules…",
+    planInvalid: "Check power, limits, window boundaries and alignment with the calculation step.",
+    planReady: "Plan meets the constraints", planFallback: "Alternative plan meets the constraints. A better result may exist.",
+    planUnknown: "No validated plan found.", planRuns: "Proposed operating times",
+    planVariants: "Strategy comparison", planEvaluated: "Options checked", planPeak: "Peak import",
+    planSaving: "Cost difference from the earliest plan", planCostHelp: "We compare additional load costs with the battery held idle. Actual generation and consumption may differ from forecasts.",
+    goal_cost: "Lowest cost", goal_pv: "PV self-consumption", goal_independence: "Self-sufficiency",
+    goal_peak: "Peak shaving", goal_comfort: "Comfort and priorities", goal_balanced: "Custom weights",
+    goal_battery: "Battery preservation", goal_earliest: "Earliest plan",
+    plan_deadline: "Calculation deadline reached.", plan_search_limit: "Search limit reached.",
+    plan_infeasible: "No schedule meets these constraints.", plan_validation_failed: "Schedule validation failed.",
     safetyHelp: "The software stop suspends recommendations. You control devices through Home Assistant.",
     advisoryOnly: "Recommendations only", stopped: "Recommendations suspended", stop: "Suspend recommendations", resume: "Resume recommendations",
     stopHelp: "Publishing of new recommendations is suspended.", resumed: "Recommendations resumed.",
@@ -639,6 +700,109 @@ function validTimeline(report, fields) {
     && (candidates[0].reason ? savings === null : decimal(savings) && Number(savings) >= 0);
 }
 
+function planWindows(value, step, end) {
+  if (!value.trim()) return [];
+  const windows = value.split(",");
+  if (windows.length > 24) throw new RangeError();
+  return windows.map((pair) => {
+    const match = pair.trim().match(/^(\d{1,4})\s*[-–]\s*(\d{1,4})$/);
+    if (!match) throw new RangeError();
+    const [a, b] = match.slice(1).map(Number);
+    if (a % step || b % step || a >= b || b > end) throw new RangeError();
+    return [a, b];
+  });
+}
+
+function planFields(site, rows) {
+  const integer = (raw, min, max, step = 1) => {
+    const n = Number(raw);
+    if (!/^\d{1,4}$/.test(raw) || n < min || n > max || n % step) throw new RangeError();
+    return n;
+  };
+  const decimal = (raw, min = 0, max = 10_000) => {
+    const value = raw.trim().replace(",", ".");
+    if (!/^\d{1,6}(?:\.\d{1,3})?$/.test(value) || Number(value) < min || Number(value) > max) throw new RangeError();
+    return String(Number(value));
+  };
+  let rowIndex = -1;
+  try {
+    const horizon = integer(site.horizon_hours, 1, 24), end = horizon * 60;
+    const step = Number(site.step_minutes);
+    if (![15, 30, 60].includes(step) || !PLAN_OBJECTIVES.includes(site.objective)
+        || !rows.length || rows.length > PLAN_LIMIT) throw new RangeError();
+    const weights = Object.fromEntries(PLAN_WEIGHTS.map((goal) => [goal,
+      site.objective === "balanced" ? integer(site["weight_" + goal], 0, 100) : 1]));
+    if (!Object.values(weights).some(Boolean)) throw new RangeError();
+    const settings = { horizon_hours: horizon, step_minutes: step, objective: site.objective, weights,
+      max_load_kw: decimal(site.max_load_kw, 0.001), import_limit_kw: decimal(site.import_limit_kw),
+      export_limit_kw: decimal(site.export_limit_kw) };
+    settings.loads = rows.map((row, i) => {
+      rowIndex = i;
+      const name = row.name.trim();
+      const rated = decimal(row.rated_kw, 0.001);
+      const duration = integer(row.duration_minutes, step, end, step);
+      const earliest = integer(row.earliest_minute, 0, end - duration, step);
+      const latest = integer(row.latest_minute || String(end), earliest + duration, end, step);
+      if (!name || name.length > 80) throw new RangeError();
+      return {
+        id: "load_" + (i + 1), name, rated_kw: rated, power_kw: decimal(row.power_kw, 0.001, Number(rated)),
+        duration_minutes: duration, earliest_minute: earliest, latest_minute: latest,
+        allowed: planWindows(row.allowed, step, end), forbidden: planWindows(row.forbidden, step, end),
+        priority: integer(row.priority, 1, 10), daily_kwh: decimal(row.daily_kwh, 0, 240_000),
+        interruptible: row.interruptible,
+        min_run_minutes: row.interruptible ? integer(row.min_run_minutes || String(step), step, duration, step) : duration,
+        min_down_minutes: row.interruptible ? integer(row.min_down_minutes, 0, end, step) : 0,
+      };
+    });
+    return { settings };
+  } catch {
+    return { error: "planInvalid", rowIndex };
+  }
+}
+
+function validPlan(report, settings) {
+  if (report?.schema_version !== 1) return false;
+  const { plan } = report;
+  if (plan === null) return TIMELINE_BLOCKERS.has(report.reason);
+  const first = Date.parse(report.expires_at), issued = Date.parse(report.issued_at);
+  if (plan?.schema_version !== 1 || plan.objective !== settings.objective || report.reason !== null
+      || !(issued <= Date.parse(report.as_of) && Date.parse(report.as_of) < first)
+      || first !== (Math.floor(issued / HOUR_MS) + 1) * HOUR_MS || !/^[A-Z]{3}$/.test(report.currency)
+      || typeof report.profile_name !== "string" || !Array.isArray(plan.runs) || !Array.isArray(plan.alternatives)
+      || !Number.isInteger(plan.evaluated) || plan.evaluated < 0) return false;
+  const limited = ["deadline", "search_limit"].includes(plan.reason) || TIMELINE_GAPS.has(plan.reason);
+  if (plan.status === "unavailable") return !plan.runs.length && !plan.validated
+    && (limited || ["infeasible", "validation_failed"].includes(plan.reason));
+  const amount = (v) => typeof v === "string" && /^-?\d+(?:\.\d+)?$/.test(v) && Number.isFinite(Number(v));
+  const metrics = (item) => amount(item?.cost) && [item.grid_kwh, item.pv_kwh, item.peak_kw]
+    .every((v) => amount(v) && Number(v) >= 0);
+  if (plan.validated !== true || !metrics(plan) || !(plan.savings === null || amount(plan.savings))
+      || !(plan.status === "ready" && plan.optimal === true && plan.reason === null
+        || plan.status === "fallback" && plan.optimal === false && limited)
+      || plan.runs.length > PLAN_LIMIT * 96 || !plan.alternatives.length || plan.alternatives.length > PLAN_OBJECTIVES.length + 1
+      || !plan.alternatives.every((item) => metrics(item) && (item.objective === "earliest" || PLAN_OBJECTIVES.includes(item.objective)))) return false;
+  const runs = new Map(settings.loads.map((load) => [load.id, []]));
+  for (const run of plan.runs) {
+    if (!runs.has(run?.id) || !amount(run.power_kw)) return false;
+    runs.get(run.id).push(run);
+  }
+  // Reject malformed or unrelated results before displaying any proposed times.
+  return settings.loads.every((load) => {
+    let minutes = 0, previous = null;
+    const blocks = runs.get(load.id).sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
+    if (!load.interruptible && blocks.length !== 1) return false;
+    for (const block of blocks) {
+      const start = (Date.parse(block.start) - first) / 60000, end = (Date.parse(block.end) - first) / 60000;
+      if (!Number.isInteger(start) || !Number.isInteger(end) || start % settings.step_minutes || end % settings.step_minutes
+          || start < load.earliest_minute || end > load.latest_minute || end - start < load.min_run_minutes
+          || (previous !== null && start - previous < load.min_down_minutes) || Number(block.power_kw) !== Number(load.power_kw)) return false;
+      minutes += end - start;
+      previous = end;
+    }
+    return minutes === load.duration_minutes;
+  });
+}
+
 class EffiHavexAdvisoryPanel extends HTMLElement {
   constructor() {
     super();
@@ -711,6 +875,7 @@ class EffiHavexAdvisoryPanel extends HTMLElement {
   }
 
   disconnectedCallback() {
+    this._disposeFeature();
     window.removeEventListener("hashchange", this._restoreView);
     window.removeEventListener("popstate", this._restoreView);
     document.removeEventListener("visibilitychange", this._refreshMeasurements);
@@ -886,6 +1051,11 @@ class EffiHavexAdvisoryPanel extends HTMLElement {
               </section>
             </div>
             <div class="body" id="view-strategy-studio" hidden>
+              <div id="plan-modes" role="group" aria-label="${t("strategy-studio")}">
+                <button id="plan-simple" aria-pressed="true" aria-controls="plan-single">${t("planSimple")}</button>
+                <button id="plan-many" aria-pressed="false" aria-controls="plan-advanced">${t("planMany")}</button>
+              </div>
+              <div id="plan-single" class="body">
               <section class="card compact" aria-labelledby="timeline-title">
                 <h2 id="timeline-title">${t("timelineTitle")}</h2>
                 <p id="timeline-help" class="muted">${t("timelineHelp")}</p>
@@ -921,6 +1091,8 @@ class EffiHavexAdvisoryPanel extends HTMLElement {
                   </div>
                 </section>
               </div>
+              </div>
+              ${this._planForm(t)}
             </div>
             <div class="body" id="view-forecasts" hidden>
               <section class="card compact" aria-labelledby="forecast-sources-title">
@@ -1110,6 +1282,7 @@ class EffiHavexAdvisoryPanel extends HTMLElement {
                 </section>
               </div>
             </div>
+            <div class="body" id="view-feature" hidden></div>
             <div class="body" id="view-unavailable" hidden>
               <section class="card compact" aria-labelledby="availability-heading">
                 <h2 id="availability-heading">${t("viewUnavailable")}</h2>
@@ -1162,7 +1335,8 @@ class EffiHavexAdvisoryPanel extends HTMLElement {
     }
     this._element("evaluate").addEventListener("click", () => this._send("evaluate"));
     this._element("refresh").addEventListener("click", () => {
-      if (this._view === "tariffs") this._sendTariff("dashboard");
+      if (LAZY_VIEWS[this._view]) this._openFeature();
+      else if (this._view === "tariffs") this._sendTariff("dashboard");
       else if (this._view === "forecasts") this._sendForecast("dashboard");
       else if (this._view === "diagnostics" || !WORKING_VIEWS.has(this._view)) this._sendDevelopment();
       else this._load();
@@ -1189,6 +1363,7 @@ class EffiHavexAdvisoryPanel extends HTMLElement {
     this._element("settings").addEventListener("input", invalidateDraft);
     this._element("settings").addEventListener("change", invalidateDraft);
     this._element("settings").addEventListener("submit", (event) => this._previewSettings(event));
+    this._setupPlan();
     this._element("timeline-form").addEventListener("input", () => {
       if (!this._timelineBlocked) this._clearTimeline();
     });
@@ -1237,6 +1412,43 @@ class EffiHavexAdvisoryPanel extends HTMLElement {
     this._setPreview(null);
   }
 
+  _disposeFeature() {
+    this._feature?.abort();
+    this._feature = null;
+    const root = this._element("view-feature");
+    if (root) { root.hidden = true; root.replaceChildren(); }
+  }
+
+  async _openFeature() {
+    this._disposeFeature();
+    const view = this._view;
+    if (!Object.hasOwn(LAZY_VIEWS, view) || !this._dashboard || this._hass?.user?.is_admin !== true) return;
+    this._feature = new AbortController();
+    const { signal } = this._feature;
+    const target = this._element("view-feature");
+    const root = document.createElement("div");
+    root.className = "body";
+    target.hidden = false;
+    target.replaceChildren(root);
+    root.textContent = this._language === "pl" ? "Wczytywanie…" : "Loading…";
+    const call = async (command, fields = {}) => {
+      if (signal.aborted || this._hass?.user?.is_admin !== true || !this.isConnected) throw new Error("inactive");
+      const reply = await this._callTimed("effihavex_ai/" + command, fields);
+      if (signal.aborted) throw new Error("inactive");
+      return reply;
+    };
+    try {
+      const feature = await import(assetUrl(LAZY_VIEWS[view]));
+      if (!signal.aborted) await feature.mount({
+        root, call, view, signal, lang: this._language, zone: this._displayZone(), dashboard: this._dashboard,
+        refresh: () => { if (!signal.aborted) this._openFeature(); },
+      });
+    } catch {
+      if (!signal.aborted) root.textContent = this._language === "pl"
+        ? "Nie udało się odczytać danych. Odśwież widok." : "Data unavailable. Refresh the view.";
+    }
+  }
+
   _setView(view, push = false) {
     if (!Object.hasOwn(VIEWS, view)) view = "overview";
     if (this._view === "strategy-studio" && view !== this._view) this._clearTimeline();
@@ -1272,6 +1484,7 @@ class EffiHavexAdvisoryPanel extends HTMLElement {
     this._element("view-forecasts").hidden = view !== "forecasts";
     this._element("view-diagnostics").hidden = view !== "diagnostics";
     this._element("view-unavailable").hidden = WORKING_VIEWS.has(view);
+    this._openFeature();
     this._renderAvailability();
     this._renderDevelopment();
     this._renderDiscovery();
@@ -1301,6 +1514,7 @@ class EffiHavexAdvisoryPanel extends HTMLElement {
       return;
     }
     // Supersede an earlier request so its response cannot restore an obsolete proposal.
+    this._disposeFeature();
     this._clearTimeline();
     this._session += 1;
     this._busy = false;
@@ -1524,6 +1738,7 @@ class EffiHavexAdvisoryPanel extends HTMLElement {
       const hydrate = !this._dashboard || command === "configure";
       this._dashboard = result;
       this._renderDashboard(hydrate);
+      if (LAZY_VIEWS[this._view] && (!this._feature || ["resume", "stop"].includes(command))) this._openFeature();
       if (["configure", "stop", "resume"].includes(command)) {
         this._setPreview(null);
         const health = result.health?.message;
@@ -1855,6 +2070,131 @@ class EffiHavexAdvisoryPanel extends HTMLElement {
     catch { return "UTC"; }
   }
 
+  _planForm(t) {
+    const decimal = (key, name, value = "") => `<label>${t(key)}
+      <input type="text" inputmode="decimal" maxlength="10" name="${name}" value="${value}" required></label>`;
+    const field = (key, name, value, max, min = 0) => `<label>${t(key)}
+      <input type="number" min="${min}" max="${max}" name="${name}" value="${value}" ${value === "" ? "" : "required"}></label>`;
+    return `<div class="body" id="plan-advanced" hidden>
+      <form id="plan-form" class="body" novalidate>
+        <section class="card compact">
+          <h2>${t("planSite")}</h2>
+          <p class="muted">${t("planHelp")}</p>
+          <div class="feature-grid">
+            <label>${t("planGoal")}<select name="objective" id="plan-goal">
+              ${PLAN_OBJECTIVES.map((goal) => `<option value="${goal}">${t("goal_" + goal)}</option>`).join("")}
+            </select></label>
+            ${field("timelineHorizon", "horizon_hours", 24, 24, 1)}
+            <label>${t("planResolution")}<select name="step_minutes">
+              <option>15</option><option>30</option><option selected>60</option>
+            </select></label>
+          </div>
+          <fieldset id="plan-weights" hidden>
+            <legend>${t("planWeights")}</legend>
+            <div class="feature-grid">${PLAN_WEIGHTS.map((goal) => field("goal_" + goal, "weight_" + goal, 1, 100)).join("")}</div>
+          </fieldset>
+          <p class="muted">${t("planGridHelp")}</p>
+          <div class="feature-grid">
+            ${decimal("planLoadCap", "max_load_kw")}${decimal("planImport", "import_limit_kw")}${decimal("planExport", "export_limit_kw")}
+          </div>
+        </section>
+        <section class="card compact">
+          <h2>${t("planMany")}</h2>
+          <p id="plan-start"></p>
+          <p class="muted">${t("planTimes")} ${t("planPriorityHelp")}</p>
+          <div id="plan-loads"></div>
+          <button type="button" id="plan-add">+ ${t("planAdd")}</button>
+        </section>
+        <section class="card compact">
+          <p class="muted">${t("timelineSources")} <a href="#ehx/forecasts">${t("forecasts")}</a> · <a href="#ehx/tariffs">${t("tariffs")}</a></p>
+          <button class="primary" type="submit" id="plan-run" disabled>${t("planCompare")}</button>
+          <p role="status" id="plan-status"></p>
+        </section>
+      </form>
+      <div class="body" id="plan-report" hidden></div>
+      <template id="plan-template">
+        <fieldset>
+          <legend></legend>
+          <div class="feature-grid">
+            <label>${t("planName")}<input type="text" name="name" maxlength="80" required></label>
+            ${decimal("planRated", "rated_kw")}${decimal("planPower", "power_kw")}
+            ${field("planDuration", "duration_minutes", 60, 1440, 1)}
+            ${field("planEarliest", "earliest_minute", 0, 1440)}${field("planLatest", "latest_minute", "", 1440)}
+            ${field("planPriority", "priority", 5, 10, 1)}${decimal("planEnergy", "daily_kwh", 0)}
+          </div>
+          <details>
+            <summary>${t("planMore")}</summary>
+            <p class="muted">${t("planWindows")}</p>
+            <div class="feature-grid">
+              <label>${t("planAllow")}<input name="allowed" type="text" maxlength="320" placeholder="0-120, 300-480"></label>
+              <label>${t("planForbid")}<input name="forbidden" type="text" maxlength="320" placeholder="60-120"></label>
+            </div>
+            <label class="toggle"><input type="checkbox" name="interruptible">${t("planInterruptible")}</label>
+            <div class="feature-grid" data-breaks hidden>
+              ${field("planRun", "min_run_minutes", "", 1440)}${field("planDown", "min_down_minutes", 0, 1440)}
+            </div>
+          </details>
+          <button data-remove type="button">${t("planRemove")}</button>
+        </fieldset>
+      </template>
+    </div>`;
+  }
+
+  _setupPlan() {
+    const rows = this._element("plan-loads"), form = this._element("plan-form"), add = this._element("plan-add");
+    const edit = () => {
+      if (!this._timelineBlocked) this._clearTimeline();
+      this._element("plan-weights").hidden = form.elements.objective.value !== "balanced";
+      add.disabled = rows.childElementCount >= PLAN_LIMIT;
+      const step = form.elements.step_minutes.value;
+      for (const [i, row] of Array.from(rows.children).entries()) {
+        row.querySelector("legend").textContent = this._translation("planLoad") + " " + (i + 1);
+        row.querySelector("[data-remove]").hidden = rows.childElementCount < 2;
+        row.querySelector("[data-breaks]").hidden = !row.elements.interruptible.checked;
+        row.elements.latest_minute.placeholder = String(Number(form.elements.horizon_hours.value) * 60);
+        row.elements.min_run_minutes.placeholder = step;
+        for (const input of row.querySelectorAll('input[name*="minute"]')) input.step = step;
+      }
+    };
+    const append = () => {
+      if (rows.childElementCount >= PLAN_LIMIT) return;
+      rows.append(this._element("plan-template").content.cloneNode(true));
+      const row = rows.lastElementChild;
+      row.querySelector("[data-remove]").addEventListener("click", () => {
+        if (rows.childElementCount > 1) row.remove();
+        edit();
+        add.focus();
+      });
+      edit();
+    };
+    append();
+    add.addEventListener("click", () => {
+      append();
+      rows.lastElementChild.querySelector('[name="name"]').focus();
+    });
+    form.addEventListener("input", edit);
+    for (const advanced of [true, false]) {
+      this._element(advanced ? "plan-many" : "plan-simple").addEventListener("click", () => {
+        this._clearTimeline();
+        this._element("plan-single").hidden = advanced;
+        this._element("plan-advanced").hidden = !advanced;
+        this._element("plan-many").setAttribute("aria-pressed", String(advanced));
+        this._element("plan-simple").setAttribute("aria-pressed", String(!advanced));
+        this._syncTimeline();
+      });
+    }
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      if (!this._element("plan-run").disabled) this._compareTimeline(true);
+    });
+  }
+
+  _readPlan() {
+    const elements = (node) => Object.fromEntries(Array.from(node.elements)
+      .filter((input) => input.name).map((input) => [input.name, input.type === "checkbox" ? input.checked : input.value]));
+    return planFields(elements(this._element("plan-form")), Array.from(this._element("plan-loads").children, elements));
+  }
+
   _clearTimeline(message = "") {
     this._timelineSession += 1;
     this._timelineBusy = false;
@@ -1862,12 +2202,17 @@ class EffiHavexAdvisoryPanel extends HTMLElement {
     clearTimeout(this._timelineTimer);
     if (!this._element("timeline-report")) return;
     this._element("timeline-report").hidden = true;
+    this._element("plan-report").hidden = true;
+    this._element("plan-report").replaceChildren();
     this._element("timeline-winner").hidden = true;
     this._element("timeline-rows").replaceChildren();
     for (const id of ["heading", "cost", "energy", "savings", "info"]) this._text("timeline-" + id, "");
     this._text("timeline-status", this._translation(message));
+    this._text("plan-status", this._translation(message));
     this._element("timeline-form").setAttribute("aria-busy", "false");
     this._element("timeline-run").disabled = Boolean(this._timelineBlocked || this._hass?.user?.is_admin !== true);
+    this._element("plan-form").setAttribute("aria-busy", "false");
+    this._element("plan-run").disabled = this._element("timeline-run").disabled;
   }
 
   _expireTimeline() {
@@ -1880,41 +2225,132 @@ class EffiHavexAdvisoryPanel extends HTMLElement {
       : !state || !this._connected ? "timelineError"
       : !["monitor", "advisory"].includes(state.mode) ? "timeline_mode_unavailable" : "";
     if (reason) this._clearTimeline(reason);
-    else if (this._timelineBlocked) this._text("timeline-status", "");
+    else if (this._timelineBlocked) this._clearTimeline();
     this._timelineBlocked = Boolean(reason);
     this._element("timeline-run").disabled = Boolean(reason || this._timelineBusy || this._hass?.user?.is_admin !== true);
     this._element("timeline-form").setAttribute("aria-busy", String(Boolean(this._timelineBusy)));
+    this._element("plan-run").disabled = this._element("timeline-run").disabled;
+    this._element("plan-form").setAttribute("aria-busy", String(Boolean(this._timelineBusy)));
+    if (!this._element("plan-advanced").hidden) {
+      const start = new Date((Math.floor(Date.now() / HOUR_MS) + 1) * HOUR_MS);
+      this._text("plan-start", this._translation("planStart") + " · " + this._planStamp(start));
+    }
   }
 
-  async _compareTimeline() {
+  async _compareTimeline(advanced = false) {
     if (!this.isConnected || this._view !== "strategy-studio" || this._timelineBusy
         || this._timelineBlocked || this._hass?.user?.is_admin !== true) return;
-    const fields = timelineFields(this._element("timeline-power").value,
+    const fields = advanced ? this._readPlan() : timelineFields(this._element("timeline-power").value,
       this._element("timeline-duration").value, this._element("timeline-horizon").value);
-    this._clearTimeline(fields.error ?? "timelinePending");
+    this._clearTimeline(fields.error ?? (advanced ? "planCalculating" : "timelinePending"));
+    if (fields.rowIndex >= 0) this._text("plan-status", this._translation("planLoadError") + " "
+      + (fields.rowIndex + 1) + ". " + this._translation("planInvalid"));
     if (fields.error) return;
     const session = this._timelineSession;
     this._timelineBusy = true;
     this._syncTimeline();
     try {
-      const report = await this._callTimed(TIMELINE_COMMAND, fields);
+      const report = await this._callTimed(advanced ? PLAN_COMMAND : TIMELINE_COMMAND, fields);
       if (session !== this._timelineSession) return;
-      if (!validTimeline(report, fields)) throw new Error("timeline");
-      if (!report.candidates.length) return this._clearTimeline("timeline_" + report.reason);
+      if (advanced) {
+        if (!validPlan(report, fields.settings)) return this._clearTimeline("planUnconfirmed");
+        if (!report.plan) return this._clearTimeline("timeline_" + report.reason);
+      } else {
+        if (!validTimeline(report, fields)) throw new Error("timeline");
+        if (!report.candidates.length) return this._clearTimeline("timeline_" + report.reason);
+      }
       this._timelineExpiry = Date.parse(report.expires_at);
       if (this._timelineExpiry <= Date.now()) return this._expireTimeline();
       this._timelineTimer = setTimeout(() => this._expireTimeline(), this._timelineExpiry - Date.now() + 1);
-      this._renderTimeline(report);
+      if (advanced) this._renderPlan(report, fields.settings);
+      else this._renderTimeline(report);
     } catch (error) {
       if (session !== this._timelineSession) return;
       const code = error?.code;
-      this._clearTimeline(code === "unauthorized" ? code : code === "stale_configuration" ? "timelineStale" : "timelineError");
+      this._clearTimeline(advanced && ["invalid_configuration", "invalid_format"].includes(code) ? "planInvalid"
+        : code === "unauthorized" ? code : code === "stale_configuration" ? "timelineStale" : "timelineError");
     } finally {
       if (session === this._timelineSession) {
         this._timelineBusy = false;
         this._syncTimeline();
       }
     }
+  }
+
+  _planStamp(value) {
+    const zone = this._displayZone(), instant = new Date(value);
+    const date = new Intl.DateTimeFormat(this._language, { timeZone: zone, day: "numeric", month: "short" });
+    return date.format(instant) + " · " + this._forecastClock(zone).format(instant);
+  }
+
+  _renderPlan(report, settings) {
+    const t = (key) => this._translation(key);
+    const { plan, currency } = report;
+    const reason = plan.reason ? t((TIMELINE_GAPS.has(plan.reason) ? "timeline_" : "plan_") + plan.reason) : "";
+    const status = plan.status === "ready" ? "planReady" : plan.status === "fallback" ? "planFallback" : "planUnknown";
+    this._text("plan-status", [t(status), reason, t("planEvaluated") + " · " + plan.evaluated].filter(Boolean).join(" "));
+    if (plan.status === "unavailable") return;
+    const root = this._element("plan-report");
+    const node = (parent, tag, text = "", className = "") => {
+      const child = document.createElement(tag);
+      child.textContent = text;
+      child.className = className;
+      parent.append(child);
+      return child;
+    };
+    const amount = new Intl.NumberFormat(this._language, { minimumFractionDigits: 2, maximumFractionDigits: 4 });
+    const money = (value) => amount.format(value) + " " + currency;
+    const hero = node(root, "section", "", "hero");
+    const main = node(hero, "div");
+    const label = node(main, "p", t("planRuns"), "status");
+    label.dataset.state = plan.optimal ? "proposed" : "unavailable";
+    node(main, "h2", t("goal_" + plan.objective));
+    node(main, "p", [t("timelineGrid") + " " + this._format(plan.grid_kwh, "kWh"),
+      t("timelinePV") + " " + this._format(plan.pv_kwh, "kWh"), t("planPeak") + " " + this._format(plan.peak_kw, "kW")].join(" · "));
+    if (plan.savings !== null) node(main, "p", t("planSaving") + " · " + money(plan.savings));
+    const costs = node(hero, "div", "", "hero-power");
+    node(costs, "small", t("planCosts"));
+    node(costs, "strong", money(plan.cost));
+    const runs = node(root, "section", "", "card compact");
+    node(runs, "h2", t("planRuns"));
+    node(runs, "p", [report.profile_name, this._displayZone(), t("timelineIssued") + " " + this._planStamp(report.issued_at),
+      t("timelineExpires") + " " + this._planStamp(report.expires_at)].join(" · "), "muted");
+    const first = Date.parse(report.expires_at), span = settings.horizon_hours * HOUR_MS;
+    const axis = node(runs, "div", "", "forecast-scale");
+    node(axis, "span", this._planStamp(first));
+    node(axis, "span", this._planStamp(first + span));
+    for (const load of settings.loads) {
+      const line = node(runs, "div", "", "plan-row");
+      node(line, "h3", load.name + " · " + this._format(load.power_kw, "kW"));
+      const rail = node(line, "div", "", "plan-rail");
+      rail.setAttribute("aria-hidden", "true");
+      const blocks = plan.runs.filter((part) => part.id === load.id).sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
+      for (const block of blocks) {
+        const segment = node(rail, "span");
+        segment.style.left = (Date.parse(block.start) - first) / span * 100 + "%";
+        segment.style.width = (Date.parse(block.end) - Date.parse(block.start)) / span * 100 + "%";
+        node(line, "p", this._planStamp(block.start) + " – " + this._planStamp(block.end));
+      }
+    }
+    const alternatives = node(root, "section", "", "card compact");
+    node(alternatives, "h2", t("planVariants"));
+    node(alternatives, "p", t("planCostHelp"), "muted");
+    const table = node(node(alternatives, "div", "", "table-scroll"), "table", "", "monitoring-table");
+    table.setAttribute("aria-label", t("planVariants"));
+    const header = node(node(table, "thead"), "tr");
+    for (const key of ["planGoal", "planCosts", "timelineGrid", "timelinePV", "planPeak"]) {
+      node(header, "th", t(key)).scope = "col";
+    }
+    const body = node(table, "tbody");
+    for (const choice of plan.alternatives) {
+      const row = node(body, "tr", "", choice.objective === plan.objective ? "timeline-best" : "");
+      node(row, "th", t("goal_" + choice.objective)).scope = "row";
+      node(row, "td", money(choice.cost));
+      node(row, "td", this._format(choice.grid_kwh, "kWh"));
+      node(row, "td", this._format(choice.pv_kwh, "kWh"));
+      node(row, "td", this._format(choice.peak_kw, "kW"));
+    }
+    root.hidden = false;
   }
 
   _renderTimeline(report) {

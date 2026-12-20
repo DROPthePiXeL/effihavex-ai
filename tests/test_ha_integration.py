@@ -885,6 +885,10 @@ async def test_flexible_timeline_authorization_validation_and_opt_in(
     viewer = await hass_ws_client(access_token=hass_read_only_access_token)
     denied = await _timeline_call(viewer)
     assert not denied["success"] and denied["error"]["code"] == "unauthorized"
+    await viewer.send_json_auto_id({"type": f"{DOMAIN}/timeline/plan", "settings": {}})
+    assert (await viewer.receive_json())["error"]["code"] == "unauthorized"
+    await admin.send_json_auto_id({"type": f"{DOMAIN}/timeline/plan", "settings": {"entity_id": "switch.load"}})
+    assert (await admin.receive_json())["error"]["code"] == "invalid_configuration"
     for invalid in (
         {"power_kw": "0"}, {"power_kw": "-1"}, {"power_kw": "0.0001"}, {"power_kw": "10000.001"},
         {"power_kw": "1,5"}, {"power_kw": "1e2"}, {"power_kw": "NaN"}, {"power_kw": 1.5},
@@ -1009,6 +1013,27 @@ async def test_flexible_timeline_recorder_shift_and_unpublished_export_price(
         assert Decimal(first_run["cost"]) == Decimal("1.06")
         assert Decimal(shifted["grid_kwh"]) == Decimal("0.2") and Decimal(shifted["pv_kwh"]) == Decimal("1.8")
         assert Decimal(shifted["cost"]) == Decimal("0.51") and Decimal(result["savings"]) == Decimal("0.55")
+        appliance = {
+            "id": "washer", "name": "Washer", "rated_kw": "1", "power_kw": "1", "priority": 5,
+            "duration_minutes": 60, "earliest_minute": 0, "latest_minute": 180, "min_run_minutes": 60,
+            "min_down_minutes": 0, "allowed": [], "forbidden": [], "interruptible": False, "daily_kwh": "1",
+        }
+        inputs = {
+            "horizon_hours": 3, "step_minutes": 60, "objective": "cost",
+            "weights": {"cost": 1, "pv": 1, "independence": 1, "peak": 1, "comfort": 1},
+            "max_load_kw": "1.5", "import_limit_kw": "2", "export_limit_kw": "2",
+            "loads": [appliance, {**appliance, "id": "dryer", "forbidden": [[60, 120]]}],
+        }
+        with patch.object(type(hass.services), "async_call", autospec=True) as call:
+            await client.send_json_auto_id({"type": f"{DOMAIN}/timeline/plan", "settings": inputs})
+            planned = await client.receive_json()
+            call.assert_not_called()
+        assert planned["success"], planned
+        plan = planned["result"]["plan"]
+        assert plan["validated"] and plan["optimal"] and Decimal(plan["cost"]) == Decimal("0.51")
+        assert {run["id"]: run["start"] for run in plan["runs"]} == {
+            "washer": (first + hour).isoformat(), "dryer": (first + 2 * hour).isoformat(),
+        }
         assert gap["reason"] == "forecast_gap" and gap["cost"] is None
         assert "sensor." not in json.dumps(result)
         with patch.object(OperationalStore, "forecast_at", return_value=None):

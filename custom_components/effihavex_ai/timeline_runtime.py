@@ -16,6 +16,7 @@ from homeassistant.util import dt as dt_util
 from .const import DOMAIN
 from .ehx_core.contracts import OperatingMode
 from .ehx_core.flexible_plan import StartComparison, compare_starts
+from .ehx_core.load_schedule import schedule_loads, validate_settings
 from .ehx_core.tariff_forecast import compile_tariff_forecast
 from .ehx_core.tariff_profiles import TariffCatalog
 from .ehx_core.temporal import TimeInterval
@@ -56,6 +57,24 @@ class TimelineRequest:
 
 
 @dataclass(frozen=True, slots=True)
+class ScheduleRequest:
+    settings: dict
+
+    def __post_init__(self) -> None:
+        validate_settings(self.settings)
+
+    @property
+    def horizon_hours(self) -> int:
+        return self.settings["horizon_hours"]
+
+    def unavailable(self, reason: str) -> dict:
+        return {
+            "schema_version": 1, "reason": reason, "plan": None, "profile_name": None,
+            "currency": None, "as_of": None, "issued_at": None, "expires_at": None,
+        }
+
+
+@dataclass(frozen=True, slots=True)
 class _ComparisonInputs:
     catalog: TariffCatalog
     saved_at: datetime
@@ -66,7 +85,7 @@ class _ComparisonInputs:
     start: datetime
 
 
-def _compare(path: Path, request: TimelineRequest, inputs: _ComparisonInputs) -> StartComparison:
+def _compare(path: Path, request: TimelineRequest | ScheduleRequest, inputs: _ComparisonInputs) -> StartComparison | dict:
     """Run database reads, calendar expansion and the bounded comparison off the HA loop."""
     if not path.is_file():
         raise ForecastUnavailable("forecast storage is unavailable")
@@ -80,6 +99,11 @@ def _compare(path: Path, request: TimelineRequest, inputs: _ComparisonInputs) ->
     prices = compile_tariff_forecast(
         inputs.catalog, interval, published_at=inputs.saved_at, as_of=inputs.as_of,
     )
+    if isinstance(request, ScheduleRequest):
+        return schedule_loads(
+            pv=pv, base_load=load, prices=prices, as_of=inputs.as_of,
+            forecast_revision=inputs.forecast_revision, settings=request.settings,
+        )
     return compare_starts(
         pv=pv, base_load=load, prices=prices, as_of=inputs.as_of,
         forecast_revision=inputs.forecast_revision, power_kw=Decimal(request.power_kw),
@@ -96,13 +120,13 @@ class TimelineController:
         self._path = Path(hass.config.path(".storage", f"{DOMAIN}-{entry.entry_id}.sqlite3"))
         self._lock = Lock()
 
-    async def async_compare(self, request: TimelineRequest) -> dict:
+    async def async_compare(self, request: TimelineRequest | ScheduleRequest) -> dict:
         if self._lock.locked():
             raise ForecastUnavailable("another comparison is in progress")
         async with self._lock:
             return await self._calculate(request)
 
-    async def _calculate(self, request: TimelineRequest) -> dict:
+    async def _calculate(self, request: TimelineRequest | ScheduleRequest) -> dict:
         runtime = self._runtime
         advisory, forecasts, tariffs = runtime.advisory, runtime.forecasts, runtime.tariffs
         if runtime.closed or advisory is None or forecasts is None or tariffs is None:
@@ -148,9 +172,13 @@ class TimelineController:
             raise ForecastUnavailable("unable to validate the stored forecasts and tariff") from error
         if recheck() < as_of:
             raise StaleForecastSettings("the comparison clock moved backwards")
+        if isinstance(request, ScheduleRequest):
+            body = {"schema_version": 1, "plan": result, "reason": None}
+        else:
+            body = {**request.unavailable("no_valid_start"), **result,
+                    "reason": None if result["valid_count"] else "no_valid_start"}
         return {
-            **request.unavailable("no_valid_start"), **result,
-            "reason": None if result["valid_count"] else "no_valid_start",
+            **body,
             "as_of": as_of.isoformat(), "issued_at": report["issued_at"], "expires_at": start.isoformat(),
             "profile_name": profile.name, "currency": profile.currency,
             "forecast_revision": revision, "tariff_revision": catalog.revision,

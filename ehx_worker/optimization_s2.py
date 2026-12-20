@@ -298,8 +298,10 @@ def _compressor_constraints(
 
 def _formulate_s2(
     problem: S2Problem,
+    *, program: LinearProgram | None = None, flexible_demand: tuple[dict[int, float], ...] | None = None,
 ) -> tuple[LinearProgram, tuple[ElectricalColumns, ...], tuple[_HeatPumpColumns, ...]]:
-    program = LinearProgram()
+    if program is None:
+        program = LinearProgram()
     start = problem.initial.at
     offsets = tuple(point.electrical.interval.start - start for point in problem.intervals)
     duration = problem.intervals[-1].electrical.interval.end - start
@@ -313,6 +315,7 @@ def _formulate_s2(
     )
     program, electrical = _formulate(
         problem.electrical_problem, SolveMode.MILP, program=program, additional_demand=load,
+        flexible_demand=flexible_demand,
         eliminate_dominated_grid_pairs=True,
     )
     return program, electrical, thermal

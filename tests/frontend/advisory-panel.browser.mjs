@@ -9,7 +9,7 @@ import { promisify } from "node:util";
 const [, , browser, screenshot, captureView] = process.argv;
 assert.ok(browser, "Pass the path to a Chromium browser executable");
 const assets = new URL("../../custom_components/effihavex_ai/panel/", import.meta.url);
-const files = new Map(await Promise.all(["advisory-panel.js", "tokens.css", "panel.css"].map(async (name) =>
+const files = new Map(await Promise.all(["advisory-panel.js", "tokens.css", "panel.css", "shadow.js"].map(async (name) =>
   [`/panel/${name}`, await readFile(new URL(name, assets))],
 )));
 
@@ -164,6 +164,41 @@ async function exercise(mobile, capture, registration) {
     user: { id: "reader", is_admin: false },
     callWS: async (request) => {
       calls.push(request);
+      if (request.type === "effihavex_ai/shadow/dashboard") {
+        return { schema_version: 1, stopped: false, records: [],
+          sources: [{ entity_id: "sensor.device", name: "Pralka", unit: "W" }] };
+      }
+      if (request.type === "effihavex_ai/shadow/record") {
+        assert(request.device_entity_id === "sensor.device" && request.horizon_hours === 4, "bad shadow inputs");
+        return { schema_version: 1, stopped: false, sources: [], records: [
+          { id: "one", device_entity_id: request.device_entity_id, recorded_at: "2026-01-01T10:00:00Z",
+            start: "2026-01-01T12:00:00Z", end: "2026-01-01T13:00:00Z", power_kw: "1",
+            window_start: "2026-01-01T11:00:00Z", window_end: "2026-01-01T15:00:00Z",
+            profile_name: "Dom", currency: "PLN", expected_cost: "0.37", valid_count: 4, status: "pending" },
+        ] };
+      }
+      if (request.type === "effihavex_ai/timeline/plan") {
+        const { settings: site } = request;
+        const hour = (value) => new Date(firstSlot + value * 3_600_000).toISOString();
+        assert(Object.keys(request).length === 2 && site.loads.length === 2 && site.objective === "balanced"
+          && site.weights.pv === 8 && site.horizon_hours === 4 && site.step_minutes === 30
+          && site.loads[0].power_kw === "1.5" && site.loads[1].forbidden[0][0] === 30
+          && site.loads[1].interruptible && site.loads[1].min_run_minutes === 30,
+        "invalid multi-load request");
+        const metrics = { cost: "1.25", grid_kwh: "1", pv_kwh: "1.5", peak_kw: "2", comfort: "0.5" };
+        const run = (index, start, end) => ({ id: site.loads[index].id, power_kw: site.loads[index].power_kw,
+          start: hour(start), end: hour(end) });
+        const plan = { ...metrics, schema_version: 1, objective: site.objective, validated: true, optimal: true,
+          evaluated: 12, status: "ready", reason: null, savings: "0.25",
+          runs: [run(0, 0, 1), run(1, 0, 0.5), run(1, 2, 2.5)],
+          alternatives: [{ ...metrics, objective: site.objective }, { ...metrics, objective: "earliest", cost: "1.5" }] };
+        const report = { schema_version: 1, reason: null, issued_at: hour(-0.2), as_of: hour(-0.1),
+          expires_at: hour(0), currency: "PLN", profile_name: "Dom", plan };
+        if (timelineScenario === "unverified") plan.validated = false;
+        if (timelineScenario === "fallback") Object.assign(plan, { optimal: false, status: "fallback", reason: "deadline" });
+        if (timelineScenario === "pending") return new Promise((resolve) => { finishTimeline = () => resolve(report); });
+        return report;
+      }
       if (request.type === "effihavex_ai/timeline/compare") {
         assert(request.power_kw === "1.25" && request.duration_hours === 1 && request.horizon_hours === 4
           && Object.keys(request).length === 4, "run comparison used invalid input or sent additional settings");
@@ -349,6 +384,12 @@ async function exercise(mobile, capture, registration) {
   assert(!el("overview-build").hidden && el("overview-build").textContent.includes("0.8.2")
     && el("overview-build").textContent.includes(version.slice(3)), "overview build does not identify the running frontend");
   assert(el("development-banner").textContent.includes("bez sterowania urządzeniami"), "non-actuating banner missing");
+  navigate("safety-shadow");
+  await waitFor(() => el("shadow-meter")?.options.length === 2, "shadow view did not load");
+  el("shadow-meter").value = "sensor.device";
+  el("shadow-record").click();
+  await waitFor(() => el("shadow-history").textContent.includes("0,37 PLN"), "shadow evidence not shown");
+  assert(document.documentElement.scrollWidth <= innerWidth, "shadow layout overflow");
   navigate("meter-intelligence");
   await waitFor(() => el("availability-description").textContent.includes("poza panelem"), "missing backend capability explanation");
   assert(location.hash === "#ehx/meter-intelligence" && !el("view-unavailable").hidden && el("view-optimize").hidden,
@@ -712,6 +753,55 @@ async function exercise(mobile, capture, registration) {
   await waitFor(() => !el("timeline-report").hidden, "no current comparison before expiry");
   await waitFor(() => el("timeline-status").textContent.includes("wygasł"), "timeline result did not expire locally");
   assert(el("timeline-report").hidden && slots.length === 0, "expired comparison survived");
+  Date.now = () => firstSlot - 300_000;
+  el("plan-many").click();
+  const planForm = el("plan-form"), loads = el("plan-loads").children;
+  assert(el("plan-single").hidden && !el("plan-advanced").hidden && loads.length === 1,
+    "advanced load editor is missing");
+  el("plan-run").click();
+  assert(!calls.some(({ type }) => type.endsWith("/timeline/plan")) && el("plan-status").textContent.includes("Sprawdź"),
+    "unconfirmed electrical limits were submitted");
+  for (const [field, value] of Object.entries({ objective: "balanced", step_minutes: "30", horizon_hours: "4",
+    max_load_kw: "6,5", import_limit_kw: "4", export_limit_kw: "3", weight_pv: "8" })) input(planForm.elements[field], value);
+  assert(!el("plan-weights").hidden, "balanced settings are hidden");
+  el("plan-add").click();
+  el("plan-add").click();
+  loads[2].querySelector("[data-remove]").click();
+  assert(loads.length === 2, "failed to add and remove a load");
+  for (const [i, row] of Array.from(loads).entries()) {
+    input(row.querySelector('[name="name"]'), i ? "Pump" : "<em>Load</em>");
+    input(row.elements.rated_kw, "2");
+    input(row.elements.power_kw, i ? "1" : "1,5");
+  }
+  loads[1].elements.interruptible.click();
+  assert(!loads[1].querySelector("[data-breaks]").hidden, "interruptible constraints inaccessible");
+  input(loads[1].elements.forbidden, "30-60");
+  timelineScenario = "ready";
+  el("plan-run").click();
+  const planReport = el("plan-report");
+  await waitFor(() => !planReport.hidden, "multi-load schedule did not load");
+  assert(planReport.querySelectorAll(".plan-rail span").length === 3 && !planReport.querySelector("em")
+    && planReport.textContent.includes("<em>Load</em>") && planReport.textContent.includes("02:00 GMT+2")
+    && planReport.textContent.includes("02:00 GMT+1") && planReport.textContent.includes("0,25 PLN")
+    && planReport.querySelectorAll("tbody tr").length === 2, "load plan rendering failed");
+  assert(document.documentElement.scrollWidth <= innerWidth, "multi-load layout overflows");
+  timelineScenario = "unverified";
+  el("plan-run").click();
+  await waitFor(() => el("plan-status").textContent.includes("ukryty"), "unverified result was accepted");
+  assert(planReport.hidden, "unverified runs displayed");
+  timelineScenario = "fallback";
+  el("plan-run").click();
+  await waitFor(() => !planReport.hidden && el("plan-status").textContent.includes("Upłynął"), "fallback missing");
+  timelineScenario = "pending";
+  finishTimeline = null;
+  el("plan-run").click();
+  await waitFor(() => finishTimeline, "advanced comparison was not sent");
+  input(loads[1].elements.power_kw, "0,8");
+  finishTimeline();
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert(planReport.hidden, "late reply survived an advanced form edit");
+  el("plan-simple").click();
+  assert(!el("plan-single").hidden && el("timeline-power").value === "1.25", "single-load draft lost");
   Date.now = nativeNow;
   assert(!calls.some(({ type }) => type.includes("/forecast/")), "forecast called before opening its view");
   navigate("forecasts");

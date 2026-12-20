@@ -33,6 +33,7 @@ if TYPE_CHECKING:
     from .advisory_runtime import AdvisoryController
     from .forecast_runtime import ForecastController
     from .sources import Acquisition
+    from .shadow_runtime import ShadowController
     from .tariff_runtime import TariffController
     from .timeline_runtime import TimelineController
 
@@ -106,6 +107,7 @@ class Runtime:
         self.forecasts: ForecastController | None = None
         self.tariffs: TariffController | None = None
         self.timeline: TimelineController | None = None
+        self.shadow: ShadowController | None = None
         self._listeners: set[Callable[[], None]] = set()
         self.closed = False
 

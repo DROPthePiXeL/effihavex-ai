@@ -59,7 +59,7 @@ async function loadPanelModule() {
     ${source}
     export { LANG, SETTING_LABELS, THEMES, VIEWS, VIEW_GROUPS, TARIFF_LABELS, SOURCE_ROLES,
       FORECAST_TARGETS, FORECAST_STATUSES, FORECAST_METHODS, TIMELINE_BLOCKERS, TIMELINE_GAPS,
-      validTimeline, timelineFields };`;
+      validTimeline, timelineFields, planFields, validPlan, PLAN_OBJECTIVES };`;
   return import(`data:text/javascript;base64,${Buffer.from(moduleSource).toString("base64")}`);
 }
 
@@ -121,6 +121,57 @@ test("timeline display rejects mismatched, expired-at-issue and malformed compar
     { candidates: [] }, { as_of: slot.start }, { expires_at: slot.end }, { candidates: [{ ...slot, cost: "NaN" }] },
     { candidates: [{ ...slot, grid_kwh: "-1" }] }, { candidates: [{ ...slot, end: slot.start }] }]) {
     assert.equal(validTimeline({ ...report, ...changed }, request), false);
+  }
+});
+
+const site = { horizon_hours: "4", step_minutes: "30", objective: "cost",
+  max_load_kw: "6,5", import_limit_kw: "0", export_limit_kw: "4" };
+const row = { name: "Pump", rated_kw: "2", power_kw: "1,5", duration_minutes: "60", earliest_minute: "0",
+  latest_minute: "", priority: "8", daily_kwh: "1", interruptible: true, min_run_minutes: "", min_down_minutes: "30",
+  allowed: "0-120, 180-240", forbidden: "30–60" };
+
+test("advanced editor sends bounded loads and validates energy, windows and weights", async () => {
+  const { LANG, PLAN_OBJECTIVES, planFields } = await loadPanelModule();
+  for (const language of Object.values(LANG)) {
+    for (const goal of PLAN_OBJECTIVES) assert.ok(language["goal_" + goal]);
+  }
+  const { settings } = planFields(site, [row, { ...row, interruptible: false }]);
+  assert.equal(settings.import_limit_kw, "0");
+  assert.equal(settings.max_load_kw, "6.5");
+  assert.deepEqual(settings.loads[0], { id: "load_1", name: "Pump", power_kw: "1.5", rated_kw: "2",
+    priority: 8, duration_minutes: 60, earliest_minute: 0, latest_minute: 240, daily_kwh: "1", interruptible: true,
+    min_run_minutes: 30, min_down_minutes: 30, allowed: [[0, 120], [180, 240]], forbidden: [[30, 60]] });
+  assert.equal(settings.loads[1].min_run_minutes, 60);
+  assert.equal(settings.loads[1].min_down_minutes, 0);
+  assert.equal(settings.loads[1].id, "load_2");
+  for (const patch of [{ name: "   " }, { rated_kw: "1" }, { daily_kwh: "1e2" }, { duration_minutes: "42" },
+    { latest_minute: "30" }, { priority: "11" }, { min_down_minutes: "31" }, { min_run_minutes: "90" },
+    { allowed: "30-60,130-210" }, { forbidden: "60-20" }, { allowed: Array(25).fill("0-60").join(",") }]) {
+    assert.equal(planFields(site, [row, { ...row, ...patch }]).rowIndex, 1);
+  }
+  for (const patch of [{ step_minutes: "5" }, { horizon_hours: "25" }, { import_limit_kw: "-1" },
+    { max_load_kw: "0" }, { objective: "balanced" }, { objective: "execute" }]) {
+    assert.equal(planFields({ ...site, ...patch }, [row]).error, "planInvalid");
+  }
+  assert.ok(planFields(site, Array(8).fill(row)).settings);
+  assert.equal(planFields(site, Array(9).fill(row)).error, "planInvalid");
+});
+
+test("advanced editor rejects unvalidated, unrelated and out-of-window schedules", async () => {
+  const { planFields, validPlan } = await loadPanelModule();
+  const { settings } = planFields(site, [{ ...row, forbidden: "" }]);
+  const run = { id: "load_1", start: "2026-10-25T00:00:00Z", end: "2026-10-25T01:00:00Z", power_kw: "1.5" };
+  const metrics = { objective: "cost", cost: "-0.2", grid_kwh: "0", pv_kwh: "1.5", peak_kw: "0" };
+  const plan = { ...metrics, schema_version: 1, validated: true, optimal: true, evaluated: 2, savings: "0",
+    status: "ready", reason: null, runs: [run], alternatives: [metrics] };
+  const report = { schema_version: 1, plan, reason: null, issued_at: "2026-10-24T23:15:00Z", as_of: "2026-10-24T23:16:00Z",
+    expires_at: run.start, profile_name: "Home", currency: "PLN" };
+  assert.equal(validPlan(report, settings), true);
+  assert.equal(validPlan({ ...report, plan: { ...plan, optimal: false, status: "fallback", reason: "deadline" } }, settings), true);
+  for (const patch of [{ runs: [] }, { validated: false }, { runs: [{ ...run, id: "load_2" }] },
+    { runs: [{ ...run, end: "2026-10-25T06:00:00Z" }] }, { runs: [{ ...run, power_kw: "2" }] },
+    { runs: [run, run] }, { alternatives: [] }, { cost: "NaN" }, { reason: "deadline" }, { objective: "peak" }]) {
+    assert.equal(validPlan({ ...report, plan: { ...plan, ...patch } }, settings), false);
   }
 });
 
