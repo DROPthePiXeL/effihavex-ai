@@ -8,6 +8,7 @@ import re
 from typing import Any
 
 from .config import AddonConfig, VALID_TARIFF_PLANS
+from .home import eligible, validate_home
 from .store import MvpStore
 
 RATES = {"flat_import_rate", "flat_export_rate", "off_peak_import_rate", "monthly_fixed_charge"}
@@ -60,26 +61,33 @@ def validate_meters(value: dict, latest: dict | None) -> dict:
     for role, eid in value.items():
         if role == "export" and eid is None:
             continue
-        if not isinstance(eid, str) or not eid or not any(
+        if not isinstance(eid, str) or not eid:
+            raise ValueError("Invalid candidate")
+        if "home_candidates" in latest:
+            if not any(item["entity_id"] == eid and eligible(item, role) for item in latest["home_candidates"]):
+                raise ValueError("Invalid candidate")
+        elif not any(
             item["entity_id"] == eid and item["role"] == role and item["unit"] in ("Wh", "kWh")
             and not item["issue"] and not item["excluded_duplicate"]
-            for item in latest["sources"]
+            for item in latest["sources"] if item.get("provenance") != "ha_entity_registry"
         ):
             raise ValueError("Invalid candidate")
     return value
 
 
 def save_edit(store: MvpStore, mode: str, latest: dict | None, body: dict[str, Any]) -> None:
-    if (set(body) not in ({"meters", "revision"}, {"tariff", "revision"})
+    if (set(body) not in ({"meters", "revision"}, {"tariff", "revision"}, {"home", "revision"})
             or type(body["revision"]) is not int or body["revision"] != store.settings_revision(mode)):
         raise ValueError("Unexpected or obsolete settings")
-    key = "meters" if "meters" in body else "tariff"
+    key = next(k for k in body if k != "revision")
     value = body[key]
     if value is not None:
         if not isinstance(value, dict):
             raise ValueError("Expected object")
         if key == "meters":
             value = validate_meters(value, latest)
+        elif key == "home":
+            value = validate_home(value, latest)
         else:
             value = validate_tariff(value)
             if latest and latest["primary_sources"].get("export") and value["flat_export_rate"] is None:

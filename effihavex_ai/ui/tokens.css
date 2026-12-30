@@ -25,8 +25,7 @@
   color-scheme: light;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
+:root[data-theme="dark"] {
     --ehx-page-background: #0E1529;
     --ehx-card-background: #16203A;
     --ehx-sidebar-background: #0B1021;
@@ -50,4 +49,22 @@
     --ehx-shadow: none;
     color-scheme: dark;
   }
+ :root {
+  --brand-spark: #ffba51;
+  --canvas-grid: #dfd6c6;
+  --flow-ink: #384d8a;
+  --energy-solar: #af6600;
+  --plate: #f7f5f0;
+  --flow-teal: #097e73;
+  --flow-indigo: #455eaa;
+  --flow-glow: #f7ead4;
+}
+:root[data-theme="dark"] {
+  --canvas-grid: #364361;
+  --flow-ink: #aabdf5;
+  --energy-solar: #ffbd5b;
+  --plate: #101b32;
+  --flow-teal: #4dd8c8;
+  --flow-indigo: #aabdf5;
+  --flow-glow: #363042;
 }

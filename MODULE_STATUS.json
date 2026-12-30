@@ -1,15 +1,37 @@
 {
   "project": "EffiHavex AI",
   "standalone_haos_addon": {
-    "version": "0.2.0-mvp.2",
-    "phase": "P0_L0_offline_verified_field_pending",
+    "version": "0.3.0-mvp.1",
+    "phase": "standalone_L0_dashboard_home_planner_field_pending",
     "path": "effihavex_ai/",
     "sqlite_schema_version": 4,
-    "views": 6,
+    "views": 7,
     "physical_control_supported": false,
     "hardware_qualified": false,
     "production_ready": false,
     "packages": {
+      "ADDON-ENERGY": {
+        "status": "software_tested",
+        "evidence": [
+          "tests/test_energy_profile.py (5 cases including DST, gaps, one selected PV meter and existing HA devices)",
+          "tests/test_haos_addon_mvp.py::test_ingress_http_server_smoke (asset routes, periods and stale copy)"
+        ]
+      },
+      "ADDON-HOME": {
+        "status": "software_tested",
+        "evidence": [
+          "tests/test_home_model.py (3 cases covering settings, restart, mode isolation, role conflicts and reset)",
+          "Offline Chrome at 390 and 1440 px, PL wizard submission compared against a temporary store fixture"
+        ]
+      },
+      "ADDON-DASHBOARD": {
+        "status": "software_tested",
+        "evidence": [
+          "Offline Chrome PL, 390 and 1440 px, synthetic demo responses. Selected 7 days and PV, switched detail and theme, submitted home and compared a two-hour cycle. 2.75 minus 1.13 equals 1.62 PLN.",
+          "tests/test_haos_addon_mvp.py::test_vendor_sync_dockerfile_workflow_and_ui_polish",
+          "tests/test_p0_pilot.py::test_unavailable_views_use_local_forms"
+        ]
+      },
       "P0-A": {
         "status": "software_tested",
         "evidence": [
@@ -30,7 +52,8 @@
         ]
       }
     },
-    "combined_checks": "61 passed offline with vendor/ehx_core, sync_addon_core.py --check: 64 matching modules",
+    "combined_checks": "11 targeted pytest cases passed for 0.3.0-mvp.1. Chrome smoke used synthetic responses. Full local regression deferred.",
+    "previous_p0_checks": "61 passed offline with vendor/ehx_core, sync_addon_core.py --check: 64 matching modules",
     "pending": ["Supervised HAOS trial", "N100 resource measurements alongside Frigate"],
     "guide": "effihavex_ai/DOCS.md"
   },

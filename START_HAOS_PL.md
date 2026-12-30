@@ -1,3 +1,5 @@
+> **Samodzielny dodatek HAOS z panelem Ingress** ma [osobną instrukcję](effihavex_ai/DOCS.md). Jeśli używasz już wersji 0.2.0-mvp.2, wybierz aktualizację dodatku do 0.3.0-mvp.1. Poniższe kroki i plik ZIP dotyczą archiwalnej integracji alpha.10.
+
 # EffiHavex AI 0.11.0-alpha.10 · pierwsza próba HAOS
 
 **GO-L0 wyłącznie do nadzorowanej próby odczytu.** Zbadano tylko **Home Assistant Core 2026.12.2** na Linux/Python 3.14.4. Nie testowano HAOS na urządzeniu, pracy z Frigate przez 168 h ani sprzętu. Sterowanie jest niedostępne. Worker i S2 poza zakresem próby. S2 nie osiągnął progu 1%.

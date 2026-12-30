@@ -12,8 +12,12 @@ import {
   t,
 } from "./i18n.js";
 
+import { renderDashboard, renderShell } from "./dashboard.js";
+import { renderHome } from "./home.js";
+import { renderPlanner } from "./planner.js";
+
 const $ = (id) => document.getElementById(id);
-const VIEWS = ["overview", "costs", "forecasts", "sources", "autonomy", "settings"];
+const VIEWS = ["overview", "home", "costs", "forecasts", "sources", "autonomy", "settings"];
 
 let _activeView = "overview";
 let _latestSummary = null;
@@ -93,6 +97,7 @@ function applyStaticLabels() {
     const btn = $(`nav-${v}`);
     if (btn) btn.textContent = t(`nav.${v}`);
   }
+  renderShell(getLang(), _latestSettings?.home?.name, _latestSettings?.addon_version || _latestSummary?.addon_version);
   $("view-heading").textContent = t(`nav.${_activeView}`);
 
   const curLang = getLang();
@@ -175,10 +180,13 @@ function applyStaticLabels() {
 
 function setActiveView(viewId) {
   const next = VIEWS.includes(viewId) ? viewId : "overview";
+  if (_activeView !== next) window.scrollTo(0, 0);
   _activeView = next;
   for (const v of VIEWS) {
     $(`view-${v}`).classList.toggle("hidden", v !== next);
     $(`nav-${v}`).classList.toggle("active", v === next);
+    if (v === next) $(`nav-${v}`).setAttribute("aria-current", "page");
+    else $(`nav-${v}`).removeAttribute("aria-current");
   }
   $("view-heading").textContent = t(`nav.${next}`);
   try {
@@ -740,6 +748,12 @@ function renderTopologyDiagram(topology) {
   }
 }
 
+function sourceLabel(item) {
+  if (item.provenance === "ha_energy_panel") return t("sources.prov_energy_panel");
+  if (item.provenance === "ha_label") return t("sources.prov_ha_label");
+  return t("sources.prov_registry");
+}
+
 function renderSources(data) {
   renderTopologyDiagram(data.topology || {});
 
@@ -776,8 +790,9 @@ function renderSources(data) {
 
   for (const s of sources) {
     const q = s.quality || {};
-    const stCode = s.excluded_duplicate ? "duplicate" : (q.status_code || q.status || "unconfigured");
-    const provLbl = s.provenance === "ha_energy_panel" ? t("sources.prov_energy_panel") : t("sources.prov_ha_label");
+    const stCode = s.excluded_duplicate ? "duplicate" : s.state === "stale" ? "stale" :
+      (q.status_code || q.status || "unconfigured");
+    const provLbl = sourceLabel(s);
     const dupNote = s.excluded_duplicate
       ? t("sources.dup_note", { prim: s.duplicate_of, diff: fmt(s.profile_diff_pct, 2) })
       : "";
@@ -786,7 +801,7 @@ function renderSources(data) {
       el("td", s.entity_id || "—", "entity-cell"),
       el("td", t(`role.${s.role || "device"}`)),
       el("td", provLbl),
-      el("td", statusLabel(stCode), s.excluded_duplicate ? "warn" : statusClass(stCode)),
+      el("td", stCode === "stale" ? t("desk.stale") : statusLabel(stCode), s.excluded_duplicate || stCode === "stale" ? "warn" : statusClass(stCode)),
       el("td", fmt(q.raw_completeness_pct, 1, "%"), "num"),
       el("td", fmt(q.effective_completeness_pct, 1, "%"), "num"),
       el("td", `${q.natural_night_sleep_hours ?? 0} h`, "num"),
@@ -939,13 +954,17 @@ function renderAll() {
   renderSources(data);
   renderAutonomy(data);
   renderPilot(data);
+  const panel = { data, prefs: _latestSettings || {}, lang: getLang(), go: setActiveView };
+  renderDashboard({ ...panel, refresh: () => recalculate(), reason: t("pilot." + pilotReason(data)) });
+  renderHome({ ...panel, save: home => recalculate({ home }) });
+  renderPlanner(panel);
 
   const rb = data.resource_budget || {};
   const safety = data.safety || {};
   const tz = data.time_zone || "UTC";
   const autoLvl = String(safety.effective_autonomy || "L0").toUpperCase();
   $("footer-meta").textContent = t("app.footer_meta", {
-    version: data.addon_version || "",
+    version: _latestSettings?.addon_version || data.addon_version || "",
     time: formatLocalTime(data.generated_at, tz, getLang()),
     tz,
     threads: rb.compute_threads ?? 1,
@@ -1057,9 +1076,11 @@ function renderPilot(data) {
   });
   $("pilot-reason").textContent = t("pilot." + reason);
   const next = reason === "stale" ? "refresh" :
-    reason === "estimated" || reason === "tariff_unconfirmed" ? "costs" : "sources";
+    reason === "estimated" || reason === "tariff_unconfirmed" ? "costs" :
+    reason === "insufficient_history" ? "forecasts" : "meters";
   $("pilot-next").dataset.next = next;
-  $("pilot-next").textContent = next === "refresh" ? $("refresh-btn").textContent : t("nav." + next);
+  $("pilot-next").textContent = next === "refresh" ? t("app.refresh") :
+    next === "meters" ? t("pilot.choose") : t("nav." + next);
   $("meters-current").textContent = [
     t(prefs.meters ? "pilot.selected" : "pilot.detected"),
     prefs.meters?.import || selected.import, prefs.meters?.export || selected.export,
@@ -1071,16 +1092,20 @@ function renderPilot(data) {
     const select = $("grid-" + role);
     const chosen = (prefs.meters || selected)[role];
     select.replaceChildren(new Option(t(role === "import" ? "pilot.choose" : "pilot.no_export"), ""));
-    for (const s of (data.sources || []).filter(item => item.role === role)) {
-      const problem = s.issue || (s.excluded_duplicate ? "duplicate" : null);
+    const active = new Map((data.sources || []).filter(item => item.role === role).map(item => [item.entity_id, item]));
+    const candidates = data.home_candidates?.filter(item =>
+      item.roles.includes(role) || active.has(item.entity_id) || item.entity_id === chosen) || [...active.values()];
+    for (const s of candidates) {
+      const problem = s.issue || (s.excluded_duplicate || s.duplicate_of ? "duplicate" : null);
       const note = t("pilot." + (problem || s.state || "missing"));
-      const origin = t(s.provenance === "ha_energy_panel" ? "sources.prov_energy_panel" : "sources.prov_ha_label");
-      const label = s.entity_id + " · " + (s.unit || "—") + " · " + origin;
+      const label = [s.name && s.name !== s.entity_id && s.name, s.entity_id, s.unit || "—",
+        sourceLabel(s), (problem || s.state === "unchecked") && note].filter(Boolean).join(" · ");
       const option = new Option(label, s.entity_id);
       option.disabled = Boolean(problem);
       option.selected = !problem && s.entity_id === chosen;
       select.add(option);
-      const gaps = t("pilot.gaps", { hours: s.quality?.real_gap_hours });
+      if (!active.has(s.entity_id) && s.entity_id !== chosen) continue;
+      const gaps = t("pilot.gaps", { hours: active.get(s.entity_id)?.quality?.real_gap_hours ?? "—" });
       list.append(el("li", [t("pilot." + role), label, note, gaps].join(" · "), problem ? "bad" : ""));
     }
   }
@@ -1130,7 +1155,7 @@ function setBusy(value) {
 }
 
 async function recalculate(edit = null) {
-  if (busy) return;
+  if (busy) return false;
   setBusy(true);
   $("pilot-feedback").classList.add("hidden");
   let saved = false;
@@ -1159,11 +1184,18 @@ async function recalculate(edit = null) {
   } catch {
     if (edit && !saved) {
       feedback("invalid_settings", false);
-      return;
+      return false;
     }
     const old = _latestSummary || {};
+    const age = rows => rows?.map(row => row.state === "fresh" ? { ...row, state: "stale" } : row);
     _latestSummary = {
-      ...old, availability: { ...old.availability, state: "stale" },
+      ...old,
+      sources: age(old.sources),
+      home_candidates: age(old.home_candidates),
+      home: old.home && { ...old.home, bindings: age(old.home.bindings) },
+      energy: old.energy && { ...old.energy, states: Object.fromEntries(
+        Object.entries(old.energy.states).map(([k, v]) => [k, v === "fresh" ? "stale" : v])) },
+      availability: { ...old.availability, state: "stale" },
       tomorrow_forecast: {}, monthly_bill: {}, autonomy: { ...old.autonomy, readiness_gates: [] },
     };
     feedback(saved ? "saved_offline" : "offline", false);
@@ -1171,11 +1203,13 @@ async function recalculate(edit = null) {
     setBusy(false);
     if (!edit || saved) renderAll();
   }
+  return saved;
 }
 
 $("pilot-next").addEventListener("click", () => {
   const next = $("pilot-next").dataset.next;
   if (next === "refresh") recalculate();
+  else if (next === "meters") $("grid-import").focus();
   else setActiveView(next);
 });
 $("tariff_plan").addEventListener("change", updateRateFields);

@@ -2,6 +2,30 @@
   "schema_version": "1.0.0",
   "requirements": [
     {
+      "req_id": "ADDON-ENERGY",
+      "package": "ADDON-ENERGY",
+      "module": "standalone_haos_addon",
+      "description": "Closed intervals for five periods, independent meter roles, variable price and coverage without extrapolating gaps",
+      "status": "software_tested",
+      "verification": "tests/test_energy_profile.py (5 passed) and tests/test_haos_addon_mvp.py::test_ingress_http_server_smoke. HAOS readings pending."
+    },
+    {
+      "req_id": "ADDON-HOME",
+      "package": "ADDON-HOME",
+      "module": "standalone_haos_addon",
+      "description": "Local rooms and device meters, validated HA registry choices, independent grid settings and local reset",
+      "status": "software_tested",
+      "verification": "tests/test_home_model.py (3 passed), Chrome PL wizard with synthetic responses at 390 and 1440 px. No hardware control."
+    },
+    {
+      "req_id": "ADDON-DASHBOARD",
+      "package": "ADDON-DASHBOARD",
+      "module": "standalone_haos_addon",
+      "description": "Seven Ingress views, accessible flow and chart selection, display preferences and a hypothetical variable import cost comparison",
+      "status": "software_tested",
+      "verification": "Offline Chrome PL smoke at 390 and 1440 px with synthetic data. Checked seven daily bars for PV, theme, expert mode, profile payload and a two-hour 2.5 kWh comparison. HAOS and load testing pending."
+    },
+    {
       "req_id": "ADDON-P0-A",
       "package": "P0-A",
       "module": "standalone_haos_addon",

@@ -1,7 +1,7 @@
 name: "EffiHavex AI"
-version: "0.2.0-mvp.2"
+version: "0.3.0-mvp.1"
 slug: "effihavex_ai"
-description: "Lokalna aplikacja HAOS (L0 tylko odczyt): prognoza importu z sieci, rachunku miesięcznego, jakość źródeł i samoocena trafności WAPE."
+description: "Energia domu w HAOS. Przepływy, pokoje i urządzenia, koszty, prognozy oraz jakość pomiarów. L0, tylko odczyt."
 arch:
   - amd64
   - aarch64

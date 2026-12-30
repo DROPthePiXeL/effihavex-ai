@@ -26,6 +26,7 @@ if _BUNDLED.is_dir():
 if str(_ADDON_DIR) not in sys.path:
     sys.path.insert(0, str(_ADDON_DIR))
 
+from app import __version__ as ADDON_VERSION
 from app.config import VALID_LANGUAGES, AddonConfig  # noqa: E402
 from app.mvp_pipeline import run_mvp_cycle  # noqa: E402
 from app.preferences import read_preference, save_edit
@@ -39,11 +40,16 @@ _STATIC_ASSETS: dict[str, tuple[str, str]] = {
     "/assets/tokens.css": ("tokens.css", "text/css; charset=utf-8"),
     "/assets/style.css": ("style.css", "text/css; charset=utf-8"),
     "/assets/i18n.js": ("i18n.js", "text/javascript; charset=utf-8"),
+    "/assets/planner.js": ("planner.js", "text/javascript; charset=utf-8"),
+    "/assets/dashboard.js": ("dashboard.js", "text/javascript; charset=utf-8"),
+    "/assets/dashboard.css": ("dashboard.css", "text/css; charset=utf-8"),
+    "/assets/home.js": ("home.js", "text/javascript; charset=utf-8"),
+    "/assets/home.css": ("home.css", "text/css; charset=utf-8"),
     "/assets/app.js": ("app.js", "text/javascript; charset=utf-8"),
     "/assets/locales/pl.json": ("locales/pl.json", "application/json; charset=utf-8"),
     "/assets/locales/en.json": ("locales/en.json", "application/json; charset=utf-8"),
 }
-_MAX_SETTINGS_BODY_BYTES = 4096
+_MAX_SETTINGS_BODY_BYTES = 64 * 1024  # Bounded room list and up to 64 counter bindings.
 _LOG = logging.getLogger("effihavex_addon")
 
 
@@ -65,6 +71,19 @@ def stale_snapshot(snapshot: dict[str, Any], reason: str) -> dict[str, Any]:
     result["availability"] = {**snapshot["availability"], "state": "stale", "reason": reason}
     result["tomorrow_forecast"] = {"status": "stale", "hourly": [], "total_p50_kwh": None}
     result["monthly_bill"] = {"status": "stale", "projected_month_bill": None}
+    def age_rows(rows):
+        return [{**row, "state": "stale"} if row.get("state") == "fresh" else row for row in rows]
+
+    for key in ("sources", "home_candidates"):
+        if key in snapshot:
+            result[key] = age_rows(snapshot[key])
+    if "home" in snapshot:
+        result["home"] = {**snapshot["home"], "bindings": age_rows(snapshot["home"].get("bindings", []))}
+    if "energy" in snapshot:
+        profile = snapshot["energy"]
+        result["energy"] = {**profile, "states": {
+            key: "stale" if state == "fresh" else state for key, state in profile["states"].items()
+        }}
     auto = snapshot["autonomy"]
     result["autonomy"] = {**auto, "readiness_gates": [
         {**g, "passed": False, "actual": False} if g["gate_id"] == "fresh_meter" else g
@@ -124,6 +143,7 @@ class AddonState:
             eff_lang = self.config.language
             lang_source = "addon_config"
         return {
+            "addon_version": ADDON_VERSION,
             "language": eff_lang,
             "language_source": lang_source,
             "supported_languages": ["pl", "en"],
@@ -131,6 +151,7 @@ class AddonState:
             "revision": self.store.settings_revision(self.mode),
             "meters": read_preference(self.store, self.mode, "meters"),
             "tariff": read_preference(self.store, self.mode, "tariff"),
+            "home": read_preference(self.store, self.mode, "home"),
         }
 
     def refresh(self) -> dict[str, Any]:

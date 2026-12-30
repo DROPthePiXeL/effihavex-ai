@@ -20,7 +20,7 @@ LABEL_ROLE_MAP: dict[str, str] = {
     "effihavex pv": "pv",
 }
 
-ROLE_ORDER = ("import", "export", "pv", "battery_charge", "battery_discharge", "device")
+ROLE_ORDER = ("import", "export", "pv", "battery_charge", "battery_discharge", "device", "home_load")
 _STATUS_RANK = {"error": 3, "fault": 3, "warning": 2, "degraded": 2, "ok": 1, "healthy": 1}
 
 
@@ -28,9 +28,10 @@ _STATUS_RANK = {"error": 3, "fault": 3, "warning": 2, "degraded": 2, "ok": 1, "h
 class SourceCandidate:
     entity_id: str
     role: str
-    provenance: str  # "ha_energy_panel" | "ha_label"
+    provenance: str  # "ha_energy_panel" | "ha_label" | "ha_entity_registry"
     label_name: str | None = None
     device_name: str | None = None
+    unavailable: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -175,6 +176,20 @@ def merge_discovered_sources(
     )
 
 
+def statistic_unit(eid: str, meta: Mapping[str, Any] | None) -> tuple[str | None, str | None]:
+    """Validate metadata for both unassigned and active energy counters."""
+    if not isinstance(meta, Mapping):
+        return None, "unknown_unit"
+    stored = meta.get("statistics_unit_of_measurement", meta.get("unit_of_measurement"))
+    unit = meta.get("display_unit_of_measurement", stored)
+    if stored not in ("Wh", "kWh") or unit not in ("Wh", "kWh"):
+        return unit if isinstance(unit, str) else None, "unknown_unit"
+    if (meta.get("statistic_id", eid) != eid or meta.get("has_sum", True) is not True
+            or meta.get("unit_class") not in (None, "energy")):
+        return unit, "incompatible_statistic"
+    return unit, None
+
+
 def normalize_statistics(
     candidates: Sequence[SourceCandidate],
     raw: Mapping[str, Sequence[Mapping[str, Any]]],
@@ -191,21 +206,17 @@ def normalize_statistics(
     rows: dict[str, list[dict[str, Any]]] = {}
     units: dict[str, str | None] = {}
     issues: dict[str, str] = {}
+    unavailable = {c.entity_id for c in candidates if c.unavailable}
     for eid, assigned in roles.items():
         rows[eid] = []
-        meta = metadata.get(eid)
-        if not isinstance(meta, Mapping):
-            meta = {}
-        stored = meta.get("statistics_unit_of_measurement", meta.get("unit_of_measurement"))
-        unit = meta.get("display_unit_of_measurement", stored)
-        units[eid] = unit if isinstance(unit, str) else None
+        unit, issue = statistic_unit(eid, metadata.get(eid))
+        units[eid] = unit
         if len(assigned) != 1 or not assigned.issubset(ROLE_ORDER):
             issues[eid] = "role_conflict"
-        elif stored not in ("Wh", "kWh") or unit not in ("Wh", "kWh"):
-            issues[eid] = "unknown_unit"
-        elif (meta.get("statistic_id", eid) != eid or meta.get("has_sum", True) is not True
-              or meta.get("unit_class") not in (None, "energy")):
-            issues[eid] = "incompatible_statistic"
+        elif eid in unavailable:
+            issues[eid] = "unavailable"
+        elif issue:
+            issues[eid] = issue
         if eid in issues:
             continue
         divisor = 1000 if unit == "Wh" else 1
@@ -434,8 +445,9 @@ def build_energy_topology(
     pv_ents = [_entry(s) for s in active if s.role == "pv"]
     bat_ents = [_entry(s) for s in active if s.role in ("battery_charge", "battery_discharge")]
     dev_ents = [_entry(s) for s in active if s.role == "device"]
+    home_ents = [_entry(s) for s in active if s.role == "home_load"]
 
-    has_home = bool(imp_ents or pv_ents)
+    has_home = bool(imp_ents or pv_ents or home_ents)
     nodes = [
         {
             "id": "grid_import",
@@ -462,8 +474,8 @@ def build_energy_topology(
             "id": "home",
             "role": "home",
             "configured": has_home,
-            "status_code": _worst_status_code(imp_ents + pv_ents) if has_home else "unconfigured",
-            "entities": [],
+            "status_code": _worst_status_code(home_ents or imp_ents + pv_ents),
+            "entities": home_ents,
         },
         {
             "id": "grid_export",

@@ -1,4 +1,10 @@
-# EffiHavex AI — pakiet wdrożeniowy
+# EffiHavex AI dla HAOS
+
+Ta gałąź zawiera samodzielny dodatek **0.3.0-mvp.1** z panelem Ingress. [Instrukcja i pierwsza próba](effihavex_ai/DOCS.md) · [Zmiany w dodatku](effihavex_ai/CHANGELOG.md). W HAOS zaktualizuj istniejący dodatek, zachowując jego dane. Tryb L0 pozwala na odczyt i lokalną konfigurację.
+
+## Archiwalne materiały projektu
+
+### EffiHavex AI — pakiet wdrożeniowy
 
 1. Rozpakuj ZIP do katalogu głównego repozytorium (nie usuwaj istniejących plików).
 2. Sprawdź `git status` i przekaż agentowi plik `IMPLEMENTATION_MASTER_PROMPT.md` jako instrukcję wykonania.

@@ -6,37 +6,49 @@
   <title>EffiHavex AI — L0 tylko odczyt</title>
   <link rel="stylesheet" href="./assets/tokens.css">
   <link rel="stylesheet" href="./assets/style.css">
+  <link rel="stylesheet" href="./assets/dashboard.css">
+  <link rel="stylesheet" href="./assets/home.css">
 </head>
 <body>
   <div class="app-shell">
     <aside class="sidebar">
       <div class="brand">
-        <h1>EffiHavex AI</h1>
-        <p id="brand-subtitle">Prognoza energii, taryfy, jakość źródeł i samoocena trafności</p>
-      </div>
-      <div class="sidebar-safety">
-        <span class="badge badge-l0" id="safety-badge">L0 — tylko odczyt (brak sterowania)</span>
+        <svg viewBox="0 0 42 46" width="38" height="42" aria-hidden="true">
+          <path fill="currentColor" d="M1 12 21 1l20 11v9l-7-4-13-7L8 17v14l13 7 12-7 8 4-20 11L1 35Z"/>
+          <path fill="var(--brand-spark)" d="m27 11-16 15h8l-3 10 16-16h-9Z"/>
+        </svg>
+        <div><h1>EffiHavex <small>AI</small></h1><p id="brand-subtitle"></p></div>
       </div>
       <nav class="nav" id="main-nav" aria-label="Nawigacja">
+        <div class="nav-section" data-label="desk.monitor"></div>
         <button type="button" class="nav-btn active" data-view="overview" id="nav-overview">Przegląd</button>
         <button type="button" class="nav-btn" data-view="costs" id="nav-costs">Koszty i taryfy</button>
         <button type="button" class="nav-btn" data-view="forecasts" id="nav-forecasts">Prognozy i trafność</button>
+        <div class="nav-section" data-label="desk.property"></div>
+        <button type="button" class="nav-btn" data-view="home" id="nav-home">Mój dom</button>
         <button type="button" class="nav-btn" data-view="sources" id="nav-sources">Źródła i powiązania</button>
+        <div class="nav-section" data-label="desk.system"></div>
         <button type="button" class="nav-btn" data-view="autonomy" id="nav-autonomy">Autonomia i system</button>
         <button type="button" class="nav-btn" data-view="settings" id="nav-settings">Ustawienia</button>
       </nav>
+      <div class="sidebar-safety">
+        <span id="safety-badge">L0 — tylko odczyt (brak sterowania)</span>
+        <span id="app-version"></span>
+      </div>
     </aside>
-
     <div class="workspace">
       <header class="topbar">
-        <h2 class="view-heading" id="view-heading">Przegląd</h2>
+        <div class="top-title"><h2 class="view-heading" id="view-heading">Przegląd</h2>
+          <span id="home-title"></span></div>
         <div class="topbar-actions">
+          <button type="button" id="mode-switch" class="tool-btn"></button>
+          <button type="button" id="theme-switch" class="tool-btn"></button>
           <div class="lang-toggle" role="group" aria-label="Language">
             <button type="button" class="lang-btn active" data-lang="pl" id="quick-lang-pl">PL</button>
             <button type="button" class="lang-btn" data-lang="en" id="quick-lang-en">EN</button>
           </div>
           <span class="badge badge-info" id="mode-badge">Ładowanie…</span>
-          <button type="button" class="btn-primary" id="refresh-btn">Odśwież</button>
+          <button type="button" class="btn-primary" id="refresh-btn"><span>Odśwież</span></button>
         </div>
       </header>
 
@@ -51,57 +63,16 @@
 
         <!-- VIEW 1: OVERVIEW -->
         <section class="view-panel" id="view-overview" data-view-panel="overview">
-          <article class="card pilot-summary">
-            <div>
-              <h3 id="meter-status"></h3>
-              <p id="meter-time" class="muted"></p>
-              <p id="pilot-reason"></p>
-            </div>
-            <button type="button" class="btn-primary" id="pilot-next"></button>
-          </article>
-          <div class="grid-kpi">
-            <article class="card kpi-forecast">
-              <div class="kpi-label" id="tomorrow-title">Prognoza zużycia na jutro (—)</div>
-              <div class="kpi-value" id="tomorrow-p50">—</div>
-              <div class="kpi-sub" id="tomorrow-band">Zakres P10–P90: —</div>
-            </article>
-            <article class="card kpi-estimated">
-              <div class="kpi-label" id="bill-title">Prognozowany rachunek (—)</div>
-              <div class="kpi-value" id="bill-total">—</div>
-              <div class="kpi-sub" id="bill-breakdown">—</div>
-              <div class="kpi-sub" id="bill-justification">—</div>
-              <div id="bill-bias-warning" class="banner banner-warn hidden banner-inline"></div>
-            </article>
-            <article class="card kpi-measured">
-              <div class="kpi-label" id="wape-title">WAPE godzinowe (model lokalny)</div>
-              <div class="kpi-value" id="wape-local">—</div>
-              <div class="kpi-sub" id="wape-delta">—</div>
-              <div class="kpi-sub" id="wape-daily-summary">WAPE 24 h: — · Bias: —</div>
-            </article>
-            <article class="card kpi-accent">
-              <div class="kpi-label" id="yesterday-title">Wczoraj (odczyt licznika)</div>
-              <div class="kpi-value" id="yesterday-kwh">—</div>
-              <div class="kpi-sub" id="yesterday-meta">—</div>
-            </article>
-          </div>
+          <div id="energy-dashboard"></div>
+        </section>
 
-          <article class="card">
-            <h3 id="overview-chart-title">Profil prognozy godzinowej na jutro (P10 / P50 / P90)</h3>
-            <div class="chart-wrap" id="forecast-chart"></div>
-            <div class="legend" id="forecast-legend"></div>
-          </article>
-
-          <article class="card card-row">
-            <div>
-              <h3 id="overview-sources-title">Skrót stanu źródeł danych</h3>
-              <p class="muted" id="overview-sources-summary">—</p>
-            </div>
-            <button type="button" class="btn-secondary" id="goto-sources-btn">Otwórz źródła i powiązania</button>
-          </article>
+        <section class="view-panel hidden" id="view-home" data-view-panel="home">
+          <div id="home-workspace"></div>
         </section>
 
         <!-- VIEW 2: COSTS & TARIFFS -->
         <section class="view-panel hidden" id="view-costs" data-view-panel="costs">
+          <div id="shift-planner"></div>
           <form id="tariff-form" class="card pilot-form">
             <h3 data-label="pilot.prices"></h3>
             <p class="muted" id="tariff-status"></p>
@@ -212,6 +183,43 @@
 
         <!-- VIEW 3: FORECASTS & ACCURACY -->
         <section class="view-panel hidden" id="view-forecasts" data-view-panel="forecasts">
+          <div class="forecast-metrics grid-kpi">
+          <article class="card kpi-accent">
+              <div class="kpi-label" id="yesterday-title">Wczoraj (odczyt licznika)</div>
+              <div class="kpi-value" id="yesterday-kwh">—</div>
+              <div class="kpi-sub" id="yesterday-meta">—</div>
+            </article>
+          <article class="card kpi-forecast">
+              <div class="kpi-label" id="tomorrow-title">Prognoza zużycia na jutro (—)</div>
+              <div class="kpi-value" id="tomorrow-p50">—</div>
+              <div class="kpi-sub" id="tomorrow-band">Zakres P10–P90: —</div>
+            </article>
+          <article class="card kpi-estimated">
+              <div class="kpi-label" id="bill-title">Prognozowany rachunek (—)</div>
+              <div class="kpi-value" id="bill-total">—</div>
+              <div class="kpi-sub" id="bill-breakdown">—</div>
+              <div class="kpi-sub" id="bill-justification">—</div>
+              <div id="bill-bias-warning" class="banner banner-warn hidden banner-inline"></div>
+            </article>
+          <article class="card kpi-measured">
+              <div class="kpi-label" id="wape-title">WAPE godzinowe (model lokalny)</div>
+              <div class="kpi-value" id="wape-local">—</div>
+              <div class="kpi-sub" id="wape-delta">—</div>
+              <div class="kpi-sub" id="wape-daily-summary">WAPE 24 h: — · Bias: —</div>
+            </article>
+          </div>
+          <article class="card">
+            <h3 id="overview-chart-title">Profil prognozy godzinowej na jutro (P10 / P50 / P90)</h3>
+            <div class="chart-wrap" id="forecast-chart"></div>
+            <div class="legend" id="forecast-legend"></div>
+          </article>
+          <article class="card card-row">
+            <div>
+              <h3 id="overview-sources-title">Skrót stanu źródeł danych</h3>
+              <p class="muted" id="overview-sources-summary">—</p>
+            </div>
+            <button type="button" class="btn-secondary" id="goto-sources-btn">Otwórz źródła i powiązania</button>
+          </article>
           <article class="card">
             <h3 id="forecasts-eval-title">Samoocena trafności modelu vs metoda bazowa (tydzień wcześniej)</h3>
             <p id="issued-evidence" class="banner banner-info"></p>
@@ -238,12 +246,12 @@
             </div>
           </article>
 
-          <article class="card">
+          <article class="card expert-only">
             <h3 id="forecasts-diag-title">Diagnostyka modelu lokalnego</h3>
             <div class="diag-grid" id="model-diagnostics"></div>
           </article>
 
-          <article class="card">
+          <article class="card expert-only">
             <h3 id="forecasts-trend-title">Historia trafności (SQLite)</h3>
             <p class="muted" id="trend-note">—</p>
             <div class="chart-wrap" id="trend-chart"></div>
@@ -267,6 +275,14 @@
 
         <!-- VIEW 4: SOURCES & TOPOLOGY -->
         <section class="view-panel hidden" id="view-sources" data-view-panel="sources">
+          <article class="card pilot-summary">
+            <div>
+              <h3 id="meter-status"></h3>
+              <p id="meter-time" class="muted"></p>
+              <p id="pilot-reason"></p>
+            </div>
+            <button type="button" class="btn-primary" id="pilot-next"></button>
+          </article>
           <form id="meters-form" class="card pilot-form">
             <h3 data-label="pilot.meters"></h3>
             <p data-label="pilot.boundary"></p>
@@ -281,7 +297,7 @@
               <button type="button" class="btn-secondary" id="reset-meters" data-label="pilot.auto"></button>
             </div>
           </form>
-          <article class="card">
+          <article class="card expert-only">
             <h3 id="sources-topology-title">Schemat przepływów i powiązań źródeł (2D)</h3>
             <p class="muted" id="sources-topology-hint">—</p>
             <div class="chart-wrap" id="topology-diagram"></div>
@@ -348,6 +364,14 @@
         <!-- VIEW 6: SETTINGS -->
         <section class="view-panel hidden" id="view-settings" data-view-panel="settings">
           <article class="card">
+            <h3 data-label="desk.display"></h3>
+            <div class="pilot-actions">
+              <button type="button" class="btn-secondary" id="settings-mode"></button>
+              <button type="button" class="btn-secondary" id="settings-theme"></button>
+            </div>
+            <p class="muted" data-label="desk.display_help"></p>
+          </article>
+          <article class="card">
             <h3 id="settings-lang-title">Język interfejsu</h3>
             <p class="muted" id="settings-lang-desc">—</p>
             <div class="lang-picker">
@@ -358,7 +382,7 @@
             <div id="settings-lang-feedback" class="banner hidden banner-inline"></div>
           </article>
 
-          <article class="card">
+          <article class="card expert-only">
             <h3 id="settings-config-title">Konfiguracja systemowa dodatku (tylko do odczytu)</h3>
             <p class="muted" id="settings-config-hint">—</p>
             <div class="table-wrap">

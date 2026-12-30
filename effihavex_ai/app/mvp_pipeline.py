@@ -36,6 +36,8 @@ from ehx_core.temporal import as_utc, local_day
 from . import __version__ as ADDON_VERSION
 from .config import LOCKED_OPERATING_MODE, AddonConfig
 from .data_quality import SourceQualityReport, assess_hourly_series_quality, extract_hourly_deltas
+from .energy_profile import build_energy_profile
+from .home import discover_home, resolve_home
 from .source_discovery import (
     build_energy_topology,
     detect_duplicate_sources,
@@ -672,8 +674,11 @@ def run_mvp_cycle(
 
         # 1. Discover sources via HA Energy Panel (incl. optional battery/devices) + HA labels.
         energy_cands = parse_energy_prefs(source.get_energy_prefs())
-        label_cands = discover_labeled_entities(source.get_label_registry(), source.get_entity_registry())
+        entity_registry = source.get_entity_registry()
+        label_cands = discover_labeled_entities(source.get_label_registry(), entity_registry)
         candidates = merge_discovered_sources(energy_cands, label_cands)
+        home = read_preference(store, mode, "home")
+        candidates, registry = discover_home(source, candidates, entity_registry, home, selection)
 
         # 2. Fetch 56 days of hourly Recorder statistics in safe chunks.
         window_end = now_utc
@@ -769,6 +774,13 @@ def run_mvp_cycle(
         selected = next((e for e in sources_payload if e["role"] == "import" and e["selected"]), {})
         meter_state = selected.get("state", "unavailable" if not candidates else "invalid")
         config = effective_tariff(config, read_preference(store, mode, "tariff"), exp_eid is not None)
+        home_candidates, home_status = resolve_home(registry, sources_payload, home)
+        energy = build_energy_profile(
+            now_utc=now_utc, zone=zone,
+            deltas_by_eid={eid: q.cleaned_deltas for eid, q in quality_by_eid.items()},
+            primary_sources=primary_sources, home=home_status, sources=sources_payload,
+            config=replace(config, tariff_confirmed=False) if selection_issues.get("export") else config,
+        )
         imp_clean = {}
         if imp_eid is not None:
             imp_clean = quality_by_eid[imp_eid].cleaned_deltas
@@ -898,6 +910,8 @@ def run_mvp_cycle(
                 "ram_target_training_mb": 512,
                 "avg_cpu_target_pct": 3.0,
             },
+            "home": home_status,
+            "energy": energy,
             "primary_sources": primary_sources,
             "duplicate_pairs": duplicate_pairs,
             "sources": sources_payload,
@@ -922,6 +936,8 @@ def run_mvp_cycle(
                     summary["availability"]["latest_measurement"] = previous["availability"]["latest_measurement"]
         summary["issued_accuracy"] = store.issued_accuracy(summary, imp_clean)
         run_id = store.save_run(summary)
+        # Keep the registry out of historical snapshots, which only need active meters.
+        summary["home_candidates"] = home_candidates
         summary["run_id"] = run_id
         summary["accuracy_history"] = store.list_accuracy_trend(30, mode, revision)
         return summary

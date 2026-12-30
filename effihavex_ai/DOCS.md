@@ -1,11 +1,20 @@
-# EffiHavex AI — Konfiguracja Add-ona HAOS (`0.2.0-mvp.2`)
+# EffiHavex AI — Konfiguracja Add-ona HAOS (`0.3.0-mvp.1`)
 
 ## Pierwsze uruchomienie
 
-1. W **Źródłach** sprawdź kandydatów z Energii i etykiet HA. Aplikacja używa metadanych statystyki. Przelicza Wh na kWh przed obliczaniem różnic. Nieznana jednostka, sprzeczne role i duplikat wykluczają kandydata.
+1. W **Źródłach** sprawdź kandydatów z Energii, etykiet i rejestru encji HA. Dodatek sprawdza metadane maksymalnie 128 dodatkowych czujników, najpierw liczników energii. Ich historię pobiera po przypisaniu. Aplikacja używa metadanych statystyki. Przelicza Wh na kWh przed obliczaniem różnic. Nieznana jednostka, sprzeczne role i duplikat wykluczają kandydata.
 2. Przy jednym liczniku wystarczy automatyczne wykrywanie. Gdy liczników jest więcej, wskaż jeden import i ewentualnie inny licznik eksportu. Zapisz wybór lokalnie. Dodatek nie łączy niezależnych przyłączy ani nie oblicza zużycia całego domu z samego importu.
 3. W **Kosztach** sprawdź walutę, plan, stawki za kWh oraz opłatę miesięczną. Potwierdź kwoty odpowiednie dla wybranego punktu. Wartości z opcji dodatku jedynie wypełniają formularz. Stawki mogą mieć do 6 miejsc po przecinku.
-4. **Przegląd** pokazuje ostatni udany odczyt i czas pomiaru. Jeśli po restarcie lub błędzie widzisz dane historyczne, użyj „Odśwież”. Wycofaj wybór w Źródłach lub usuń potwierdzenie w Kosztach. Zmiana licznika lub cen unieważnia poprzedni wynik, zachowując ustawiony język.
+4. W **Mój dom** nadaj nazwę, dodaj pokoje i przypisz liczniki. Najpierw dodaj przypisanie, potem przejdź do podsumowania i zapisz profil. Możesz powiązać do 64 pomiarów i 32 pokoje. Wyczyszczenie profilu zachowuje taryfę oraz wybór licznika sieciowego.
+5. Otwórz **Przegląd** i wybierz okres oraz przepływ. Sprawdź czas ostatniego pomiaru, pokrycie i wykres. Jeśli po restarcie lub błędzie widzisz historyczne dane, użyj „Odśwież”. Zmiana licznika, profilu lub cen unieważnia zależne wyniki.
+
+### Co sprawdzić w wersji 0.3.0-mvp.1
+
+- Porównaj „Wczoraj” z tym samym licznikiem i dobą w Energii HA. „7 dni” oznacza siedem poprzednich pełnych dni. „Dzisiaj” i „Ten miesiąc” kończą się na ostatniej zamkniętej godzinie. Pomiar w kWh dotyczy okresu. Kreskowane słupki wskazują luki. Niekompletna suma pozostaje pusta.
+- Wybierz godzinę na wykresie, aby sprawdzić wartość i dostępne ceny. Koszt zmienny dotyczy poboru z sieci i uwzględnia wyceniony eksport, jeśli został wybrany. Opłata stała wchodzi do szacunku całego miesiąca.
+- Licznik zużycia całego domu musi mierzyć tę wielkość bezpośrednio. Przy kilku pomiarach PV wskaż w profilu jeden licznik do wyświetlenia. Dodatek prezentuje ładowanie i rozładowanie osobno. Podliczników z Energii HA i własnych przypisań nie sumujemy.
+- W **Kosztach i taryfach** podaj energię cyklu i czas pracy. Gdy dostępna jest pełna jutrzejsza prognoza z cenami, kalkulator porówna starty przy równomiernym poborze z sieci. To symulacja bez sterowania i bez wpływu na rachunek.
+- W **Ustawieniach** możesz zmienić motyw oraz włączyć tryb ekspercki z diagnostyką i topologią. Te dwie preferencje są lokalne dla przeglądarki. Język i profil domu przechowuje dodatek.
 
 ### Skąd wynik
 
