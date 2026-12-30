@@ -8,114 +8,333 @@
   <link rel="stylesheet" href="./assets/style.css">
 </head>
 <body>
-  <header class="topbar">
-    <div class="brand">
-      <h1>EffiHavex AI</h1>
-      <p>Prognoza energii, rachunku miesięcznego, trafności WAPE i jakości źródeł</p>
-    </div>
-    <div class="topbar-actions">
-      <span class="badge badge-l0" id="safety-badge">L0 — tylko odczyt (brak sterowania)</span>
-      <span class="badge badge-info" id="mode-badge">Ładowanie…</span>
-      <button type="button" class="btn-primary" id="refresh-btn">Odśwież</button>
-    </div>
-  </header>
-
-  <main class="container">
-    <div id="demo-banner" class="banner banner-warn hidden">
-      <strong>Tryb demonstracyjny (MOCK):</strong> wyświetlane dane pochodzą z syntetycznego zestawu 56 dni (bez połączenia z serwerem Home Assistant).
-    </div>
-    <div id="error-banner" class="banner banner-err hidden"></div>
-
-    <section class="grid-kpi" aria-label="Podsumowanie MVP">
-      <article class="card kpi-forecast">
-        <div class="kpi-label">Prognoza zużycia na jutro (<span id="tomorrow-date">—</span>)</div>
-        <div class="kpi-value" id="tomorrow-p50">—</div>
-        <div class="kpi-sub" id="tomorrow-band">Zakres P10–P90: —</div>
-      </article>
-      <article class="card kpi-estimated">
-        <div class="kpi-label">Prognozowany rachunek (<span id="bill-month">—</span>)</div>
-        <div class="kpi-value" id="bill-total">—</div>
-        <div class="kpi-sub" id="bill-breakdown">Zmierzone MTD: — · Prognoza: —</div>
-        <div class="kpi-sub" id="bill-justification">Stawka: — · Opłata stała: —</div>
-        <div id="bill-bias-warning" class="banner banner-warn hidden" style="margin-top:8px;"></div>
-      </article>
-      <article class="card kpi-measured">
-        <div class="kpi-label">WAPE godzinowe (model lokalny)</div>
-        <div class="kpi-value" id="wape-local">—</div>
-        <div class="kpi-sub" id="wape-delta">vs baza tydzień wcześniej: —</div>
-        <div class="kpi-sub" id="wape-daily-summary">WAPE 24 h: — · Bias: —</div>
-      </article>
-      <article class="card kpi-accent">
-        <div class="kpi-label">Wczoraj (odczyt licznika)</div>
-        <div class="kpi-value" id="yesterday-kwh">—</div>
-        <div class="kpi-sub" id="yesterday-meta">Pokrycie: —</div>
-      </article>
-    </section>
-
-    <section class="card">
-      <h2>Profil prognozy godzinowej na jutro (P10 / P50 / P90)</h2>
-      <div class="chart-wrap" id="forecast-chart"></div>
-      <div class="legend">
-        <span><strong style="color:var(--ehx-data-forecast)">—</strong> Mediana ważona (P50)</span>
-        <span><strong style="color:var(--ehx-text-secondary)">▒</strong> Pasmo niepewności P10–P90</span>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <div class="brand">
+        <h1>EffiHavex AI</h1>
+        <p id="brand-subtitle">Prognoza energii, taryfy, jakość źródeł i samoocena trafności</p>
       </div>
-    </section>
-
-    <section class="card">
-      <h2>Samoocena trafności modelu vs metoda bazowa (tydzień wcześniej)</h2>
-      <p class="muted" id="eval-meta">Walidacja chronologiczna bez przecieku przyszłości (walk-forward).</p>
-      <div class="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>Horyzont</th>
-              <th class="num">Próbek</th>
-              <th class="num">WAPE model</th>
-              <th class="num">WAPE baza</th>
-              <th class="num">Zmiana (p.p.)</th>
-              <th class="num">MAE (kWh)</th>
-              <th class="num">RMSE (kWh)</th>
-              <th class="num">Bias / MBE (kWh)</th>
-              <th class="num">Bias (%)</th>
-            </tr>
-          </thead>
-          <tbody id="accuracy-body">
-            <tr><td colspan="9" class="muted">Brak danych samooceny.</td></tr>
-          </tbody>
-        </table>
+      <div class="sidebar-safety">
+        <span class="badge badge-l0" id="safety-badge">L0 — tylko odczyt (brak sterowania)</span>
       </div>
-    </section>
+      <nav class="nav" id="main-nav" aria-label="Nawigacja">
+        <button type="button" class="nav-btn active" data-view="overview" id="nav-overview">Przegląd</button>
+        <button type="button" class="nav-btn" data-view="costs" id="nav-costs">Koszty i taryfy</button>
+        <button type="button" class="nav-btn" data-view="forecasts" id="nav-forecasts">Prognozy i trafność</button>
+        <button type="button" class="nav-btn" data-view="sources" id="nav-sources">Źródła i powiązania</button>
+        <button type="button" class="nav-btn" data-view="autonomy" id="nav-autonomy">Autonomia i system</button>
+        <button type="button" class="nav-btn" data-view="settings" id="nav-settings">Ustawienia</button>
+      </nav>
+    </aside>
 
-    <section class="card">
-      <h2>Stan źródeł danych (Panel Energia, etykiety HA, duplikaty i uśpienie PV)</h2>
-      <div id="duplicates-box" class="banner banner-warn hidden" style="margin-bottom:12px;"></div>
-      <div class="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>Encja</th>
-              <th>Rola</th>
-              <th>Źródło wykrycia</th>
-              <th>Status</th>
-              <th class="num">Surowe %</th>
-              <th class="num">Efektywne %</th>
-              <th class="num">Uśpienie nocne PV</th>
-              <th class="num">Realne luki</th>
-              <th class="num">Spadki sumy</th>
-              <th>Uwagi</th>
-            </tr>
-          </thead>
-          <tbody id="sources-body">
-            <tr><td colspan="10" class="muted">Brak wykrytych źródeł.</td></tr>
-          </tbody>
-        </table>
-      </div>
-    </section>
+    <div class="workspace">
+      <header class="topbar">
+        <h2 class="view-heading" id="view-heading">Przegląd</h2>
+        <div class="topbar-actions">
+          <div class="lang-toggle" role="group" aria-label="Language">
+            <button type="button" class="lang-btn active" data-lang="pl" id="quick-lang-pl">PL</button>
+            <button type="button" class="lang-btn" data-lang="en" id="quick-lang-en">EN</button>
+          </div>
+          <span class="badge badge-info" id="mode-badge">Ładowanie…</span>
+          <button type="button" class="btn-primary" id="refresh-btn">Odśwież</button>
+        </div>
+      </header>
 
-    <footer class="footer" id="footer-meta">
-      EffiHavex AI Add-on MVP · Budżet N100: 1 wątek · RAM &lt; 256 MB · Brak sterowania urządzeniami (L0).
-    </footer>
-  </main>
+      <main class="container">
+        <div id="demo-banner" class="banner banner-warn hidden">
+          <strong id="demo-banner-title">Tryb demonstracyjny (MOCK):</strong>
+          <span id="demo-banner-body">wyświetlane dane pochodzą z syntetycznego zestawu 56 dni (bez połączenia z serwerem Home Assistant).</span>
+        </div>
+        <div id="error-banner" class="banner banner-err hidden"></div>
+
+        <!-- VIEW 1: OVERVIEW -->
+        <section class="view-panel" id="view-overview" data-view-panel="overview">
+          <div class="grid-kpi">
+            <article class="card kpi-forecast">
+              <div class="kpi-label" id="tomorrow-title">Prognoza zużycia na jutro (—)</div>
+              <div class="kpi-value" id="tomorrow-p50">—</div>
+              <div class="kpi-sub" id="tomorrow-band">Zakres P10–P90: —</div>
+            </article>
+            <article class="card kpi-estimated">
+              <div class="kpi-label" id="bill-title">Prognozowany rachunek (—)</div>
+              <div class="kpi-value" id="bill-total">—</div>
+              <div class="kpi-sub" id="bill-breakdown">—</div>
+              <div class="kpi-sub" id="bill-justification">—</div>
+              <div id="bill-bias-warning" class="banner banner-warn hidden banner-inline"></div>
+            </article>
+            <article class="card kpi-measured">
+              <div class="kpi-label" id="wape-title">WAPE godzinowe (model lokalny)</div>
+              <div class="kpi-value" id="wape-local">—</div>
+              <div class="kpi-sub" id="wape-delta">—</div>
+              <div class="kpi-sub" id="wape-daily-summary">WAPE 24 h: — · Bias: —</div>
+            </article>
+            <article class="card kpi-accent">
+              <div class="kpi-label" id="yesterday-title">Wczoraj (odczyt licznika)</div>
+              <div class="kpi-value" id="yesterday-kwh">—</div>
+              <div class="kpi-sub" id="yesterday-meta">—</div>
+            </article>
+          </div>
+
+          <article class="card">
+            <h3 id="overview-chart-title">Profil prognozy godzinowej na jutro (P10 / P50 / P90)</h3>
+            <div class="chart-wrap" id="forecast-chart"></div>
+            <div class="legend" id="forecast-legend"></div>
+          </article>
+
+          <article class="card card-row">
+            <div>
+              <h3 id="overview-sources-title">Skrót stanu źródeł danych</h3>
+              <p class="muted" id="overview-sources-summary">—</p>
+            </div>
+            <button type="button" class="btn-secondary" id="goto-sources-btn">Otwórz źródła i powiązania</button>
+          </article>
+        </section>
+
+        <!-- VIEW 2: COSTS & TARIFFS -->
+        <section class="view-panel hidden" id="view-costs" data-view-panel="costs">
+          <article class="card">
+            <h3 id="costs-plan-title">Aktywny plan taryfowy: —</h3>
+            <p class="muted" id="costs-plan-desc">—</p>
+            <div id="costs-holidays-badge" class="banner banner-info hidden banner-inline"></div>
+          </article>
+
+          <div class="grid-kpi">
+            <article class="card kpi-estimated">
+              <div class="kpi-label" id="costs-kpi-projected-lbl">Prognoza rachunku miesięcznego</div>
+              <div class="kpi-value" id="costs-projected">—</div>
+            </article>
+            <article class="card kpi-accent">
+              <div class="kpi-label" id="costs-kpi-variable-lbl">Koszt zmienny (netto)</div>
+              <div class="kpi-value" id="costs-variable">—</div>
+            </article>
+            <article class="card kpi-forecast">
+              <div class="kpi-label" id="costs-kpi-fixed-lbl">Opłata stała miesięczna</div>
+              <div class="kpi-value" id="costs-fixed">—</div>
+            </article>
+            <article class="card kpi-measured">
+              <div class="kpi-label" id="costs-kpi-export-lbl">Kredyt za eksport</div>
+              <div class="kpi-value" id="costs-export">—</div>
+            </article>
+          </div>
+
+          <div class="grid-two">
+            <article class="card">
+              <div class="kpi-label" id="costs-kpi-mtd-lbl">Koszt zmierzony MTD</div>
+              <div class="kpi-value" id="costs-mtd">—</div>
+            </article>
+            <article class="card">
+              <div class="kpi-label" id="costs-kpi-remaining-lbl">Prognoza pozostałych dni</div>
+              <div class="kpi-value" id="costs-remaining">—</div>
+            </article>
+          </div>
+
+          <article class="card">
+            <h3 id="costs-zones-title">Podział zużycia i kosztów na strefy (miesiąc)</h3>
+            <div class="zone-bar" id="costs-zone-bar"></div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th id="costs-col-zone">Strefa</th>
+                    <th class="num" id="costs-col-kwh">Energia (kWh)</th>
+                    <th class="num" id="costs-col-cost">Koszt</th>
+                    <th class="num" id="costs-col-share">Udział (%)</th>
+                  </tr>
+                </thead>
+                <tbody id="costs-zones-body"></tbody>
+              </table>
+            </div>
+          </article>
+
+          <article class="card">
+            <p class="muted" id="costs-highlights-note">—</p>
+            <p class="muted hidden" id="costs-equal-note"></p>
+            <div class="grid-two">
+              <div>
+                <h3 id="costs-cheapest-title">Najtańsze godziny jutra</h3>
+                <ul class="hour-list" id="costs-cheapest-list"></ul>
+              </div>
+              <div>
+                <h3 id="costs-expensive-title">Najdroższe godziny jutra</h3>
+                <ul class="hour-list" id="costs-expensive-list"></ul>
+              </div>
+            </div>
+          </article>
+
+          <article class="card">
+            <h3 id="costs-tomorrow-table-title">Harmonogram godzinowy stawek i szacowanego kosztu na jutro</h3>
+            <p class="muted" id="costs-tomorrow-total">—</p>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th id="costs-tcol-hour">Godzina</th>
+                    <th id="costs-tcol-zone">Strefa</th>
+                    <th class="num" id="costs-tcol-kwh">kWh (P50)</th>
+                    <th class="num" id="costs-tcol-rate">Stawka</th>
+                    <th class="num" id="costs-tcol-cost">Szac. koszt</th>
+                  </tr>
+                </thead>
+                <tbody id="costs-tomorrow-body"></tbody>
+              </table>
+            </div>
+          </article>
+        </section>
+
+        <!-- VIEW 3: FORECASTS & ACCURACY -->
+        <section class="view-panel hidden" id="view-forecasts" data-view-panel="forecasts">
+          <article class="card">
+            <h3 id="forecasts-eval-title">Samoocena trafności modelu vs metoda bazowa (tydzień wcześniej)</h3>
+            <p class="muted" id="eval-meta">—</p>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th id="fcol-horizon">Horyzont</th>
+                    <th class="num" id="fcol-samples">Próbek</th>
+                    <th class="num" id="fcol-wape-model">WAPE model</th>
+                    <th class="num" id="fcol-wape-base">WAPE baza</th>
+                    <th class="num" id="fcol-delta">Zmiana (p.p.)</th>
+                    <th class="num" id="fcol-mae">MAE (kWh)</th>
+                    <th class="num" id="fcol-rmse">RMSE (kWh)</th>
+                    <th class="num" id="fcol-mbe">Bias / MBE (kWh)</th>
+                    <th class="num" id="fcol-bias-pct">Bias (%)</th>
+                    <th class="num" id="fcol-base-mbe">MBE bazy (kWh)</th>
+                    <th class="num" id="fcol-base-bias-pct">Bias bazy (%)</th>
+                  </tr>
+                </thead>
+                <tbody id="accuracy-body"></tbody>
+              </table>
+            </div>
+          </article>
+
+          <article class="card">
+            <h3 id="forecasts-diag-title">Diagnostyka modelu lokalnego</h3>
+            <div class="diag-grid" id="model-diagnostics"></div>
+          </article>
+
+          <article class="card">
+            <h3 id="forecasts-trend-title">Historia trafności (SQLite)</h3>
+            <p class="muted" id="trend-note">—</p>
+            <div class="chart-wrap" id="trend-chart"></div>
+            <div class="legend hidden" id="trend-legend"></div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th id="tcol-time">Czas oceny</th>
+                    <th class="num" id="tcol-wape1">WAPE 1 h</th>
+                    <th class="num" id="tcol-base1">Baza 1 h</th>
+                    <th class="num" id="tcol-wape24">WAPE 24 h</th>
+                    <th class="num" id="tcol-bias">Bias 24 h</th>
+                  </tr>
+                </thead>
+                <tbody id="trend-body"></tbody>
+              </table>
+            </div>
+          </article>
+        </section>
+
+        <!-- VIEW 4: SOURCES & TOPOLOGY -->
+        <section class="view-panel hidden" id="view-sources" data-view-panel="sources">
+          <article class="card">
+            <h3 id="sources-topology-title">Schemat przepływów i powiązań źródeł (2D)</h3>
+            <p class="muted" id="sources-topology-hint">—</p>
+            <div class="chart-wrap" id="topology-diagram"></div>
+            <div class="unconfigured-box" id="unconfigured-roles-box"></div>
+          </article>
+
+          <article class="card">
+            <h3 id="sources-table-title">Jakość źródeł danych</h3>
+            <div id="duplicates-box" class="banner banner-warn hidden banner-spaced"></div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th id="scol-entity">Encja</th>
+                    <th id="scol-role">Rola</th>
+                    <th id="scol-prov">Źródło wykrycia</th>
+                    <th id="scol-status">Status</th>
+                    <th class="num" id="scol-raw">Surowe %</th>
+                    <th class="num" id="scol-eff">Efektywne %</th>
+                    <th class="num" id="scol-night">Uśpienie nocne PV</th>
+                    <th class="num" id="scol-gaps">Realne luki</th>
+                    <th class="num" id="scol-drops">Spadki sumy</th>
+                    <th id="scol-notes">Uwagi</th>
+                  </tr>
+                </thead>
+                <tbody id="sources-body"></tbody>
+              </table>
+            </div>
+          </article>
+        </section>
+
+        <!-- VIEW 5: AUTONOMY & SYSTEM -->
+        <section class="view-panel hidden" id="view-autonomy" data-view-panel="autonomy">
+          <article class="card">
+            <h3 id="autonomy-roadmap-title">Mapa poziomów autonomii (L0–L4)</h3>
+            <p class="muted" id="autonomy-lock-summary">—</p>
+            <div class="roadmap-grid" id="autonomy-roadmap"></div>
+          </article>
+
+          <article class="card">
+            <h3 id="autonomy-gates-title">Bramki gotowości</h3>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th id="gcol-gate">Kryterium</th>
+                    <th id="gcol-status">Wynik</th>
+                    <th class="num" id="gcol-actual">Wartość bieżąca</th>
+                    <th class="num" id="gcol-threshold">Wymaganie</th>
+                  </tr>
+                </thead>
+                <tbody id="gates-body"></tbody>
+              </table>
+            </div>
+          </article>
+
+          <article class="card">
+            <h3 id="autonomy-resources-title">Zużycie zasobów hosta (Intel N100)</h3>
+            <div id="rss-meter"></div>
+            <div class="diag-grid" id="resources-grid"></div>
+          </article>
+        </section>
+
+        <!-- VIEW 6: SETTINGS -->
+        <section class="view-panel hidden" id="view-settings" data-view-panel="settings">
+          <article class="card">
+            <h3 id="settings-lang-title">Język interfejsu</h3>
+            <p class="muted" id="settings-lang-desc">—</p>
+            <div class="lang-picker">
+              <button type="button" class="btn-secondary lang-option" data-lang="pl" id="settings-lang-pl">Polski (PL)</button>
+              <button type="button" class="btn-secondary lang-option" data-lang="en" id="settings-lang-en">English (EN)</button>
+            </div>
+            <p class="muted" id="settings-lang-source">—</p>
+            <div id="settings-lang-feedback" class="banner hidden banner-inline"></div>
+          </article>
+
+          <article class="card">
+            <h3 id="settings-config-title">Konfiguracja systemowa dodatku (tylko do odczytu)</h3>
+            <p class="muted" id="settings-config-hint">—</p>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th id="ccol-param">Parametr</th>
+                    <th id="ccol-value">Wartość</th>
+                  </tr>
+                </thead>
+                <tbody id="settings-config-body"></tbody>
+              </table>
+            </div>
+          </article>
+        </section>
+
+        <footer class="footer" id="footer-meta">EffiHavex AI</footer>
+      </main>
+    </div>
+  </div>
 
   <script type="module" src="./assets/app.js"></script>
 </body>
