@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>EffiHavex AI — L0 tylko odczyt</title>
+  <link rel="stylesheet" href="./assets/tokens.css">
+  <link rel="stylesheet" href="./assets/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <h1>EffiHavex AI</h1>
+      <p>Prognoza energii, rachunku miesięcznego, trafności WAPE i jakości źródeł</p>
+    </div>
+    <div class="topbar-actions">
+      <span class="badge badge-l0" id="safety-badge">L0 — tylko odczyt (brak sterowania)</span>
+      <span class="badge badge-info" id="mode-badge">Ładowanie…</span>
+      <button type="button" class="btn-primary" id="refresh-btn">Odśwież</button>
+    </div>
+  </header>
+
+  <main class="container">
+    <div id="demo-banner" class="banner banner-warn hidden">
+      <strong>Tryb demonstracyjny (MOCK):</strong> wyświetlane dane pochodzą z syntetycznego zestawu 56 dni (bez połączenia z serwerem Home Assistant).
+    </div>
+    <div id="error-banner" class="banner banner-err hidden"></div>
+
+    <section class="grid-kpi" aria-label="Podsumowanie MVP">
+      <article class="card kpi-forecast">
+        <div class="kpi-label">Prognoza zużycia na jutro (<span id="tomorrow-date">—</span>)</div>
+        <div class="kpi-value" id="tomorrow-p50">—</div>
+        <div class="kpi-sub" id="tomorrow-band">Zakres P10–P90: —</div>
+      </article>
+      <article class="card kpi-estimated">
+        <div class="kpi-label">Prognozowany rachunek (<span id="bill-month">—</span>)</div>
+        <div class="kpi-value" id="bill-total">—</div>
+        <div class="kpi-sub" id="bill-breakdown">Zmierzone MTD: — · Prognoza: —</div>
+      </article>
+      <article class="card kpi-measured">
+        <div class="kpi-label">WAPE godzinowe (model lokalny)</div>
+        <div class="kpi-value" id="wape-local">—</div>
+        <div class="kpi-sub" id="wape-delta">vs baseline tydzień wcześniej: —</div>
+      </article>
+      <article class="card kpi-accent">
+        <div class="kpi-label">Wczoraj (kontrola z observer_series)</div>
+        <div class="kpi-value" id="yesterday-kwh">—</div>
+        <div class="kpi-sub" id="yesterday-meta">Pokrycie: —</div>
+      </article>
+    </section>
+
+    <section class="card">
+      <h2>Profil prognozy godzinowej na jutro (P10 / P50 / P90)</h2>
+      <div class="chart-wrap" id="forecast-chart"></div>
+      <div class="legend">
+        <span><strong style="color:var(--ehx-data-forecast)">—</strong> Mediana ważona (P50)</span>
+        <span><strong style="color:var(--ehx-text-secondary)">▒</strong> Pasmo niepewności P10–P90</span>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Samoocena trafności modelu vs metoda bazowa (tydzień wcześniej)</h2>
+      <p class="muted" id="eval-meta">Walidacja chronologiczna bez przecieku przyszłości (walk-forward).</p>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Horyzont</th>
+              <th class="num">Próbek</th>
+              <th class="num">WAPE model</th>
+              <th class="num">WAPE baseline</th>
+              <th class="num">Zmiana (p.p.)</th>
+              <th class="num">MAE (kWh)</th>
+              <th class="num">RMSE (kWh)</th>
+              <th class="num">Bias / MBE (kWh)</th>
+            </tr>
+          </thead>
+          <tbody id="accuracy-body">
+            <tr><td colspan="8" class="muted">Brak danych samooceny.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Stan źródeł danych (Panel Energia, etykiety HA, duplikaty i uśpienie PV)</h2>
+      <div id="duplicates-box" class="banner banner-warn hidden" style="margin-bottom:12px;"></div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Encja</th>
+              <th>Rola</th>
+              <th>Źródło wykrycia</th>
+              <th>Status</th>
+              <th class="num">Surowe %</th>
+              <th class="num">Efektywne %</th>
+              <th class="num">Uśpienie nocne PV</th>
+              <th class="num">Realne luki</th>
+              <th class="num">Spadki sumy</th>
+              <th>Uwagi</th>
+            </tr>
+          </thead>
+          <tbody id="sources-body">
+            <tr><td colspan="10" class="muted">Brak wykrytych źródeł.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <footer class="footer" id="footer-meta">
+      EffiHavex AI Add-on MVP · Budżet N100: 1 wątek · RAM &lt; 256 MB · Brak sterowania urządzeniami (L0).
+    </footer>
+  </main>
+
+  <script type="module" src="./assets/app.js"></script>
+</body>
+</html>

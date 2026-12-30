@@ -1,0 +1,53 @@
+/* EffiHavex Warm Sand & Indigo design tokens (aligned with panel/tokens.css) */
+:root {
+  --ehx-page-background: #FBF8F3;
+  --ehx-card-background: #FFFFFF;
+  --ehx-sidebar-background: #121A33;
+  --ehx-sidebar-text: #F5EEE2;
+  --ehx-sidebar-muted: #B8C2DC;
+  --ehx-text-primary: #121A33;
+  --ehx-text-secondary: #475569;
+  --ehx-accent-primary: #1E2E5C;
+  --ehx-on-accent: #FFFFFF;
+  --ehx-data-measured: #15803D;
+  --ehx-data-estimated: #0D9488;
+  --ehx-data-forecast: #D97706;
+  --ehx-status-success: #15803D;
+  --ehx-status-warning: #B45309;
+  --ehx-status-critical: #E11D48;
+  --ehx-success-surface: #ECFDF5;
+  --ehx-warning-surface: #FFFBEB;
+  --ehx-critical-surface: #FFF1F2;
+  --ehx-info-surface: #E8EBF5;
+  --ehx-border: #E5DDD0;
+  --ehx-shadow: 0 2px 6px #121A330F;
+  --ehx-radius: 12px;
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --ehx-page-background: #0E1529;
+    --ehx-card-background: #16203A;
+    --ehx-sidebar-background: #0B1021;
+    --ehx-sidebar-text: #F5EEE2;
+    --ehx-sidebar-muted: #A9B4D0;
+    --ehx-text-primary: #F5EEE2;
+    --ehx-text-secondary: #C2CBE0;
+    --ehx-accent-primary: #93A8E8;
+    --ehx-on-accent: #0E1529;
+    --ehx-data-measured: #4ADE80;
+    --ehx-data-estimated: #2DD4BF;
+    --ehx-data-forecast: #FBBF24;
+    --ehx-status-success: #4ADE80;
+    --ehx-status-warning: #FDE68A;
+    --ehx-status-critical: #FDA4AF;
+    --ehx-success-surface: #052E16;
+    --ehx-warning-surface: #451A03;
+    --ehx-critical-surface: #4C0D1E;
+    --ehx-info-surface: #1E2B4A;
+    --ehx-border: #2E3D66;
+    --ehx-shadow: none;
+    color-scheme: dark;
+  }
+}
