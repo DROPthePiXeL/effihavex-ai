@@ -22,8 +22,19 @@ Aby jawnie oznaczyć źródła poza Panelem Energia, nadaj encjom w HA etykiety:
 - `EffiHavex eksport`
 - `EffiHavex PV`
 
-## Budowa obrazu Docker (lokalnie z katalogu głównego repo)
+## Budowa obrazu Docker (samodzielny kontekst `effihavex_ai/`)
+
+Przed budową upewnij się, że zsynchronizowany katalog `effihavex_ai/vendor/ehx_core/` odpowiada źródłu:
 
 ```bash
-docker build -f effihavex_ai/Dockerfile -t effihavex-ai-addon .
+python -B tools/sync_addon_core.py --check
+docker build -t effihavex-ai-addon effihavex_ai
 ```
+
+W razie aktualizacji `custom_components/effihavex_ai/ehx_core/` uruchom `python -B tools/sync_addon_core.py`.
+
+## Publikacja multi-arch do GHCR (CI)
+
+Workflow `.github/workflows/addon-image.yml` sprawdza zgodność `vendor/ehx_core/`, uruchamia testy `tests/test_haos_addon_mvp.py` oraz buduje obrazy `linux/amd64` i `linux/aarch64` z kontekstu `effihavex_ai/`:
+- automatycznie na tagach `addon-v*`,
+- ręcznie przez `workflow_dispatch` (opcja `push_image` domyślnie `false`).

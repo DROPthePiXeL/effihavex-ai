@@ -17,14 +17,13 @@ RUN pip install --no-cache-dir tzdata==2026.6 \
     && mkdir -p /data \
     && chown -R 10001:10001 /app /data
 
-# Build from repository root:
-#   docker build -f effihavex_ai/Dockerfile -t effihavex-ai-addon .
-# Copies strictly stdlib-only ehx_core and the lightweight Add-on MVP.
-# Does NOT copy custom_components HA/probatio adapters, 3D/GLB, block_studio, or advisory-panel.js.
-COPY --chown=10001:10001 custom_components/effihavex_ai/ehx_core/ /app/ehx_core/
-COPY --chown=10001:10001 effihavex_ai/app/ /app/app/
-COPY --chown=10001:10001 effihavex_ai/ui/ /app/ui/
-COPY --chown=10001:10001 effihavex_ai/run.py /app/run.py
+# Self-contained HAOS Add-on build context (effihavex_ai/ directory only):
+#   python -B tools/sync_addon_core.py
+#   docker build -t effihavex-ai-addon effihavex_ai
+COPY --chown=10001:10001 vendor/ehx_core/ /app/ehx_core/
+COPY --chown=10001:10001 app/ /app/app/
+COPY --chown=10001:10001 ui/ /app/ui/
+COPY --chown=10001:10001 run.py /app/run.py
 
 USER 10001:10001
 EXPOSE 8099

@@ -22,7 +22,11 @@ if str(ADDON_DIR) not in sys.path:
 
 from app.config import AddonConfig  # noqa: E402
 from app.data_quality import assess_hourly_series_quality, extract_hourly_deltas  # noqa: E402
-from app.mvp_pipeline import run_mvp_cycle  # noqa: E402
+from app.mvp_pipeline import (  # noqa: E402
+    _build_hour_starts,
+    _evaluate_walk_forward,
+    run_mvp_cycle,
+)
 from app.source_discovery import (  # noqa: E402
     SourceCandidate,
     detect_duplicate_sources,
@@ -230,7 +234,7 @@ def test_duplicate_detection_prevents_double_counting():
     assert by_id["sensor.submeter_heat"].excluded_duplicate is False
 
 
-# 4. PV night-sleep classification vs daytime gap + counter drop detection
+# 4. PV night-sleep classification vs daytime gap + morning sum carryover + counter drop
 def test_pv_night_sleep_vs_daytime_gap_and_counter_drop():
     site = SolarSite(52.23, 21.01)  # Warsaw
     day_start = datetime(2026, 11, 10, 0, 0, tzinfo=UTC)
@@ -259,6 +263,45 @@ def test_pv_night_sleep_vs_daytime_gap_and_counter_drop():
     assert report.cleaned_deltas[int((day_start + timedelta(hours=2)).timestamp())] == 0.0
     assert report.cleaned_deltas[int((day_start + timedelta(hours=11)).timestamp())] is None
     assert report.raw_completeness_pct < report.effective_completeness_pct
+
+    # Morning PV sum carryover: omit night rows between sunset (14:00 UTC) and sunrise (06:00 UTC next day).
+    carry_start = datetime(2026, 11, 10, 14, 0, tzinfo=UTC)
+    carry_expected = [carry_start + timedelta(hours=h) for h in range(18)]  # 14:00 -> 07:00 next day
+    carry_rows = [{"start": (carry_start - timedelta(hours=1)).timestamp(), "sum": 50.0, "state": 50.0}]
+    cum = 50.0
+    for s in carry_expected:
+        if interval_has_daylight(site, TimeInterval(s, s + timedelta(hours=1))):
+            cum += 1.5
+            carry_rows.append({"start": s.timestamp(), "sum": cum, "state": cum})
+    c_deltas, c_sums, c_drops = extract_hourly_deltas(
+        carry_rows, expected_starts=carry_expected, role="pv", solar_site=site,
+    )
+    c_rep = assess_hourly_series_quality(
+        "sensor.pv_inv", "pv", carry_expected, c_deltas,
+        counter_drop_count=c_drops, solar_site=site, observed_sums=c_sums,
+    )
+    assert c_drops == 0
+    assert c_rep.real_gap_hours == 0
+    assert c_rep.natural_night_sleep_hours > 0
+    # First sunrise hour gets exact carried-over delta (1.5 kWh), not None/gap.
+    sunrise_slot = next(
+        s for s in carry_expected
+        if s.date() > carry_start.date() and interval_has_daylight(site, TimeInterval(s, s + timedelta(hours=1)))
+    )
+    assert c_deltas[int(sunrise_slot.timestamp())] == pytest.approx(1.5)
+
+    # Counter drop across night sleep must STILL be detected as a drop.
+    drop_rows = [
+        {"start": (carry_start - timedelta(hours=1)).timestamp(), "sum": 50.0, "state": 50.0},
+        {"start": carry_start.timestamp(), "sum": 52.0, "state": 52.0},
+        {"start": sunrise_slot.timestamp(), "sum": 40.0, "state": 40.0},  # drop across night!
+    ]
+    d_deltas, d_sums, d_drops = extract_hourly_deltas(
+        drop_rows, expected_starts=carry_expected, role="pv", solar_site=site,
+    )
+    assert d_drops == 1
+    assert d_deltas[int(sunrise_slot.timestamp())] is None
+    assert d_sums[int(sunrise_slot.timestamp())] is None
 
     # Cumulative counter drop check (sum decreases 105 -> 90).
     stat_rows = [
@@ -289,12 +332,12 @@ def test_mvp_pipeline_end_to_end_and_sqlite_roundtrip(tmp_path: Path):
     assert len(summary["duplicate_pairs"]) == 1
     assert summary["duplicate_pairs"][0]["duplicate_entity"] == "sensor.demo_grid_import_mirror_kwh"
 
-    # PV source should show natural night sleep hours AND the single seeded midday gap.
+    # PV source should show natural night sleep hours and EXACTLY 1 real daytime gap (zero false sunrise gaps).
     pv_src = next(s for s in summary["sources"] if s["role"] == "pv")
     assert pv_src["quality"]["natural_night_sleep_hours"] > 0
-    assert pv_src["quality"]["real_gap_hours"] >= 1
+    assert pv_src["quality"]["real_gap_hours"] == 1
 
-    # Tomorrow forecast & monthly bill.
+    # Tomorrow forecast & monthly bill (with variable vs fixed breakdown).
     fc = summary["tomorrow_forecast"]
     assert len(fc["hourly"]) == 24
     assert fc["total_p50_kwh"] is not None and fc["total_p50_kwh"] > 0
@@ -305,26 +348,33 @@ def test_mvp_pipeline_end_to_end_and_sqlite_roundtrip(tmp_path: Path):
     assert bill["projected_month_bill"] > 0
     assert bill["month_to_date_kwh"] > 0
     assert bill["remaining_predicted_kwh"] > 0
+    assert bill["variable_cost"] is not None
+    assert bill["fixed_charge"] == 0.0
 
-    # Walk-forward evaluation (hourly, 4h block, daily) with WAPE/MAE/RMSE/Bias.
+    # Walk-forward evaluation (hourly, 4h block, daily) with WAPE/MAE/RMSE/Bias/MBE/Bias% for BOTH models.
     ev = summary["accuracy_evaluation"]
     assert ev["status"] == "ready"
     assert ev["zero_future_leakage"] is True
     for h_key in ("hourly", "block_4h", "daily"):
         blk = ev["horizons"][h_key]
-        assert blk["local_model"]["wape_pct"] is not None
-        assert blk["week_ago_baseline"]["wape_pct"] is not None
-        assert blk["local_model"]["mae_kwh"] is not None
-        assert blk["local_model"]["rmse_kwh"] is not None
-        assert blk["local_model"]["bias_kwh"] is not None
+        for model_key in ("local_model", "week_ago_baseline"):
+            assert blk[model_key]["wape_pct"] is not None
+            assert blk[model_key]["mae_kwh"] is not None
+            assert blk[model_key]["rmse_kwh"] is not None
+            assert blk[model_key]["bias_kwh"] is not None
+            assert blk[model_key]["mbe_kwh"] == blk[model_key]["bias_kwh"]
+            assert blk[model_key]["bias_pct"] is not None
 
     # SQLite persistence round-trip.
     loaded = store.latest_run()
     assert loaded is not None and loaded["run_id"] == summary["run_id"]
     assert len(store.list_recent_forecasts()) == 1
-    assert len(store.list_accuracy_history()) == 6  # 3 horizons x 2 models
+    acc_rows = store.list_accuracy_history()
+    assert len(acc_rows) == 6  # 3 horizons x 2 models
+    assert all(r["bias_pct"] is not None and "mbe_kwh" in r for r in acc_rows)
     assert len(store.list_source_status()) == 4
     assert store.check_integrity()["integrity_ok"] is True
+    assert store.check_integrity()["schema_version"] == 2
 
     # Cold-start honesty: empty HA prefs -> no fabricated forecast or WAPE.
     class _EmptySource:
@@ -397,3 +447,103 @@ def test_ingress_http_server_smoke(tmp_path: Path):
         server.shutdown()
         server.server_close()
         thread.join(timeout=5)
+
+
+# 8. Causal drift correction (-15% step shift => |Bias %| < 5%) & i-168 lag fallback
+def test_causal_bias_correction_and_i168_fallback():
+    from zoneinfo import ZoneInfo
+
+    now = datetime(2026, 12, 30, 1, 0, tzinfo=UTC)
+    starts = _build_hour_starts(now - timedelta(days=56), now)
+    zone = ZoneInfo("Europe/Warsaw")
+
+    deltas: dict[int, float | None] = {}
+    for i, s in enumerate(starts):
+        loc = s.astimezone(zone)
+        base = 0.6 + (0.5 if 17 <= loc.hour <= 21 else 0.0) + (0.2 if loc.weekday() >= 5 else 0.0)
+        if i >= 42 * 24:
+            base *= 0.85  # synthetic -15% drop
+        deltas[int(s.timestamp())] = round(base, 4)
+
+    ev = _evaluate_walk_forward(starts, deltas, zone, median_weight=0.625)
+    assert ev["status"] == "ready"
+    assert ev["zero_future_leakage"] is True
+    assert ev["bias_correction_enabled"] is True
+    assert abs(ev["horizons"]["daily"]["local_model"]["bias_pct"]) < 5.0
+    assert ev["horizons"]["daily"]["week_ago_baseline"]["bias_pct"] is not None
+    assert ev["horizons"]["daily"]["week_ago_baseline"]["mbe_kwh"] is not None
+    assert ev["confidence"] == "normal"
+
+    # Remove a 24h block 7 days before the penultimate day to force i-168 fallback.
+    deltas_gap = dict(deltas)
+    for s in starts[48 * 24 : 49 * 24]:
+        deltas_gap[int(s.timestamp())] = None
+    ev_gap = _evaluate_walk_forward(starts, deltas_gap, zone, median_weight=0.625)
+    assert ev_gap["status"] == "ready"
+    assert ev_gap["i168_fallback_used_hours"] >= 24
+    assert ev_gap["confidence"] == "reduced_due_to_i168_fallback"
+    # Total evaluated hours should only drop by the 24 missing actuals, NOT an extra 24 for missing i-168.
+    assert ev_gap["evaluated_hours"] == ev["evaluated_hours"] - 24
+
+
+# 9. SQLite v1 -> v2 additive migration (adds bias_pct column)
+def test_sqlite_v1_to_v2_migration(tmp_path: Path):
+    import sqlite3
+
+    db_file = tmp_path / "legacy_v1.sqlite3"
+    conn = sqlite3.connect(db_file)
+    conn.executescript(
+        """
+        CREATE TABLE mvp_runs (
+            run_id INTEGER PRIMARY KEY AUTOINCREMENT,
+            generated_at TEXT NOT NULL, mode TEXT NOT NULL, operating_mode TEXT NOT NULL,
+            time_zone TEXT NOT NULL, primary_import_entity TEXT, tomorrow_kwh_p50 REAL,
+            projected_month_bill REAL, currency TEXT, model_wape_hourly_pct REAL,
+            baseline_wape_hourly_pct REAL, payload_json TEXT NOT NULL
+        ) STRICT;
+        CREATE TABLE accuracy_metrics (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            run_id INTEGER NOT NULL, evaluated_at TEXT NOT NULL, granularity TEXT NOT NULL,
+            model_name TEXT NOT NULL, sample_count INTEGER NOT NULL,
+            wape_pct REAL, mae_kwh REAL, rmse_kwh REAL, bias_kwh REAL
+        ) STRICT;
+        PRAGMA user_version = 1;
+        """
+    )
+    conn.close()
+
+    store = MvpStore(db_file)
+    assert store.check_integrity() == {"schema_version": 2, "integrity_ok": True, "detail": "ok"}
+    conn2 = sqlite3.connect(db_file)
+    cols = {row[1] for row in conn2.execute("PRAGMA table_info(accuracy_metrics)").fetchall()}
+    conn2.close()
+    assert "bias_pct" in cols
+
+
+# 10. Vendor sync parity, standalone Docker context, GHCR workflow & UI Polish checks
+def test_vendor_sync_dockerfile_workflow_and_ui_polish():
+    proc = subprocess.run(
+        [sys.executable, "-B", "tools/sync_addon_core.py", "--check"],
+        cwd=ROOT, capture_output=True, text=True, check=False,
+    )
+    assert proc.returncode == 0, f"stderr={proc.stderr}"
+
+    dockerfile = (ADDON_DIR / "Dockerfile").read_text(encoding="utf-8")
+    assert "vendor/ehx_core/" in dockerfile
+    assert "custom_components/" not in dockerfile
+
+    wf_path = ROOT / ".github" / "workflows" / "addon-image.yml"
+    assert wf_path.is_file()
+    wf_text = wf_path.read_text(encoding="utf-8")
+    for token in ("linux/amd64,linux/aarch64", "context: effihavex_ai", "sync_addon_core.py --check", "ghcr.io"):
+        assert token in wf_text
+
+    html_txt = (ADDON_DIR / "ui" / "index.html").read_text(encoding="utf-8")
+    js_txt = (ADDON_DIR / "ui" / "app.js").read_text(encoding="utf-8")
+    assert "Bias (%)" in html_txt
+    assert "bill-bias-warning" in html_txt
+    assert "observer_series" not in html_txt
+    assert "WAPE 24 h" in js_txt
+    assert "niceAxisStep" in js_txt
+    assert "Autonomia:" in js_txt and 'toUpperCase()' in js_txt
+    assert "./api/mvp/summary" in js_txt and "./api/mvp/refresh" in js_txt
