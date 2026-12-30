@@ -25,7 +25,7 @@ for _p in (str(_ADDON_DIR), str(_REPO_ROOT)):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-from app.config import AddonConfig  # noqa: E402
+from app.config import VALID_LANGUAGES, AddonConfig  # noqa: E402
 from app.mvp_pipeline import run_mvp_cycle  # noqa: E402
 from app.store import MvpStore  # noqa: E402
 from app.supervisor_client import DemoHaDataSource, HaDataSource, SupervisorApiError, SupervisorHaClient  # noqa: E402
@@ -36,8 +36,13 @@ _STATIC_ASSETS: dict[str, tuple[str, str]] = {
     "/index.html": ("index.html", "text/html; charset=utf-8"),
     "/assets/tokens.css": ("tokens.css", "text/css; charset=utf-8"),
     "/assets/style.css": ("style.css", "text/css; charset=utf-8"),
+    "/assets/i18n.js": ("i18n.js", "text/javascript; charset=utf-8"),
     "/assets/app.js": ("app.js", "text/javascript; charset=utf-8"),
+    "/assets/locales/pl.json": ("locales/pl.json", "application/json; charset=utf-8"),
+    "/assets/locales/en.json": ("locales/en.json", "application/json; charset=utf-8"),
 }
+_MAX_SETTINGS_BODY_BYTES = 4096
+_ALLOWED_SETTING_KEYS = frozenset({"language"})
 _LOG = logging.getLogger("effihavex_addon")
 
 
@@ -62,6 +67,21 @@ class AddonState:
         self._lock = threading.Lock()
         self.last_error: str | None = None
         self.latest: dict[str, Any] | None = store.latest_run()
+
+    def get_settings_payload(self) -> dict[str, Any]:
+        override = self.store.get_setting("language")
+        if override in VALID_LANGUAGES:
+            eff_lang = override
+            lang_source = "user_override"
+        else:
+            eff_lang = self.config.language
+            lang_source = "addon_config"
+        return {
+            "language": eff_lang,
+            "language_source": lang_source,
+            "supported_languages": ["pl", "en"],
+            "addon_config": self.config.to_public_dict(),
+        }
 
     def refresh(self) -> dict[str, Any]:
         with self._lock:
@@ -117,6 +137,12 @@ def make_handler(state: AddonState) -> type[BaseHTTPRequestHandler]:
                     "sqlite": state.store.check_integrity(),
                 })
                 return
+            if path == "/api/settings":
+                self._send_json(HTTPStatus.OK, state.get_settings_payload())
+                return
+            if path == "/api/history":
+                self._send_json(HTTPStatus.OK, {"history": state.store.list_accuracy_trend(30)})
+                return
             if path == "/api/mvp/summary":
                 if state.latest is None:
                     try:
@@ -129,12 +155,52 @@ def make_handler(state: AddonState) -> type[BaseHTTPRequestHandler]:
                         })
                         return
                 assert state.latest is not None
-                self._send_json(HTTPStatus.OK, state.latest)
+                payload = dict(state.latest)
+                payload["accuracy_history"] = state.store.list_accuracy_trend(30)
+                self._send_json(HTTPStatus.OK, payload)
                 return
             self._send_json(HTTPStatus.NOT_FOUND, {"error": "not_found"})
 
         def do_POST(self) -> None:  # noqa: N802
             path = self.path.split("?", 1)[0]
+            if path == "/api/settings":
+                raw_len = self.headers.get("Content-Length", "0")
+                try:
+                    length = int(raw_len)
+                except ValueError:
+                    length = -1
+                if length <= 0 or length > _MAX_SETTINGS_BODY_BYTES:
+                    self._send_json(HTTPStatus.BAD_REQUEST, {
+                        "error": "invalid_settings",
+                        "allowed_keys": sorted(_ALLOWED_SETTING_KEYS),
+                        "allowed_languages": sorted(VALID_LANGUAGES),
+                    })
+                    return
+                try:
+                    body = json.loads(self.rfile.read(length).decode("utf-8"))
+                except (UnicodeDecodeError, ValueError):
+                    self._send_json(HTTPStatus.BAD_REQUEST, {
+                        "error": "invalid_settings",
+                        "allowed_keys": sorted(_ALLOWED_SETTING_KEYS),
+                        "allowed_languages": sorted(VALID_LANGUAGES),
+                    })
+                    return
+                if (
+                    not isinstance(body, dict)
+                    or set(body.keys()) != _ALLOWED_SETTING_KEYS
+                    or not isinstance(body.get("language"), str)
+                    or body["language"] not in VALID_LANGUAGES
+                ):
+                    self._send_json(HTTPStatus.BAD_REQUEST, {
+                        "error": "invalid_settings",
+                        "allowed_keys": sorted(_ALLOWED_SETTING_KEYS),
+                        "allowed_languages": sorted(VALID_LANGUAGES),
+                    })
+                    return
+                # Strictly local SQLite persistence only; zero Home Assistant Supervisor calls.
+                state.store.set_setting("language", body["language"])
+                self._send_json(HTTPStatus.OK, state.get_settings_payload())
+                return
             if path == "/api/mvp/refresh":
                 try:
                     summary = state.refresh()
@@ -172,7 +238,6 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(summary, indent=2, ensure_ascii=False))
         return 0
 
-    # Perform initial read-only cycle (log warning on Supervisor error so /api/health stays up).
     try:
         state.refresh()
     except Exception as exc:

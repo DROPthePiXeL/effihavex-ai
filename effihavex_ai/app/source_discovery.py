@@ -2,6 +2,7 @@
 
 Zero hardcoded equipment models or entity IDs. Prevents double-counting across
 duplicate/mirror meters whose hourly profiles match within ``threshold_pct``.
+Builds a lightweight non-3D energy topology without fabricating unconfigured assets.
 """
 
 from __future__ import annotations
@@ -19,7 +20,8 @@ LABEL_ROLE_MAP: dict[str, str] = {
     "effihavex pv": "pv",
 }
 
-ROLE_ORDER = ("import", "export", "pv", "battery_charge", "battery_discharge")
+ROLE_ORDER = ("import", "export", "pv", "battery_charge", "battery_discharge", "device")
+_STATUS_RANK = {"error": 3, "fault": 3, "warning": 2, "degraded": 2, "ok": 1, "healthy": 1}
 
 
 @dataclass(frozen=True, slots=True)
@@ -28,6 +30,7 @@ class SourceCandidate:
     role: str
     provenance: str  # "ha_energy_panel" | "ha_label"
     label_name: str | None = None
+    device_name: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -40,12 +43,14 @@ class ResolvedSource:
     profile_diff_pct: float | None = None
     correlation: float | None = None
     completeness_ratio: float = 0.0
+    device_name: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
             "entity_id": self.entity_id,
             "role": self.role,
             "provenance": self.provenance,
+            "device_name": self.device_name,
             "excluded_duplicate": self.excluded_duplicate,
             "duplicate_of": self.duplicate_of,
             "profile_diff_pct": self.profile_diff_pct,
@@ -62,37 +67,48 @@ def parse_energy_prefs(prefs: Mapping[str, Any] | None) -> list[SourceCandidate]
     """Parse Home Assistant ``energy/get_prefs`` response into role candidates."""
     if not isinstance(prefs, Mapping):
         return []
-    sources = prefs.get("energy_sources")
-    if not isinstance(sources, list):
-        return []
     found: list[SourceCandidate] = []
     seen: set[tuple[str, str]] = set()
 
-    def add(entity_id: object, role: str) -> None:
+    def add(entity_id: object, role: str, device_name: str | None = None) -> None:
         if not isinstance(entity_id, str):
             return
         eid = entity_id.strip()
         if not eid or (role, eid) in seen:
             return
         seen.add((role, eid))
-        found.append(SourceCandidate(entity_id=eid, role=role, provenance="ha_energy_panel"))
+        clean_name = device_name.strip() if isinstance(device_name, str) and device_name.strip() else None
+        found.append(SourceCandidate(
+            entity_id=eid, role=role, provenance="ha_energy_panel", device_name=clean_name,
+        ))
 
-    for item in sources:
-        if not isinstance(item, Mapping):
-            continue
-        kind = str(item.get("type", "")).strip().lower()
-        if kind == "grid":
-            for flow in item.get("flow_from") or ():
-                if isinstance(flow, Mapping):
-                    add(flow.get("stat_energy_from"), "import")
-            for flow in item.get("flow_to") or ():
-                if isinstance(flow, Mapping):
-                    add(flow.get("stat_energy_to"), "export")
-        elif kind == "solar":
-            add(item.get("stat_energy_from"), "pv")
-        elif kind == "battery":
-            add(item.get("stat_energy_from"), "battery_discharge")
-            add(item.get("stat_energy_to"), "battery_charge")
+    sources = prefs.get("energy_sources")
+    if isinstance(sources, list):
+        for item in sources:
+            if not isinstance(item, Mapping):
+                continue
+            kind = str(item.get("type", "")).strip().lower()
+            if kind == "grid":
+                for flow in item.get("flow_from") or ():
+                    if isinstance(flow, Mapping):
+                        add(flow.get("stat_energy_from"), "import")
+                for flow in item.get("flow_to") or ():
+                    if isinstance(flow, Mapping):
+                        add(flow.get("stat_energy_to"), "export")
+            elif kind == "solar":
+                add(item.get("stat_energy_from"), "pv")
+            elif kind == "battery":
+                add(item.get("stat_energy_from"), "battery_discharge")
+                add(item.get("stat_energy_to"), "battery_charge")
+
+    devices = prefs.get("device_consumption")
+    if isinstance(devices, list):
+        for dev in devices:
+            if not isinstance(dev, Mapping):
+                continue
+            raw_name = dev.get("name")
+            add(dev.get("stat_consumption"), "device", raw_name if isinstance(raw_name, str) else None)
+
     return found
 
 
@@ -249,6 +265,7 @@ def detect_duplicate_sources(
                     profile_diff_pct=round(matched_stats[0], 2),
                     correlation=round(matched_stats[1], 4),
                     completeness_ratio=comp,
+                    device_name=cand.device_name,
                 ))
             else:
                 primaries.append(cand)
@@ -258,5 +275,120 @@ def detect_duplicate_sources(
                     provenance=cand.provenance,
                     excluded_duplicate=False,
                     completeness_ratio=comp,
+                    device_name=cand.device_name,
                 ))
     return resolved
+
+
+def _worst_status_code(entities: Sequence[Mapping[str, Any]]) -> str:
+    if not entities:
+        return "unconfigured"
+    best_rank = 0
+    for ent in entities:
+        code = str(ent.get("status_code") or ent.get("status") or "ok")
+        best_rank = max(best_rank, _STATUS_RANK.get(code, 1))
+    if best_rank >= 3:
+        return "error"
+    if best_rank == 2:
+        return "warning"
+    return "ok"
+
+
+def build_energy_topology(
+    resolved_sources: Sequence[ResolvedSource],
+    quality_by_eid: Mapping[str, Any],
+    duplicate_pairs: Sequence[Mapping[str, Any]],
+) -> dict[str, Any]:
+    """Build lightweight language-neutral energy topology (strictly honest, non-3D)."""
+    active = [s for s in resolved_sources if not s.excluded_duplicate]
+
+    def _entry(src: ResolvedSource) -> dict[str, Any]:
+        q = quality_by_eid.get(src.entity_id)
+        q_dict = q.to_dict() if hasattr(q, "to_dict") else (dict(q) if isinstance(q, Mapping) else {})
+        return {
+            "entity_id": src.entity_id,
+            "role": src.role,
+            "device_name": src.device_name,
+            "provenance": src.provenance,
+            "status": q_dict.get("status", "unknown"),
+            "status_code": q_dict.get("status_code", "ok"),
+            "effective_completeness_pct": q_dict.get("effective_completeness_pct"),
+            "real_gap_hours": q_dict.get("real_gap_hours", 0),
+            "natural_night_sleep_hours": q_dict.get("natural_night_sleep_hours", 0),
+            "counter_drop_count": q_dict.get("counter_drop_count", 0),
+        }
+
+    imp_ents = [_entry(s) for s in active if s.role == "import"]
+    exp_ents = [_entry(s) for s in active if s.role == "export"]
+    pv_ents = [_entry(s) for s in active if s.role == "pv"]
+    bat_ents = [_entry(s) for s in active if s.role in ("battery_charge", "battery_discharge")]
+    dev_ents = [_entry(s) for s in active if s.role == "device"]
+
+    has_home = bool(imp_ents or pv_ents)
+    nodes = [
+        {
+            "id": "grid_import",
+            "role": "import",
+            "configured": bool(imp_ents),
+            "status_code": _worst_status_code(imp_ents),
+            "entities": imp_ents,
+        },
+        {
+            "id": "pv",
+            "role": "pv",
+            "configured": bool(pv_ents),
+            "status_code": _worst_status_code(pv_ents),
+            "entities": pv_ents,
+        },
+        {
+            "id": "battery",
+            "role": "battery",
+            "configured": bool(bat_ents),
+            "status_code": _worst_status_code(bat_ents),
+            "entities": bat_ents,
+        },
+        {
+            "id": "home",
+            "role": "home",
+            "configured": has_home,
+            "status_code": _worst_status_code(imp_ents + pv_ents) if has_home else "unconfigured",
+            "entities": [],
+        },
+        {
+            "id": "grid_export",
+            "role": "export",
+            "configured": bool(exp_ents),
+            "status_code": _worst_status_code(exp_ents),
+            "entities": exp_ents,
+        },
+        {
+            "id": "devices",
+            "role": "device",
+            "configured": bool(dev_ents),
+            "status_code": _worst_status_code(dev_ents),
+            "entities": dev_ents,
+        },
+    ]
+
+    node_configured = {n["id"]: bool(n["configured"]) for n in nodes}
+    edges = [
+        {"from": "grid_import", "to": "home", "flow_type": "grid_import", "active": node_configured["grid_import"] and node_configured["home"]},
+        {"from": "pv", "to": "home", "flow_type": "solar_self_use", "active": node_configured["pv"] and node_configured["home"]},
+        {"from": "pv", "to": "grid_export", "flow_type": "grid_export", "active": node_configured["pv"] and node_configured["grid_export"]},
+        {"from": "pv", "to": "battery", "flow_type": "battery_charge", "active": node_configured["pv"] and node_configured["battery"]},
+        {"from": "battery", "to": "home", "flow_type": "battery_discharge", "active": node_configured["battery"] and node_configured["home"]},
+        {"from": "home", "to": "devices", "flow_type": "device_consumption", "active": node_configured["home"] and node_configured["devices"]},
+    ]
+
+    configured_roles = sorted({n["role"] for n in nodes if n["configured"] and n["role"] != "home"})
+    unconfigured_optional_roles = [
+        role for role in ("export", "pv", "battery", "device") if role not in configured_roles
+    ]
+
+    return {
+        "nodes": nodes,
+        "edges": edges,
+        "duplicates_excluded": list(duplicate_pairs),
+        "configured_roles": configured_roles,
+        "unconfigured_optional_roles": unconfigured_optional_roles,
+    }

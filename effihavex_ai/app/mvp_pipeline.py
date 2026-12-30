@@ -1,41 +1,43 @@
 """Deterministic L0 read-only MVP pipeline reusing ``ehx_core`` directly.
 
 Pipeline stages:
-  1. Discover HA Energy Panel + labeled sources, fetch hourly Recorder stats.
+  1. Discover HA Energy Panel (including optional battery/devices) + labeled sources, fetch hourly Recorder stats.
   2. Detect duplicate profiles (never double-count) & assess quality (PV night sleep via ``ehx_core.solar``).
   3. Aggregate local days via ``ehx_core.observer_series.aggregate_day``.
   4. Forecast tomorrow (``ehx_core.forecast_baseline.issue_forecast`` + median-weighted local estimator).
-  5. Estimate end-of-month bill via ``ehx_core.tariffs.settle`` (Decimal exact).
-  6. Walk-forward self-evaluation via ``ehx_core.forecast_weather.score_forecast``:
-     hourly, 4-hour block, and daily WAPE / MAE / RMSE / Bias vs week-ago baseline.
-  7. Persist snapshot, accuracy metrics, and source status in dedicated SQLite store.
+  5. Annotate multi-zone tariffs (``flat``/``G11``/``G12``/``G12w``) & settle monthly bill via ``ehx_core.tariffs.settle``.
+  6. Walk-forward self-evaluation via ``ehx_core.forecast_weather.score_forecast``.
+  7. Build non-3D topology, autonomy L0–L4 readiness gates, live resource telemetry, and persist in SQLite v3.
 """
 
 from __future__ import annotations
 
-import calendar
 from collections.abc import Mapping, Sequence
+import ctypes
 from datetime import UTC, datetime, timedelta
-from decimal import Decimal, ROUND_HALF_UP
+from decimal import Decimal
 from math import isfinite
+from pathlib import Path
 from statistics import fmean, median
+import sys
+from time import perf_counter
 from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from ehx_core.engineering import Quantity, Unit
 from ehx_core.forecast_baseline import BaselineOptions, ForecastRequest, HistoricalPoint, issue_forecast
-from ehx_core.forecast_wire import BaselineModel, ForecastTarget
 from ehx_core.forecast_weather import score_forecast
+from ehx_core.forecast_wire import BaselineModel, ForecastTarget
 from ehx_core.observer_series import aggregate_day
 from ehx_core.resource_governor import GovernorLimits, JobPriority, PriorityJobQueue
 from ehx_core.safe_control import SafeControlGateway
 from ehx_core.solar import SolarSite
-from ehx_core.tariffs import GridEnergy, PriceWindow, SettlementRule, TariffSchedule, settle
 from ehx_core.temporal import TimeInterval, as_utc, local_day
 
 from .config import LOCKED_OPERATING_MODE, AddonConfig
 from .data_quality import SourceQualityReport, assess_hourly_series_quality, extract_hourly_deltas
 from .source_discovery import (
+    build_energy_topology,
     detect_duplicate_sources,
     discover_labeled_entities,
     merge_discovered_sources,
@@ -43,11 +45,65 @@ from .source_discovery import (
 )
 from .store import MvpStore
 from .supervisor_client import HaDataSource
+from .tariff_engine import annotate_tomorrow_tariffs, estimate_monthly_bill_tariffs
 
+ADDON_VERSION = "0.2.0-mvp.1"
 _HOUR = timedelta(hours=1)
 _LOOKBACK_DAYS = 56
 _MIN_EVAL_DAYS = 8
 _BLOCK_HOURS = 4
+
+
+def _read_process_rss_mb() -> float | None:
+    """Return current process RSS memory in MiB cross-platform without third-party deps."""
+    proc_status = Path("/proc/self/status")
+    if proc_status.is_file():
+        try:
+            for line in proc_status.read_text(encoding="ascii", errors="ignore").splitlines():
+                if line.startswith("VmRSS:"):
+                    parts = line.split()
+                    if len(parts) >= 2:
+                        return round(int(parts[1]) / 1024.0, 2)
+        except OSError:
+            pass
+    if sys.platform != "win32":
+        try:
+            import resource
+
+            rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+            if sys.platform == "darwin":
+                return round(rss / (1024.0 * 1024.0), 2)
+            return round(rss / 1024.0, 2)
+        except Exception:
+            return None
+    try:
+        class _ProcessMemoryCounters(ctypes.Structure):
+            _fields_ = [
+                ("cb", ctypes.c_ulong),
+                ("PageFaultCount", ctypes.c_ulong),
+                ("PeakWorkingSetSize", ctypes.c_size_t),
+                ("WorkingSetSize", ctypes.c_size_t),
+                ("QuotaPeakPagedPoolUsage", ctypes.c_size_t),
+                ("QuotaPagedPoolUsage", ctypes.c_size_t),
+                ("QuotaPeakNonPagedPoolUsage", ctypes.c_size_t),
+                ("QuotaNonPagedPoolUsage", ctypes.c_size_t),
+                ("PagefileUsage", ctypes.c_size_t),
+                ("PeakPagefileUsage", ctypes.c_size_t),
+            ]
+
+        counters = _ProcessMemoryCounters()
+        counters.cb = ctypes.sizeof(counters)
+        kernel32 = ctypes.windll.kernel32  # type: ignore[attr-defined]
+        psapi = ctypes.windll.psapi  # type: ignore[attr-defined]
+        kernel32.GetCurrentProcess.restype = ctypes.c_void_p
+        psapi.GetProcessMemoryInfo.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_ulong]
+        psapi.GetProcessMemoryInfo.restype = ctypes.c_int
+        proc = kernel32.GetCurrentProcess()
+        if psapi.GetProcessMemoryInfo(proc, ctypes.byref(counters), counters.cb):
+            return round(counters.WorkingSetSize / (1024.0 * 1024.0), 2)
+    except Exception:
+        pass
+    return None
 
 
 def _resolve_tz(name: str | None) -> ZoneInfo:
@@ -77,14 +133,7 @@ def _raw_median_weighted_estimate(
     median_weight: float,
     lookback_days: int = 28,
 ) -> tuple[float | None, float | None, float | None, int, bool]:
-    """Strictly causal median-weighted local estimator (before daily bias correction).
-
-    Blends ``w * median(same_weekday_hour) + (1 - w) * mean(recent_same_hour)``,
-    using only completed slots strictly before ``target_start``. Explicitly flags
-    when the primary ``i - 168 h`` lag (7 days earlier) is missing so callers
-    can mark reduced confidence while falling back to older weekly lags
-    (``i-336``, ``i-504``, ``i-672``) or recent daily averages (never zero-fill).
-    """
+    """Strictly causal median-weighted local estimator (before daily bias correction)."""
     t_local = target_start.astimezone(zone)
     t_epoch = int(target_start.timestamp())
     same_weekday_vals: list[float] = []
@@ -108,7 +157,6 @@ def _raw_median_weighted_estimate(
 
     used_i168_fallback = not has_i168
     if not same_weekday_vals and not recent_same_hour_vals:
-        # Last-resort causal fallback: mean of valid hours over previous 7 days.
         fallback_vals: list[float] = []
         for h_back in range(1, 7 * 24 + 1):
             v = cleaned_deltas.get(t_epoch - h_back * 3600)
@@ -154,16 +202,11 @@ def _causal_bias_factor(
     min_hours_per_day: int = 18,
     alpha: float = 0.45,
 ) -> tuple[float, int]:
-    """Compute strictly causal multiplicative daily level correction from prior 3–7 days.
-
-    Uses only completed local days strictly before ``target_local_date``.
-    Returns ``(factor, days_used)`` clamped safely to ``[0.70, 1.35]``.
-    """
+    """Compute strictly causal multiplicative daily level correction from prior 3–7 days."""
     cached = cache.get(target_local_date)
     if cached is not None:
         return cached
 
-    # Oldest -> newest so EWMA gives higher weight to recent completed days.
     ratios: list[float] = []
     for d_back in range(max_days, 0, -1):
         past_date = target_local_date - timedelta(days=d_back)
@@ -211,13 +254,11 @@ def _baseline_with_fallback(
     t_local = slot_start.astimezone(zone)
     t_epoch = int(slot_start.timestamp())
 
-    # Primary: exact i - 168 h (7 days earlier).
     w1_ts = int((t_local - timedelta(days=7)).astimezone(UTC).timestamp())
     w1_val = cleaned_deltas.get(w1_ts)
     if w1_val is not None and isfinite(w1_val):
         return float(w1_val), False, "i_168"
 
-    # Fallback 1: median of remaining weekly lags (i-336, i-504, i-672).
     older_weekly: list[float] = []
     for days_back in (14, 21, 28):
         cand_ts = int((t_local - timedelta(days=days_back)).astimezone(UTC).timestamp())
@@ -229,7 +270,6 @@ def _baseline_with_fallback(
     if older_weekly:
         return float(median(older_weekly)), True, "older_weekly_lags"
 
-    # Fallback 2: causal mean of same local hour in previous 1..14 days.
     same_hour_vals: list[float] = []
     for days_back in range(1, 15):
         cand_ts = int((t_local - timedelta(days=days_back)).astimezone(UTC).timestamp())
@@ -241,7 +281,6 @@ def _baseline_with_fallback(
     if same_hour_vals:
         return float(fmean(same_hour_vals)), True, "daily_same_hour_mean"
 
-    # Fallback 3: causal mean of completed hours over previous 7 days.
     prior_vals: list[float] = []
     for h_back in range(1, 7 * 24 + 1):
         v = cleaned_deltas.get(t_epoch - h_back * 3600)
@@ -305,13 +344,15 @@ def _evaluate_walk_forward(
     last_factor = 1.0
     last_bias_days = 0
 
-    # First 14 days warm up median/weekday pool; evaluate the remaining window.
     warmup_hours = 14 * 24
     if len(expected_starts) < warmup_hours + _MIN_EVAL_DAYS * 24:
         return {
             "status": "insufficient_history",
             "reason": f"Wymagane co najmniej {14 + _MIN_EVAL_DAYS} dni historii do rzetelnej samooceny.",
+            "reason_code": "insufficient_days",
+            "reason_params": {"min_days": 14 + _MIN_EVAL_DAYS},
             "evaluated_hours": 0,
+            "confidence_code": "normal",
             "horizons": {},
         }
 
@@ -344,7 +385,10 @@ def _evaluate_walk_forward(
         return {
             "status": "insufficient_history",
             "reason": "Zbyt mało parowanych godzin z historią sprzed 7 dni.",
+            "reason_code": "insufficient_paired_hours",
+            "reason_params": {"min_hours": 24},
             "evaluated_hours": len(actuals),
+            "confidence_code": "normal",
             "horizons": {},
         }
 
@@ -368,11 +412,13 @@ def _evaluate_walk_forward(
             "wape_delta_pp": delta_pp,
         }
 
-    confidence = "reduced_due_to_i168_fallback" if i168_fallback_used_hours > 0 else "normal"
+    used_fb = i168_fallback_used_hours > 0
     return {
         "status": "ready",
         "method": f"median_blend(w={median_weight:.3f}, bias_corr) vs week_ago_baseline",
         "method_label_pl": "Mediana ważona z korektą dryftu vs ten sam dzień tydzień wcześniej",
+        "reason_code": None,
+        "reason_params": {},
         "evaluated_hours": len(actuals),
         "evaluated_days": round(len(actuals) / 24.0, 1),
         "zero_future_leakage": True,
@@ -381,7 +427,8 @@ def _evaluate_walk_forward(
         "bias_correction_days_used": last_bias_days,
         "i168_missing_hours": i168_missing_hours,
         "i168_fallback_used_hours": i168_fallback_used_hours,
-        "confidence": confidence,
+        "confidence": "reduced_due_to_i168_fallback" if used_fb else "normal",
+        "confidence_code": "reduced_i168_fallback" if used_fb else "normal",
         "horizons": horizons,
     }
 
@@ -400,7 +447,6 @@ def _forecast_tomorrow(
     if not tomorrow_starts:
         return {"target_date": tomorrow_local_date.isoformat(), "hourly": [], "total_p10_kwh": None, "total_p50_kwh": None, "total_p90_kwh": None}
 
-    # Also invoke canonical ehx_core.forecast_baseline.issue_forecast for provenance parity.
     hist_points: list[HistoricalPoint] = []
     for slot_start in expected_starts[-(28 * 24):]:
         val = cleaned_deltas.get(int(slot_start.timestamp()))
@@ -489,111 +535,12 @@ def _forecast_tomorrow(
         "bias_correction_days_used": bias_days,
         "i168_fallback_hours": i168_fallback_hours,
         "confidence": "reduced_due_to_i168_fallback" if i168_fallback_hours > 0 else "normal",
+        "confidence_code": "reduced_i168_fallback" if i168_fallback_hours > 0 else "normal",
         "core_baseline_snapshot_id": baseline_snapshot_id,
         "total_p10_kwh": round(tot_p10, 2),
         "total_p50_kwh": round(tot_p50, 2),
         "total_p90_kwh": round(tot_p90, 2),
         "hourly": hourly,
-    }
-
-
-def _estimate_monthly_bill(
-    *,
-    now_utc: datetime,
-    zone: ZoneInfo,
-    config: AddonConfig,
-    import_deltas: Mapping[int, float | None],
-    export_deltas: Mapping[int, float | None] | None,
-    tomorrow_kwh_p50: float | None,
-) -> dict[str, Any]:
-    """Compute month-to-date measured cost + projected full-month bill using ``ehx_core.tariffs.settle``."""
-    today = now_utc.astimezone(zone).date()
-    days_in_month = calendar.monthrange(today.year, today.month)[1]
-    month_start_date = today.replace(day=1)
-    month_start = local_day(month_start_date, zone).start
-    month_end_date = today.replace(day=days_in_month)
-    month_end = local_day(month_end_date, zone).end
-
-    mtd_import_kwh = Decimal(0)
-    mtd_export_kwh = Decimal(0)
-    measured_days: list[float] = []
-    cur_date = month_start_date
-    while cur_date < today:
-        win = local_day(cur_date, zone)
-        day_starts = _build_hour_starts(win.start, win.end)
-        day_imp = 0.0
-        day_valid = 0
-        day_exp = 0.0
-        for s in day_starts:
-            v = import_deltas.get(int(s.timestamp()))
-            if v is not None and isfinite(v) and v >= 0:
-                day_imp += v
-                day_valid += 1
-            if export_deltas is not None:
-                ev = export_deltas.get(int(s.timestamp()))
-                if ev is not None and isfinite(ev) and ev >= 0:
-                    day_exp += ev
-        if day_valid > 0:
-            mtd_import_kwh += Decimal(str(round(day_imp, 6)))
-            mtd_export_kwh += Decimal(str(round(day_exp, 6)))
-            measured_days.append(day_imp)
-        cur_date += timedelta(days=1)
-
-    remaining_days = max(0, (month_end_date - today).days + 1)
-    daily_forecast = (
-        Decimal(str(round(tomorrow_kwh_p50, 4)))
-        if (tomorrow_kwh_p50 is not None and tomorrow_kwh_p50 > 0)
-        else (Decimal(str(round(fmean(measured_days), 4))) if measured_days else Decimal(0))
-    )
-    remaining_predicted_kwh = (daily_forecast * remaining_days).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-    projected_import_kwh = mtd_import_kwh + remaining_predicted_kwh
-
-    billing = TimeInterval(month_start, month_end)
-    schedule = TariffSchedule(
-        tariff_id="addon_flat_tariff",
-        revision="mvp-1",
-        published_at=month_start,
-        currency=config.tariff_currency,
-        windows=(PriceWindow(billing, config.flat_import_rate, config.flat_export_rate),),
-        source="addon_config",
-    )
-    rule = SettlementRule(
-        rule_id="addon_flat_rule",
-        revision="mvp-1",
-        effective=billing,
-        currency=config.tariff_currency,
-        fixed_charge=config.monthly_fixed_charge,
-    )
-    settlement = settle(
-        schedule,
-        rule,
-        billing,
-        (GridEnergy(billing, projected_import_kwh, mtd_export_kwh),),
-        as_of=max(month_start, now_utc),
-    )
-    mtd_cost = (mtd_import_kwh * config.flat_import_rate - mtd_export_kwh * config.flat_export_rate).quantize(
-        Decimal("0.01"), rounding=ROUND_HALF_UP
-    )
-    variable_cost = (settlement.import_cost - settlement.export_credit).quantize(
-        Decimal("0.01"), rounding=ROUND_HALF_UP
-    )
-    return {
-        "month": today.strftime("%Y-%m"),
-        "currency": config.tariff_currency,
-        "days_elapsed": len(measured_days),
-        "days_remaining": remaining_days,
-        "month_to_date_kwh": float(mtd_import_kwh.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)),
-        "month_to_date_export_kwh": float(mtd_export_kwh.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)),
-        "month_to_date_cost": float(mtd_cost),
-        "remaining_predicted_kwh": float(remaining_predicted_kwh),
-        "projected_month_kwh": float(projected_import_kwh.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)),
-        "import_rate": float(config.flat_import_rate),
-        "export_rate": float(config.flat_export_rate),
-        "variable_cost": float(variable_cost),
-        "fixed_charge": float(config.monthly_fixed_charge),
-        "export_credit": float(settlement.export_credit.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)),
-        "projected_month_bill": float(settlement.amount_due),
-        "calculation_engine": "ehx_core.tariffs.settle (Decimal)",
     }
 
 
@@ -609,6 +556,100 @@ def _yesterday_observer_check(
     return aggregate_day(win, y_date.isoformat(), "import", (), stat_rows)
 
 
+def _build_autonomy_payload(
+    *,
+    observer_safety: Mapping[str, Any],
+    config: AddonConfig,
+    queue_limits: GovernorLimits,
+    store: MvpStore,
+    eval_report: Mapping[str, Any],
+    resolved_sources: Sequence[Any],
+    quality_by_eid: Mapping[str, SourceQualityReport],
+    duplicate_pairs: Sequence[Mapping[str, Any]],
+    solar_site: SolarSite | None,
+    cycle_duration_ms: float,
+) -> dict[str, Any]:
+    active_sources = [s for s in resolved_sources if not s.excluded_duplicate]
+    total_drops = sum(
+        quality_by_eid[s.entity_id].counter_drop_count
+        for s in active_sources
+        if s.entity_id in quality_by_eid
+    )
+    has_pv = any(s.role == "pv" for s in active_sources)
+    eval_days = float(eval_report.get("evaluated_days") or 0.0)
+    daily_bias_pct = (
+        ((eval_report.get("horizons") or {}).get("daily") or {}).get("local_model") or {}
+    ).get("bias_pct")
+
+    gates = [
+        {
+            "gate_id": "history_coverage",
+            "passed": eval_days >= 28.0,
+            "actual": round(eval_days, 1),
+            "threshold": 28.0,
+            "unit": "days",
+        },
+        {
+            "gate_id": "zero_counter_drops",
+            "passed": total_drops == 0,
+            "actual": int(total_drops),
+            "threshold": 0,
+            "unit": "count",
+        },
+        {
+            "gate_id": "daily_bias_within_5pct",
+            "passed": daily_bias_pct is not None and abs(float(daily_bias_pct)) < 5.0,
+            "actual": round(float(daily_bias_pct), 2) if daily_bias_pct is not None else None,
+            "threshold": 5.0,
+            "unit": "%",
+        },
+        {
+            "gate_id": "duplicate_guard_active",
+            "passed": True,
+            "actual": len(duplicate_pairs),
+            "threshold": 0,
+            "unit": "duplicates",
+        },
+        {
+            "gate_id": "pv_night_sleep_classified",
+            "passed": (solar_site is not None) if has_pv else True,
+            "actual": solar_site is not None,
+            "threshold": True,
+            "unit": "bool",
+        },
+    ]
+
+    levels = [
+        {"level": "L0", "state": "active"},
+        {"level": "L1", "state": "next_planned"},
+        {"level": "L2", "state": "locked"},
+        {"level": "L3", "state": "locked"},
+        {"level": "L4", "state": "locked"},
+    ]
+
+    return {
+        "current_level": "L0",
+        "operating_mode": LOCKED_OPERATING_MODE,
+        "control_enabled": False,
+        "hardware_qualified": bool(observer_safety.get("hardware_qualified", False)),
+        "sent_commands_count": int(observer_safety.get("physical_dispatches", 0)),
+        "blocked_commands_count": int(observer_safety.get("blocked_dispatches", 0)),
+        "levels": levels,
+        "readiness_gates": gates,
+        "resources": {
+            "process_rss_mb": _read_process_rss_mb(),
+            "ram_budget_mb": 256,
+            "ram_peak_budget_mb": 512,
+            "compute_threads": config.compute_threads,
+            "max_concurrent_jobs": queue_limits.max_concurrent_jobs,
+            "sqlite_size_kb": store.db_size_kb(),
+            "last_cycle_ms": cycle_duration_ms,
+            "forecast_interval_minutes": config.forecast_interval_minutes,
+            "avg_cpu_target_pct": 3.0,
+        },
+    }
+
+
 def run_mvp_cycle(
     source: HaDataSource,
     config: AddonConfig,
@@ -618,6 +659,7 @@ def run_mvp_cycle(
     mode: str = "supervisor",
 ) -> dict[str, Any]:
     """Execute one complete L0 read-only MVP cycle and store results in SQLite."""
+    t0 = perf_counter()
     gateway = SafeControlGateway()
     observer_safety = gateway.observer_status()
     if observer_safety["physical_control_supported"] or observer_safety["physical_dispatches"] != 0:
@@ -642,7 +684,7 @@ def run_mvp_cycle(
             else None
         )
 
-        # 1. Discover sources via HA Energy Panel + HA labels.
+        # 1. Discover sources via HA Energy Panel (incl. optional battery/devices) + HA labels.
         energy_cands = parse_energy_prefs(source.get_energy_prefs())
         label_cands = discover_labeled_entities(source.get_label_registry(), source.get_entity_registry())
         candidates = merge_discovered_sources(energy_cands, label_cands)
@@ -675,7 +717,7 @@ def run_mvp_cycle(
             sums_by_eid[eid] = obs_sums
             drops_by_eid[eid] = drops
 
-        # 3. Deduplicate profiles & assess quality (with solar night-sleep classification for PV).
+        # 3. Deduplicate profiles, assess quality & build non-3D topology.
         resolved = detect_duplicate_sources(
             candidates,
             deltas_by_eid,
@@ -711,7 +753,9 @@ def run_mvp_cycle(
             elif r.role not in primary_sources:
                 primary_sources[r.role] = r.entity_id
 
-        # 4. Run forecast, monthly bill estimate, and walk-forward self-evaluation on primary import meter.
+        topology = build_energy_topology(resolved, quality_by_eid, duplicate_pairs)
+
+        # 4. Run forecast, multi-zone tariff settlement & walk-forward self-evaluation.
         imp_eid = primary_sources.get("import")
         exp_eid = primary_sources.get("export")
         if imp_eid is not None:
@@ -724,18 +768,22 @@ def run_mvp_cycle(
                 cleaned_deltas=imp_clean,
                 median_weight=config.median_blend_weight,
             )
+            annotated_hourly, t_meta = annotate_tomorrow_tariffs(tomorrow.get("hourly", []), zone, config)
+            tomorrow["hourly"] = annotated_hourly
+            tomorrow.update(t_meta)
             eval_report = _evaluate_walk_forward(
                 expected_starts,
                 imp_clean,
                 zone,
                 median_weight=config.median_blend_weight,
             )
-            bill = _estimate_monthly_bill(
+            bill = estimate_monthly_bill_tariffs(
                 now_utc=now_utc,
                 zone=zone,
                 config=config,
                 import_deltas=imp_clean,
                 export_deltas=exp_clean,
+                tomorrow_hourly=annotated_hourly,
                 tomorrow_kwh_p50=tomorrow.get("total_p50_kwh"),
             )
             yesterday = _yesterday_observer_check(
@@ -751,26 +799,46 @@ def run_mvp_cycle(
                 "total_p90_kwh": None,
                 "hourly": [],
                 "status": "no_import_source",
+                "confidence_code": "normal",
             }
             eval_report = {
                 "status": "insufficient_history",
                 "reason": "Nie znaleziono licznika poboru energii (Panel Energia lub etykieta 'EffiHavex import').",
+                "reason_code": "no_import_source",
+                "reason_params": {},
                 "evaluated_hours": 0,
+                "confidence_code": "normal",
                 "horizons": {},
             }
             bill = {
                 "month": now_utc.astimezone(zone).strftime("%Y-%m"),
                 "currency": config.tariff_currency,
+                "tariff_plan": config.tariff_plan,
                 "projected_month_bill": None,
                 "month_to_date_kwh": None,
                 "remaining_predicted_kwh": None,
+                "zones": {},
                 "status": "no_import_source",
             }
             yesterday = None
 
+        cycle_duration_ms = round((perf_counter() - t0) * 1000.0, 1)
+        autonomy = _build_autonomy_payload(
+            observer_safety=observer_safety,
+            config=config,
+            queue_limits=queue.limits,
+            store=store,
+            eval_report=eval_report,
+            resolved_sources=resolved,
+            quality_by_eid=quality_by_eid,
+            duplicate_pairs=duplicate_pairs,
+            solar_site=solar_site,
+            cycle_duration_ms=cycle_duration_ms,
+        )
+
         summary: dict[str, Any] = {
-            "schema_version": 1,
-            "addon_version": "0.1.0-mvp.1",
+            "schema_version": 2,
+            "addon_version": ADDON_VERSION,
             "generated_at": now_utc.isoformat(),
             "mode": mode,
             "is_demo": bool(source.is_demo),
@@ -794,6 +862,8 @@ def run_mvp_cycle(
             "primary_sources": primary_sources,
             "duplicate_pairs": duplicate_pairs,
             "sources": sources_payload,
+            "topology": topology,
+            "autonomy": autonomy,
             "yesterday_observer_check": {
                 "date": yesterday.get("date"),
                 "value_kwh": yesterday.get("value"),
@@ -807,6 +877,7 @@ def run_mvp_cycle(
         }
         run_id = store.save_run(summary)
         summary["run_id"] = run_id
+        summary["accuracy_history"] = store.list_accuracy_trend(30)
         return summary
     finally:
         if job is not None:

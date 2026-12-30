@@ -17,6 +17,7 @@ from ehx_core.solar import SolarSite, interval_has_daylight
 from ehx_core.temporal import TimeInterval
 
 _HOUR = timedelta(hours=1)
+_STATUS_TO_CODE = {"healthy": "ok", "degraded": "warning", "fault": "error"}
 
 
 @dataclass(frozen=True, slots=True)
@@ -34,7 +35,10 @@ class SourceQualityReport:
     daylight_measured_hours: int
     daylight_completeness_pct: float | None
     status: str  # "healthy" | "degraded" | "fault"
+    status_code: str  # "ok" | "warning" | "error"
     note: str
+    note_code: str
+    note_params: dict[str, int]
     cleaned_deltas: dict[int, float | None]
     classifications: dict[int, str]
 
@@ -53,7 +57,10 @@ class SourceQualityReport:
             "daylight_measured_hours": self.daylight_measured_hours,
             "daylight_completeness_pct": self.daylight_completeness_pct,
             "status": self.status,
+            "status_code": self.status_code,
             "note": self.note,
+            "note_code": self.note_code,
+            "note_params": dict(self.note_params),
         }
 
 
@@ -232,23 +239,35 @@ def assess_hourly_series_quality(
     eff_pct = round(((measured + night_sleep) / total) * 100.0, 2) if total else 0.0
     dl_pct = round((daylight_measured / daylight_hours) * 100.0, 2) if (is_pv and daylight_hours > 0) else None
 
+    note_params = {
+        "counter_drops": counter_drop_count,
+        "real_gaps": real_gaps,
+        "night_sleep": night_sleep,
+        "total": total,
+    }
     if counter_drop_count > 0:
         status = "fault"
+        note_code = "counter_drops"
         note = f"Wykryto {counter_drop_count} spadków sumy licznika."
     elif real_gaps == 0:
         status = "healthy"
         if is_pv and night_sleep > 0:
+            note_code = "full_continuity_pv"
             note = f"Pełna ciągłość PV ({night_sleep} h zaklasyfikowane jako naturalne uśpienie nocne wg słońca)."
         else:
+            note_code = "full_continuity"
             note = "Pełna ciągłość odczytów godzinowych."
     elif eff_pct >= 95.0:
         status = "healthy"
+        note_code = "minor_gaps_pv" if night_sleep else "minor_gaps"
         note = f"Drobne luki telemetrii: {real_gaps} h" + (f" (uśpienie nocne PV: {night_sleep} h)" if night_sleep else "") + "."
     elif eff_pct >= 80.0:
         status = "degraded"
+        note_code = "partial_gaps_pv" if night_sleep else "partial_gaps"
         note = f"Częściowe braki danych: {real_gaps} realnych luk" + (f", uśpienie nocne PV: {night_sleep} h" if night_sleep else "") + "."
     else:
         status = "fault"
+        note_code = "critical_gaps"
         note = f"Krytyczne luki telemetrii: {real_gaps}/{total} h."
 
     return SourceQualityReport(
@@ -265,7 +284,10 @@ def assess_hourly_series_quality(
         daylight_measured_hours=daylight_measured,
         daylight_completeness_pct=dl_pct,
         status=status,
+        status_code=_STATUS_TO_CODE[status],
         note=note,
+        note_code=note_code,
+        note_params=note_params,
         cleaned_deltas=cleaned,
         classifications=classifications,
     )

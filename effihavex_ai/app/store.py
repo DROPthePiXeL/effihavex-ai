@@ -1,6 +1,7 @@
 """Dedicated SQLite persistence for the HAOS Add-on MVP (separate from custom_components).
 
-WAL mode, STRICT tables, PRAGMA user_version = 1, bounded retention (500 runs).
+WAL mode, STRICT tables, PRAGMA user_version = 3, bounded retention (500 runs).
+Supports idempotent additive migration from v1 and v2 to v3 (adds ``app_settings``).
 """
 
 from __future__ import annotations
@@ -12,7 +13,7 @@ from pathlib import Path
 import sqlite3
 from typing import Any
 
-_SCHEMA_VERSION = 2
+_SCHEMA_VERSION = 3
 _MAX_RUNS = 500
 
 _DDL = """
@@ -78,6 +79,12 @@ CREATE TABLE IF NOT EXISTS source_status (
     FOREIGN KEY(run_id) REFERENCES mvp_runs(run_id) ON DELETE CASCADE
 ) STRICT;
 
+CREATE TABLE IF NOT EXISTS app_settings (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+) STRICT;
+
 CREATE INDEX IF NOT EXISTS idx_mvp_runs_generated_at ON mvp_runs(generated_at DESC);
 CREATE INDEX IF NOT EXISTS idx_forecast_target_date ON forecast_snapshots(target_date);
 CREATE INDEX IF NOT EXISTS idx_accuracy_run ON accuracy_metrics(run_id);
@@ -86,7 +93,7 @@ CREATE INDEX IF NOT EXISTS idx_source_status_run ON source_status(run_id);
 
 
 class MvpStore:
-    """Lightweight WAL SQLite store for MVP forecasts, accuracy metrics, and source status."""
+    """Lightweight WAL SQLite store for MVP forecasts, accuracy metrics, source status and settings."""
 
     def __init__(self, db_path: Path | str) -> None:
         self._path = Path(db_path)
@@ -113,12 +120,39 @@ class MvpStore:
                 )
             with conn:
                 conn.executescript(_DDL)
-                if 1 <= ver < _SCHEMA_VERSION:
+                if 1 <= ver < 2:
                     cols = {row[1] for row in conn.execute("PRAGMA table_info(accuracy_metrics)").fetchall()}
                     if "bias_pct" not in cols:
                         conn.execute("ALTER TABLE accuracy_metrics ADD COLUMN bias_pct REAL")
                 if ver < _SCHEMA_VERSION:
                     conn.execute(f"PRAGMA user_version = {_SCHEMA_VERSION}")
+
+    def get_setting(self, key: str) -> str | None:
+        with closing(self._connect()) as conn:
+            row = conn.execute("SELECT value FROM app_settings WHERE key = ?", (str(key),)).fetchone()
+        return str(row[0]) if row is not None else None
+
+    def set_setting(self, key: str, value: str) -> None:
+        now_iso = datetime.now(UTC).isoformat()
+        with closing(self._connect()) as conn, conn:
+            conn.execute(
+                """
+                INSERT INTO app_settings (key, value, updated_at)
+                VALUES (?, ?, ?)
+                ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
+                """,
+                (str(key), str(value), now_iso),
+            )
+
+    def db_size_kb(self) -> float:
+        total_bytes = 0
+        for candidate in (self._path, Path(f"{self._path}-wal"), Path(f"{self._path}-shm")):
+            try:
+                if candidate.is_file():
+                    total_bytes += candidate.stat().st_size
+            except OSError:
+                pass
+        return round(total_bytes / 1024.0, 1)
 
     def save_run(self, summary: dict[str, Any]) -> int:
         generated_at = str(summary.get("generated_at") or datetime.now(UTC).isoformat())
@@ -295,6 +329,58 @@ class MvpStore:
             }
             for r in rows
         ]
+
+    def list_accuracy_trend(self, limit: int = 30) -> list[dict[str, Any]]:
+        """Return chronological per-run accuracy snapshots (oldest -> newest)."""
+        safe_limit = max(1, min(200, int(limit)))
+        with closing(self._connect()) as conn:
+            run_ids = [
+                int(r[0])
+                for r in conn.execute(
+                    "SELECT DISTINCT run_id FROM accuracy_metrics ORDER BY run_id DESC LIMIT ?",
+                    (safe_limit,),
+                ).fetchall()
+            ]
+            if not run_ids:
+                return []
+            placeholders = ",".join("?" for _ in run_ids)
+            rows = conn.execute(
+                f"""
+                SELECT run_id, evaluated_at, granularity, model_name,
+                       wape_pct, bias_kwh, bias_pct
+                FROM accuracy_metrics
+                WHERE run_id IN ({placeholders})
+                ORDER BY run_id ASC
+                """,
+                run_ids,
+            ).fetchall()
+        grouped: dict[int, dict[str, Any]] = {}
+        for run_id, evaluated_at, gran, model_name, wape_pct, bias_kwh, bias_pct in rows:
+            entry = grouped.setdefault(
+                int(run_id),
+                {
+                    "run_id": int(run_id),
+                    "evaluated_at": evaluated_at,
+                    "wape_1h_pct": None,
+                    "baseline_wape_1h_pct": None,
+                    "wape_4h_pct": None,
+                    "wape_24h_pct": None,
+                    "bias_pct": None,
+                    "mbe_kwh": None,
+                },
+            )
+            if model_name == "local_model":
+                if gran == "hourly":
+                    entry["wape_1h_pct"] = wape_pct
+                elif gran == "block_4h":
+                    entry["wape_4h_pct"] = wape_pct
+                elif gran == "daily":
+                    entry["wape_24h_pct"] = wape_pct
+                    entry["bias_pct"] = bias_pct
+                    entry["mbe_kwh"] = bias_kwh
+            elif model_name == "week_ago_baseline" and gran == "hourly":
+                entry["baseline_wape_1h_pct"] = wape_pct
+        return [grouped[k] for k in sorted(grouped)]
 
     def list_source_status(self, *, run_id: int | None = None) -> list[dict[str, Any]]:
         with closing(self._connect()) as conn:

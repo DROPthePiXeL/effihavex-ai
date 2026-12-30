@@ -7,8 +7,12 @@ from decimal import Decimal
 import json
 from pathlib import Path
 import re
+from typing import Any
 
 LOCKED_OPERATING_MODE = "L0_read_only"
+VALID_LANGUAGES = frozenset({"pl", "en"})
+VALID_TARIFF_PLANS = frozenset({"flat", "G11", "G12", "G12w"})
+_TARIFF_NORM_MAP = {p.lower(): p for p in VALID_TARIFF_PLANS}
 _CURRENCY_RE = re.compile(r"^[A-Z]{3}$")
 _VALID_LOG_LEVELS = frozenset({"DEBUG", "INFO", "WARNING", "ERROR"})
 
@@ -16,10 +20,13 @@ _VALID_LOG_LEVELS = frozenset({"DEBUG", "INFO", "WARNING", "ERROR"})
 @dataclass(frozen=True, slots=True)
 class AddonConfig:
     operating_mode: str = LOCKED_OPERATING_MODE
+    language: str = "pl"
     compute_threads: int = 1
     forecast_interval_minutes: int = 30
     tariff_currency: str = "PLN"
+    tariff_plan: str = "flat"
     flat_import_rate: Decimal = Decimal("1.15")
+    off_peak_import_rate: Decimal = Decimal("0.75")
     flat_export_rate: Decimal = Decimal("0.35")
     monthly_fixed_charge: Decimal = Decimal("0.00")
     median_blend_weight: float = 0.625
@@ -34,13 +41,25 @@ class AddonConfig:
             raise ValueError(
                 f"Only '{LOCKED_OPERATING_MODE}' is permitted in MVP (got {self.operating_mode!r})"
             )
+        norm_lang = str(self.language).strip().lower()
+        if norm_lang not in VALID_LANGUAGES:
+            raise ValueError(f"language must be one of {sorted(VALID_LANGUAGES)} (got {self.language!r})")
+        object.__setattr__(self, "language", norm_lang)
+
+        norm_tariff = _TARIFF_NORM_MAP.get(str(self.tariff_plan).strip().lower())
+        if norm_tariff is None:
+            raise ValueError(
+                f"tariff_plan must be one of {sorted(VALID_TARIFF_PLANS)} (got {self.tariff_plan!r})"
+            )
+        object.__setattr__(self, "tariff_plan", norm_tariff)
+
         if type(self.compute_threads) is not int or not 1 <= self.compute_threads <= 2:
             raise ValueError("compute_threads must be an integer between 1 and 2")
         if type(self.forecast_interval_minutes) is not int or not 15 <= self.forecast_interval_minutes <= 60:
             raise ValueError("forecast_interval_minutes must be an integer between 15 and 60")
         if not _CURRENCY_RE.match(self.tariff_currency):
             raise ValueError("tariff_currency must be a 3-letter uppercase ISO code")
-        for field_name in ("flat_import_rate", "flat_export_rate", "monthly_fixed_charge"):
+        for field_name in ("flat_import_rate", "off_peak_import_rate", "flat_export_rate", "monthly_fixed_charge"):
             val = Decimal(str(getattr(self, field_name)))
             if not val.is_finite() or val < 0:
                 raise ValueError(f"{field_name} must be finite and non-negative")
@@ -60,6 +79,26 @@ class AddonConfig:
         if type(self.ingress_port) is not int or not 1 <= self.ingress_port <= 65535:
             raise ValueError("ingress_port must be a valid TCP port")
 
+    def to_public_dict(self) -> dict[str, Any]:
+        """Return read-only JSON-serializable summary of add-on configuration."""
+        return {
+            "operating_mode": self.operating_mode,
+            "language": self.language,
+            "compute_threads": self.compute_threads,
+            "forecast_interval_minutes": self.forecast_interval_minutes,
+            "tariff_currency": self.tariff_currency,
+            "tariff_plan": self.tariff_plan,
+            "flat_import_rate": float(self.flat_import_rate),
+            "off_peak_import_rate": float(self.off_peak_import_rate),
+            "flat_export_rate": float(self.flat_export_rate),
+            "monthly_fixed_charge": float(self.monthly_fixed_charge),
+            "median_blend_weight": self.median_blend_weight,
+            "duplicate_diff_threshold_pct": self.duplicate_diff_threshold_pct,
+            "latitude_deg": self.latitude_deg,
+            "longitude_deg": self.longitude_deg,
+            "log_level": self.log_level,
+        }
+
     @classmethod
     def from_options_dict(cls, raw: dict) -> AddonConfig:
         mode = str(raw.get("operating_mode", LOCKED_OPERATING_MODE))
@@ -67,10 +106,13 @@ class AddonConfig:
         lon = raw.get("longitude_deg")
         return cls(
             operating_mode=mode,
+            language=str(raw.get("language", "pl")).strip().lower(),
             compute_threads=int(raw.get("compute_threads", 1)),
             forecast_interval_minutes=int(raw.get("forecast_interval_minutes", 30)),
             tariff_currency=str(raw.get("tariff_currency", "PLN")).upper(),
+            tariff_plan=str(raw.get("tariff_plan", "flat")).strip(),
             flat_import_rate=Decimal(str(raw.get("flat_import_rate", "1.15"))),
+            off_peak_import_rate=Decimal(str(raw.get("off_peak_import_rate", "0.75"))),
             flat_export_rate=Decimal(str(raw.get("flat_export_rate", "0.35"))),
             monthly_fixed_charge=Decimal(str(raw.get("monthly_fixed_charge", "0.00"))),
             median_blend_weight=float(raw.get("median_blend_weight", 0.625)),
