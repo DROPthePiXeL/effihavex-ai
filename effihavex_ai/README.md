@@ -1,8 +1,10 @@
-# EffiHavex AI — HAOS Add-on MVP (`L0_read_only`)
+# EffiHavex AI — HAOS Add-on `0.2.0-mvp.1` (`L0_read_only`)
 
-Samodzielna aplikacja Home Assistant OS (Add-on + Ingress) oparta na bezstanowym, czysto-stdlibowym pakiecie `ehx_core`.
+Samodzielna aplikacja Home Assistant OS (Add-on + Ingress) oparta na bezstanowym, czysto-stdlibowym pakiecie `ehx_core` (64 moduły w `vendor/ehx_core/`).
 
-- **Tryb pracy:** wyłącznie `L0_read_only` (zero wywołań sterujących w Home Assistant, fail-closed).
-- **Wykrywanie źródeł:** automatyczne z Panelu Energia HA (`energy/get_prefs`) oraz etykiet HA (`EffiHavex import`, `EffiHavex eksport`, `EffiHavex PV`).
-- **Ochrona przed podwójnym zliczaniem:** detekcja duplikatów profili godzinowych i klasyfikacja nocnego uśpienia PV wg geometrii słońca (`ehx_core/solar.py`).
-- **Budżet N100:** `python:3.12-slim`, brak ciężkich zależności ML, 1 wątek obliczeniowy domyślnie, lekki SQLite w `/data/effihavex_mvp.sqlite3`.
+- **Tryb pracy:** wyłącznie `L0_read_only` (zero wywołań sterujących w Home Assistant, fail-closed `ReadOnlyViolationError`).
+- **Interfejs:** 6-widokowy zero-build Ingress UI (Warm Sand & Indigo) z pełnym tłumaczeniem **PL / EN** i przełącznikiem języka w Ustawieniach zapisywanym lokalnie w SQLite (`v3`).
+- **Taryfy i rozliczenia:** `flat`, `G11`, `G12`, `G12w` (z polskimi świętami ustawowymi z `ehx_core.polish_market`) oraz precyzyjnym rozliczeniem `Decimal` (`ehx_core.tariffs.settle`).
+- **Wykrywanie źródeł i topologia:** automatyczne z Panelu Energia HA (`energy/get_prefs`, w tym opcjonalne `battery` i `device_consumption`) oraz etykiet HA (`EffiHavex import`, `EffiHavex eksport`, `EffiHavex PV`). Wykluczanie duplikatów i klasyfikacja nocnego uśpienia PV (`ehx_core/solar.py`).
+- **Budżet N100:** `python:3.12-slim`, brak ciężkich zależności ML, 1 wątek obliczeniowy domyślnie, cel RAM `< 256 MB`, SQLite WAL w `/data/effihavex_mvp.sqlite3`.
+- **Mapa migracji z `0.11.0-alpha.10`:** zobacz [ALPHA10_TO_ADDON_MIGRATION_MAP.md](../docs/pilot/ALPHA10_TO_ADDON_MIGRATION_MAP.md).
