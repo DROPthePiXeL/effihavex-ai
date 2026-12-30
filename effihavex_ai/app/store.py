@@ -12,7 +12,7 @@ from pathlib import Path
 import sqlite3
 from typing import Any
 
-_SCHEMA_VERSION = 1
+_SCHEMA_VERSION = 2
 _MAX_RUNS = 500
 
 _DDL = """
@@ -55,6 +55,7 @@ CREATE TABLE IF NOT EXISTS accuracy_metrics (
     mae_kwh REAL,
     rmse_kwh REAL,
     bias_kwh REAL,
+    bias_pct REAL,
     FOREIGN KEY(run_id) REFERENCES mvp_runs(run_id) ON DELETE CASCADE
 ) STRICT;
 
@@ -112,6 +113,10 @@ class MvpStore:
                 )
             with conn:
                 conn.executescript(_DDL)
+                if 1 <= ver < _SCHEMA_VERSION:
+                    cols = {row[1] for row in conn.execute("PRAGMA table_info(accuracy_metrics)").fetchall()}
+                    if "bias_pct" not in cols:
+                        conn.execute("ALTER TABLE accuracy_metrics ADD COLUMN bias_pct REAL")
                 if ver < _SCHEMA_VERSION:
                     conn.execute(f"PRAGMA user_version = {_SCHEMA_VERSION}")
 
@@ -183,8 +188,8 @@ class MvpStore:
                             """
                             INSERT INTO accuracy_metrics (
                                 run_id, evaluated_at, granularity, model_name,
-                                sample_count, wape_pct, mae_kwh, rmse_kwh, bias_kwh
-                            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                sample_count, wape_pct, mae_kwh, rmse_kwh, bias_kwh, bias_pct
+                            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                             """,
                             (
                                 run_id,
@@ -196,6 +201,7 @@ class MvpStore:
                                 m.get("mae_kwh"),
                                 m.get("rmse_kwh"),
                                 m.get("bias_kwh"),
+                                m.get("bias_pct"),
                             ),
                         )
 
@@ -276,7 +282,7 @@ class MvpStore:
             rows = conn.execute(
                 """
                 SELECT run_id, evaluated_at, granularity, model_name,
-                       sample_count, wape_pct, mae_kwh, rmse_kwh, bias_kwh
+                       sample_count, wape_pct, mae_kwh, rmse_kwh, bias_kwh, bias_pct
                 FROM accuracy_metrics ORDER BY id DESC LIMIT ?
                 """,
                 (max(1, min(500, int(limit))),),
@@ -284,7 +290,8 @@ class MvpStore:
         return [
             {
                 "run_id": r[0], "evaluated_at": r[1], "granularity": r[2], "model_name": r[3],
-                "sample_count": r[4], "wape_pct": r[5], "mae_kwh": r[6], "rmse_kwh": r[7], "bias_kwh": r[8],
+                "sample_count": r[4], "wape_pct": r[5], "mae_kwh": r[6], "rmse_kwh": r[7],
+                "bias_kwh": r[8], "mbe_kwh": r[8], "bias_pct": r[9],
             }
             for r in rows
         ]

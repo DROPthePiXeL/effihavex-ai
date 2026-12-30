@@ -69,23 +69,27 @@ def _build_hour_starts(start: datetime, end: datetime) -> list[datetime]:
     return out
 
 
-def _median_weighted_estimate(
+def _raw_median_weighted_estimate(
     target_start: datetime,
     zone: ZoneInfo,
     cleaned_deltas: Mapping[int, float | None],
     *,
     median_weight: float,
     lookback_days: int = 28,
-) -> tuple[float | None, float | None, float | None, int]:
-    """Strictly causal median-weighted local estimator for one UTC hour slot.
+) -> tuple[float | None, float | None, float | None, int, bool]:
+    """Strictly causal median-weighted local estimator (before daily bias correction).
 
     Blends ``w * median(same_weekday_hour) + (1 - w) * mean(recent_same_hour)``,
-    using only completed slots strictly before ``target_start``.
+    using only completed slots strictly before ``target_start``. Explicitly flags
+    when the primary ``i - 168 h`` lag (7 days earlier) is missing so callers
+    can mark reduced confidence while falling back to older weekly lags
+    (``i-336``, ``i-504``, ``i-672``) or recent daily averages (never zero-fill).
     """
     t_local = target_start.astimezone(zone)
     t_epoch = int(target_start.timestamp())
     same_weekday_vals: list[float] = []
     recent_same_hour_vals: list[float] = []
+    has_i168 = False
     for d in range(1, lookback_days + 1):
         cand_local = t_local - timedelta(days=d)
         cand_utc = cand_local.astimezone(UTC)
@@ -97,11 +101,27 @@ def _median_weighted_estimate(
             continue
         if d <= 14:
             recent_same_hour_vals.append(float(val))
+        if d == 7:
+            has_i168 = True
         if cand_local.weekday() == t_local.weekday():
             same_weekday_vals.append(float(val))
 
+    used_i168_fallback = not has_i168
     if not same_weekday_vals and not recent_same_hour_vals:
-        return None, None, None, 0
+        # Last-resort causal fallback: mean of valid hours over previous 7 days.
+        fallback_vals: list[float] = []
+        for h_back in range(1, 7 * 24 + 1):
+            v = cleaned_deltas.get(t_epoch - h_back * 3600)
+            if v is not None and isfinite(v):
+                fallback_vals.append(float(v))
+        if not fallback_vals:
+            return None, None, None, 0, True
+        pool = sorted(fallback_vals)
+        avg = fmean(fallback_vals)
+        n = len(pool)
+        p10 = pool[max(0, int((n - 1) * 0.10))]
+        p90 = pool[min(n - 1, int((n - 1) * 0.90))]
+        return round(max(0.0, p10), 4), round(max(0.0, avg), 4), round(max(0.0, p90), 4), n, True
 
     w = max(0.0, min(1.0, float(median_weight)))
     if same_weekday_vals and recent_same_hour_vals:
@@ -119,7 +139,117 @@ def _median_weighted_estimate(
     n = len(pool)
     p10 = pool[max(0, int((n - 1) * 0.10))]
     p90 = pool[min(n - 1, int((n - 1) * 0.90))]
-    return round(max(0.0, p10), 4), round(max(0.0, p50), 4), round(max(0.0, p90), 4), n
+    return round(max(0.0, p10), 4), round(max(0.0, p50), 4), round(max(0.0, p90), 4), n, used_i168_fallback
+
+
+def _causal_bias_factor(
+    target_local_date: Any,
+    zone: ZoneInfo,
+    cleaned_deltas: Mapping[int, float | None],
+    *,
+    median_weight: float,
+    cache: dict[Any, tuple[float, int]],
+    min_days: int = 3,
+    max_days: int = 7,
+    min_hours_per_day: int = 18,
+    alpha: float = 0.45,
+) -> tuple[float, int]:
+    """Compute strictly causal multiplicative daily level correction from prior 3–7 days.
+
+    Uses only completed local days strictly before ``target_local_date``.
+    Returns ``(factor, days_used)`` clamped safely to ``[0.70, 1.35]``.
+    """
+    cached = cache.get(target_local_date)
+    if cached is not None:
+        return cached
+
+    # Oldest -> newest so EWMA gives higher weight to recent completed days.
+    ratios: list[float] = []
+    for d_back in range(max_days, 0, -1):
+        past_date = target_local_date - timedelta(days=d_back)
+        win = local_day(past_date, zone)
+        day_starts = _build_hour_starts(win.start, win.end)
+        actual_sum = 0.0
+        raw_pred_sum = 0.0
+        valid_hours = 0
+        for s in day_starts:
+            ts = int(s.timestamp())
+            actual = cleaned_deltas.get(ts)
+            if actual is None or not isfinite(actual):
+                continue
+            _, raw_p50, _, n, _ = _raw_median_weighted_estimate(
+                s, zone, cleaned_deltas, median_weight=median_weight, lookback_days=28,
+            )
+            if raw_p50 is None or n == 0 or not isfinite(raw_p50):
+                continue
+            actual_sum += float(actual)
+            raw_pred_sum += float(raw_p50)
+            valid_hours += 1
+        if valid_hours >= min_hours_per_day and raw_pred_sum > 1e-6:
+            day_ratio = max(0.65, min(1.45, actual_sum / raw_pred_sum))
+            ratios.append(day_ratio)
+
+    if len(ratios) < min_days:
+        result = (1.0, len(ratios))
+    else:
+        ewma = ratios[0]
+        for r in ratios[1:]:
+            ewma = alpha * r + (1.0 - alpha) * ewma
+        med = median(ratios)
+        blended = 0.5 * ewma + 0.5 * med
+        result = (round(max(0.70, min(1.35, blended)), 4), len(ratios))
+    cache[target_local_date] = result
+    return result
+
+
+def _baseline_with_fallback(
+    slot_start: datetime,
+    zone: ZoneInfo,
+    cleaned_deltas: Mapping[int, float | None],
+) -> tuple[float | None, bool, str]:
+    """Return week-ago baseline ``i-168`` with explicit causal fallbacks on missing lag."""
+    t_local = slot_start.astimezone(zone)
+    t_epoch = int(slot_start.timestamp())
+
+    # Primary: exact i - 168 h (7 days earlier).
+    w1_ts = int((t_local - timedelta(days=7)).astimezone(UTC).timestamp())
+    w1_val = cleaned_deltas.get(w1_ts)
+    if w1_val is not None and isfinite(w1_val):
+        return float(w1_val), False, "i_168"
+
+    # Fallback 1: median of remaining weekly lags (i-336, i-504, i-672).
+    older_weekly: list[float] = []
+    for days_back in (14, 21, 28):
+        cand_ts = int((t_local - timedelta(days=days_back)).astimezone(UTC).timestamp())
+        if cand_ts >= t_epoch:
+            continue
+        v = cleaned_deltas.get(cand_ts)
+        if v is not None and isfinite(v):
+            older_weekly.append(float(v))
+    if older_weekly:
+        return float(median(older_weekly)), True, "older_weekly_lags"
+
+    # Fallback 2: causal mean of same local hour in previous 1..14 days.
+    same_hour_vals: list[float] = []
+    for days_back in range(1, 15):
+        cand_ts = int((t_local - timedelta(days=days_back)).astimezone(UTC).timestamp())
+        if cand_ts >= t_epoch:
+            continue
+        v = cleaned_deltas.get(cand_ts)
+        if v is not None and isfinite(v):
+            same_hour_vals.append(float(v))
+    if same_hour_vals:
+        return float(fmean(same_hour_vals)), True, "daily_same_hour_mean"
+
+    # Fallback 3: causal mean of completed hours over previous 7 days.
+    prior_vals: list[float] = []
+    for h_back in range(1, 7 * 24 + 1):
+        v = cleaned_deltas.get(t_epoch - h_back * 3600)
+        if v is not None and isfinite(v):
+            prior_vals.append(float(v))
+    if prior_vals:
+        return float(fmean(prior_vals)), True, "daily_average"
+    return None, True, "unavailable"
 
 
 def _aggregate_blocks(
@@ -136,15 +266,25 @@ def _aggregate_blocks(
 
 
 def _format_quality_metrics(actuals: Sequence[float], preds: Sequence[float]) -> dict[str, Any]:
+    """Sign convention for bias/MBE: ``forecast - actual``."""
     if not actuals or len(actuals) != len(preds):
-        return {"count": 0, "wape_pct": None, "mae_kwh": None, "rmse_kwh": None, "bias_kwh": None}
+        return {
+            "count": 0, "wape_pct": None, "mae_kwh": None, "rmse_kwh": None,
+            "bias_kwh": None, "mbe_kwh": None, "bias_pct": None,
+        }
     q = score_forecast(actuals, preds)
+    denom = sum(abs(float(y)) for y in actuals if isfinite(y))
+    signed_err = sum(float(p) - float(y) for y, p in zip(actuals, preds, strict=True) if isfinite(y) and isfinite(p))
+    bias_pct = round((signed_err / denom) * 100.0, 2) if denom > 1e-9 else None
+    bias_kwh = round(q.bias_kw, 4) if q.bias_kw is not None else None
     return {
         "count": q.count,
         "wape_pct": round(q.wape * 100.0, 2) if q.wape is not None else None,
         "mae_kwh": round(q.mae_kw, 4) if q.mae_kw is not None else None,
         "rmse_kwh": round(q.rmse_kw, 4) if q.rmse_kw is not None else None,
-        "bias_kwh": round(q.bias_kw, 4) if q.bias_kw is not None else None,
+        "bias_kwh": bias_kwh,
+        "mbe_kwh": bias_kwh,
+        "bias_pct": bias_pct,
     }
 
 
@@ -159,6 +299,11 @@ def _evaluate_walk_forward(
     actuals: list[float] = []
     local_preds: list[float] = []
     baseline_preds: list[float] = []
+    i168_missing_hours = 0
+    i168_fallback_used_hours = 0
+    bias_cache: dict[Any, tuple[float, int]] = {}
+    last_factor = 1.0
+    last_bias_days = 0
 
     # First 14 days warm up median/weekday pool; evaluate the remaining window.
     warmup_hours = 14 * 24
@@ -175,15 +320,24 @@ def _evaluate_walk_forward(
         actual = cleaned_deltas.get(ts)
         if actual is None or not isfinite(actual):
             continue
-        week_ago_ts = int((slot_start.astimezone(zone) - timedelta(days=7)).astimezone(UTC).timestamp())
-        base_pred = cleaned_deltas.get(week_ago_ts)
-        _, loc_p50, _, n = _median_weighted_estimate(
+        base_pred, base_used_fallback, _ = _baseline_with_fallback(slot_start, zone, cleaned_deltas)
+        _, raw_p50, _, n, model_used_fallback = _raw_median_weighted_estimate(
             slot_start, zone, cleaned_deltas, median_weight=median_weight, lookback_days=28,
         )
-        if base_pred is None or not isfinite(base_pred) or loc_p50 is None or n == 0:
+        if base_pred is None or not isfinite(base_pred) or raw_p50 is None or n == 0:
             continue
+        slot_date = slot_start.astimezone(zone).date()
+        factor, days_used = _causal_bias_factor(
+            slot_date, zone, cleaned_deltas, median_weight=median_weight, cache=bias_cache,
+        )
+        last_factor, last_bias_days = factor, days_used
+        loc_p50 = max(0.0, float(raw_p50) * factor)
+
+        if base_used_fallback or model_used_fallback:
+            i168_missing_hours += 1
+            i168_fallback_used_hours += 1
         actuals.append(float(actual))
-        local_preds.append(float(loc_p50))
+        local_preds.append(loc_p50)
         baseline_preds.append(float(base_pred))
 
     if len(actuals) < 24:
@@ -214,12 +368,20 @@ def _evaluate_walk_forward(
             "wape_delta_pp": delta_pp,
         }
 
+    confidence = "reduced_due_to_i168_fallback" if i168_fallback_used_hours > 0 else "normal"
     return {
         "status": "ready",
-        "method": f"median_blend(w={median_weight:.3f}) vs week_ago_baseline",
+        "method": f"median_blend(w={median_weight:.3f}, bias_corr) vs week_ago_baseline",
+        "method_label_pl": "Mediana ważona z korektą dryftu vs ten sam dzień tydzień wcześniej",
         "evaluated_hours": len(actuals),
         "evaluated_days": round(len(actuals) / 24.0, 1),
         "zero_future_leakage": True,
+        "bias_correction_enabled": True,
+        "latest_bias_factor": last_factor,
+        "bias_correction_days_used": last_bias_days,
+        "i168_missing_hours": i168_missing_hours,
+        "i168_fallback_used_hours": i168_fallback_used_hours,
+        "confidence": confidence,
         "horizons": horizons,
     }
 
@@ -274,19 +436,37 @@ def _forecast_tomorrow(
             p90_v = float(pt.p90.value) if pt.p90 is not None else p50_v
             fallback_by_ts[int(pt.interval.start.timestamp())] = (p10_v, p50_v, p90_v)
 
+    bias_cache: dict[Any, tuple[float, int]] = {}
+    bias_factor, bias_days = _causal_bias_factor(
+        tomorrow_local_date, zone, cleaned_deltas, median_weight=median_weight, cache=bias_cache,
+    )
+
     hourly: list[dict[str, Any]] = []
     tot_p10 = tot_p50 = tot_p90 = 0.0
+    i168_fallback_hours = 0
     for s in tomorrow_starts:
-        p10, p50, p90, n = _median_weighted_estimate(s, zone, cleaned_deltas, median_weight=median_weight)
+        p10, p50, p90, n, used_fallback = _raw_median_weighted_estimate(
+            s, zone, cleaned_deltas, median_weight=median_weight,
+        )
         method = f"median_blend_{median_weight:.3f}"
         if p50 is None:
             fb = fallback_by_ts.get(int(s.timestamp()))
             if fb is not None:
                 p10, p50, p90 = fb
                 method = "ehx_core_seasonal_fallback"
+                used_fallback = True
             else:
                 p10 = p50 = p90 = 0.0
                 method = "cold_start_unavailable"
+                used_fallback = True
+        else:
+            p10 = round(max(0.0, p10 * bias_factor), 4)
+            p50 = round(max(0.0, p50 * bias_factor), 4)
+            p90 = round(max(0.0, p90 * bias_factor), 4)
+            if used_fallback:
+                method = f"{method}_i168_fallback"
+        if used_fallback:
+            i168_fallback_hours += 1
         local_dt = s.astimezone(zone)
         hourly.append({
             "start": s.isoformat(),
@@ -296,6 +476,7 @@ def _forecast_tomorrow(
             "p90_kwh": round(p90, 4),
             "sample_count": n,
             "method": method,
+            "i168_fallback": used_fallback,
         })
         tot_p10 += p10
         tot_p50 += p50
@@ -304,6 +485,10 @@ def _forecast_tomorrow(
     return {
         "target_date": tomorrow_local_date.isoformat(),
         "median_blend_weight": median_weight,
+        "bias_correction_factor": bias_factor,
+        "bias_correction_days_used": bias_days,
+        "i168_fallback_hours": i168_fallback_hours,
+        "confidence": "reduced_due_to_i168_fallback" if i168_fallback_hours > 0 else "normal",
         "core_baseline_snapshot_id": baseline_snapshot_id,
         "total_p10_kwh": round(tot_p10, 2),
         "total_p50_kwh": round(tot_p50, 2),
@@ -389,6 +574,9 @@ def _estimate_monthly_bill(
     mtd_cost = (mtd_import_kwh * config.flat_import_rate - mtd_export_kwh * config.flat_export_rate).quantize(
         Decimal("0.01"), rounding=ROUND_HALF_UP
     )
+    variable_cost = (settlement.import_cost - settlement.export_credit).quantize(
+        Decimal("0.01"), rounding=ROUND_HALF_UP
+    )
     return {
         "month": today.strftime("%Y-%m"),
         "currency": config.tariff_currency,
@@ -401,6 +589,7 @@ def _estimate_monthly_bill(
         "projected_month_kwh": float(projected_import_kwh.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)),
         "import_rate": float(config.flat_import_rate),
         "export_rate": float(config.flat_export_rate),
+        "variable_cost": float(variable_cost),
         "fixed_charge": float(config.monthly_fixed_charge),
         "export_credit": float(settlement.export_credit.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)),
         "projected_month_bill": float(settlement.amount_due),
