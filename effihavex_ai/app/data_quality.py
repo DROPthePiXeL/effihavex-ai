@@ -1,0 +1,206 @@
+"""Hourly data quality classification using ``ehx_core.solar`` for PV night sleep.
+
+Distinguishes natural PV inverter shutdown after sunset (inferred 0.0 kWh when
+the sun is below the horizon) from genuine daytime telemetry gaps and negative
+cumulative counter drops. Never fabricates missing non-PV readings as zero.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from math import isfinite
+from typing import Any
+
+from ehx_core.solar import SolarSite, interval_has_daylight
+from ehx_core.temporal import TimeInterval
+
+_HOUR = timedelta(hours=1)
+
+
+@dataclass(frozen=True, slots=True)
+class SourceQualityReport:
+    entity_id: str
+    role: str
+    total_hours: int
+    measured_hours: int
+    natural_night_sleep_hours: int
+    real_gap_hours: int
+    counter_drop_count: int
+    raw_completeness_pct: float
+    effective_completeness_pct: float
+    daylight_hours: int
+    daylight_measured_hours: int
+    daylight_completeness_pct: float | None
+    status: str  # "healthy" | "degraded" | "fault"
+    note: str
+    cleaned_deltas: dict[int, float | None]
+    classifications: dict[int, str]
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "entity_id": self.entity_id,
+            "role": self.role,
+            "total_hours": self.total_hours,
+            "measured_hours": self.measured_hours,
+            "natural_night_sleep_hours": self.natural_night_sleep_hours,
+            "real_gap_hours": self.real_gap_hours,
+            "counter_drop_count": self.counter_drop_count,
+            "raw_completeness_pct": self.raw_completeness_pct,
+            "effective_completeness_pct": self.effective_completeness_pct,
+            "daylight_hours": self.daylight_hours,
+            "daylight_measured_hours": self.daylight_measured_hours,
+            "daylight_completeness_pct": self.daylight_completeness_pct,
+            "status": self.status,
+            "note": self.note,
+        }
+
+
+def extract_hourly_deltas(
+    stat_rows: Sequence[Mapping[str, Any]],
+    *,
+    expected_starts: Sequence[datetime],
+) -> tuple[dict[int, float | None], dict[int, float | None], int]:
+    """Extract hourly energy deltas and cumulative sums from Recorder statistics.
+
+    Returns ``(deltas_by_epoch, sums_by_epoch, counter_drop_count)``.
+    """
+    indexed: dict[int, tuple[float | None, float | None]] = {}
+    for row in stat_rows:
+        if not isinstance(row, Mapping) or "start" not in row:
+            continue
+        try:
+            raw_ts = float(row["start"])
+            if raw_ts > 1e12:
+                raw_ts /= 1000.0
+            ts = int(round(raw_ts))
+        except (TypeError, ValueError, OverflowError):
+            continue
+        raw_sum = row.get("sum")
+        raw_state = row.get("state")
+        sum_val = float(raw_sum) if isinstance(raw_sum, (int, float)) and isfinite(raw_sum) else None
+        state_val = float(raw_state) if isinstance(raw_state, (int, float)) and isfinite(raw_state) else None
+        indexed[ts] = (sum_val, state_val)
+
+    deltas: dict[int, float | None] = {}
+    sums: dict[int, float | None] = {}
+    counter_drops = 0
+    for slot_start in expected_starts:
+        ts = int(slot_start.timestamp())
+        prev_ts = ts - 3600
+        cur_pair = indexed.get(ts)
+        prev_pair = indexed.get(prev_ts)
+        if cur_pair is None:
+            deltas[ts] = None
+            sums[ts] = None
+            continue
+        cur_sum, cur_state = cur_pair
+        sums[ts] = cur_sum
+        if prev_pair is None:
+            deltas[ts] = None
+            continue
+        prev_sum, prev_state = prev_pair
+        if cur_sum is not None and prev_sum is not None:
+            diff = cur_sum - prev_sum
+            if diff < -1e-6:
+                counter_drops += 1
+                deltas[ts] = None
+            else:
+                deltas[ts] = round(max(0.0, diff), 6)
+        elif cur_state is not None and prev_state is not None:
+            diff = cur_state - prev_state
+            if diff < -1e-6:
+                counter_drops += 1
+                deltas[ts] = None
+            else:
+                deltas[ts] = round(max(0.0, diff), 6)
+        else:
+            deltas[ts] = None
+    return deltas, sums, counter_drops
+
+
+def assess_hourly_series_quality(
+    entity_id: str,
+    role: str,
+    expected_starts: Sequence[datetime],
+    hourly_deltas: Mapping[int, float | None],
+    *,
+    counter_drop_count: int = 0,
+    solar_site: SolarSite | None = None,
+) -> SourceQualityReport:
+    """Classify each hour as measured, natural PV night sleep, or real gap."""
+    total = len(expected_starts)
+    measured = 0
+    night_sleep = 0
+    real_gaps = 0
+    daylight_hours = 0
+    daylight_measured = 0
+    cleaned: dict[int, float | None] = {}
+    classifications: dict[int, str] = {}
+
+    is_pv = role == "pv"
+    for slot_start in expected_starts:
+        ts = int(slot_start.timestamp())
+        val = hourly_deltas.get(ts)
+        interval = TimeInterval(slot_start.astimezone(UTC), slot_start.astimezone(UTC) + _HOUR)
+        daylight = interval_has_daylight(solar_site, interval) if (is_pv and solar_site is not None) else True
+        if is_pv and daylight:
+            daylight_hours += 1
+
+        if val is not None and isfinite(val):
+            measured += 1
+            if is_pv and daylight:
+                daylight_measured += 1
+            cleaned[ts] = float(val)
+            classifications[ts] = "measured"
+        elif is_pv and solar_site is not None and not daylight:
+            night_sleep += 1
+            cleaned[ts] = 0.0
+            classifications[ts] = "natural_pv_night_sleep"
+        else:
+            real_gaps += 1
+            cleaned[ts] = None
+            classifications[ts] = "daytime_telemetry_gap" if is_pv else "telemetry_gap"
+
+    raw_pct = round((measured / total) * 100.0, 2) if total else 0.0
+    eff_pct = round(((measured + night_sleep) / total) * 100.0, 2) if total else 0.0
+    dl_pct = round((daylight_measured / daylight_hours) * 100.0, 2) if (is_pv and daylight_hours > 0) else None
+
+    if counter_drop_count > 0:
+        status = "fault"
+        note = f"Wykryto {counter_drop_count} spadków sumy licznika."
+    elif real_gaps == 0:
+        status = "healthy"
+        if is_pv and night_sleep > 0:
+            note = f"Pełna ciągłość PV ({night_sleep} h zaklasyfikowane jako naturalne uśpienie nocne wg słońca)."
+        else:
+            note = "Pełna ciągłość odczytów godzinowych."
+    elif eff_pct >= 95.0:
+        status = "healthy"
+        note = f"Drobne luki telemetrii: {real_gaps} h" + (f" (uśpienie nocne PV: {night_sleep} h)" if night_sleep else "") + "."
+    elif eff_pct >= 80.0:
+        status = "degraded"
+        note = f"Częściowe braki danych: {real_gaps} realnych luk" + (f", uśpienie nocne PV: {night_sleep} h" if night_sleep else "") + "."
+    else:
+        status = "fault"
+        note = f"Krytyczne luki telemetrii: {real_gaps}/{total} h."
+
+    return SourceQualityReport(
+        entity_id=entity_id,
+        role=role,
+        total_hours=total,
+        measured_hours=measured,
+        natural_night_sleep_hours=night_sleep,
+        real_gap_hours=real_gaps,
+        counter_drop_count=counter_drop_count,
+        raw_completeness_pct=raw_pct,
+        effective_completeness_pct=eff_pct,
+        daylight_hours=daylight_hours,
+        daylight_measured_hours=daylight_measured,
+        daylight_completeness_pct=dl_pct,
+        status=status,
+        note=note,
+        cleaned_deltas=cleaned,
+        classifications=classifications,
+    )
