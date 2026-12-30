@@ -61,8 +61,16 @@ def extract_hourly_deltas(
     stat_rows: Sequence[Mapping[str, Any]],
     *,
     expected_starts: Sequence[datetime],
+    role: str | None = None,
+    solar_site: SolarSite | None = None,
 ) -> tuple[dict[int, float | None], dict[int, float | None], int]:
     """Extract hourly energy deltas and cumulative sums from Recorder statistics.
+
+    For PV counters (``role="pv"``) with a configured ``solar_site``, when the
+    immediately preceding hour is missing solely because the inverter slept
+    overnight (every skipped intermediate hour has the sun below the horizon),
+    the last valid pre-sunset cumulative ``sum``/``state`` is carried over as
+    the base for the first sunrise hour.
 
     Returns ``(deltas_by_epoch, sums_by_epoch, counter_drop_count)``.
     """
@@ -83,40 +91,89 @@ def extract_hourly_deltas(
         state_val = float(raw_state) if isinstance(raw_state, (int, float)) and isfinite(raw_state) else None
         indexed[ts] = (sum_val, state_val)
 
+    def _all_intermediate_night(from_ts: int, to_ts: int) -> bool:
+        if solar_site is None or to_ts <= from_ts + 3600:
+            return False
+        for m_ts in range(from_ts + 3600, to_ts, 3600):
+            m_start = datetime.fromtimestamp(m_ts, UTC)
+            if interval_has_daylight(solar_site, TimeInterval(m_start, m_start + _HOUR)):
+                return False
+        return True
+
     deltas: dict[int, float | None] = {}
     sums: dict[int, float | None] = {}
     counter_drops = 0
+    is_pv_solar = role == "pv" and solar_site is not None
+
+    # Seed last_valid_pair from the latest valid row at or before expected_starts[0] - 3600.
+    last_valid_ts: int | None = None
+    last_valid_pair: tuple[float | None, float | None] | None = None
+    if expected_starts:
+        first_limit = int(expected_starts[0].timestamp()) - 3600
+        for row_ts in sorted(indexed):
+            if row_ts > first_limit:
+                break
+            pair = indexed[row_ts]
+            if pair[0] is not None or pair[1] is not None:
+                last_valid_ts = row_ts
+                last_valid_pair = pair
+
     for slot_start in expected_starts:
         ts = int(slot_start.timestamp())
-        prev_ts = ts - 3600
         cur_pair = indexed.get(ts)
-        prev_pair = indexed.get(prev_ts)
         if cur_pair is None:
             deltas[ts] = None
             sums[ts] = None
             continue
         cur_sum, cur_state = cur_pair
-        sums[ts] = cur_sum
-        if prev_pair is None:
+        if cur_sum is None and cur_state is None:
             deltas[ts] = None
+            sums[ts] = None
             continue
-        prev_sum, prev_state = prev_pair
-        if cur_sum is not None and prev_sum is not None:
-            diff = cur_sum - prev_sum
-            if diff < -1e-6:
-                counter_drops += 1
-                deltas[ts] = None
-            else:
-                deltas[ts] = round(max(0.0, diff), 6)
-        elif cur_state is not None and prev_state is not None:
-            diff = cur_state - prev_state
-            if diff < -1e-6:
-                counter_drops += 1
-                deltas[ts] = None
-            else:
-                deltas[ts] = round(max(0.0, diff), 6)
-        else:
+
+        prev_pair = indexed.get(ts - 3600)
+        if prev_pair is not None and prev_pair[0] is None and prev_pair[1] is None:
+            prev_pair = None
+        if (
+            prev_pair is None
+            and is_pv_solar
+            and last_valid_pair is not None
+            and last_valid_ts is not None
+            and _all_intermediate_night(last_valid_ts, ts)
+        ):
+            prev_pair = last_valid_pair
+
+        cur_marker = cur_sum if cur_sum is not None else cur_state
+        if prev_pair is None:
+            # Preceding daytime hour missing: never lump multi-hour energy into 1h.
             deltas[ts] = None
+            sums[ts] = cur_marker
+        else:
+            prev_sum, prev_state = prev_pair
+            if cur_sum is not None and prev_sum is not None:
+                diff = cur_sum - prev_sum
+                if diff < -1e-6:
+                    counter_drops += 1
+                    deltas[ts] = None
+                    sums[ts] = None
+                else:
+                    deltas[ts] = round(max(0.0, diff), 6)
+                    sums[ts] = cur_sum
+            elif cur_state is not None and prev_state is not None:
+                diff = cur_state - prev_state
+                if diff < -1e-6:
+                    counter_drops += 1
+                    deltas[ts] = None
+                    sums[ts] = None
+                else:
+                    deltas[ts] = round(max(0.0, diff), 6)
+                    sums[ts] = cur_state
+            else:
+                deltas[ts] = None
+                sums[ts] = cur_marker
+
+        last_valid_ts = ts
+        last_valid_pair = cur_pair
     return deltas, sums, counter_drops
 
 
@@ -128,8 +185,9 @@ def assess_hourly_series_quality(
     *,
     counter_drop_count: int = 0,
     solar_site: SolarSite | None = None,
+    observed_sums: Mapping[int, float | None] | None = None,
 ) -> SourceQualityReport:
-    """Classify each hour as measured, natural PV night sleep, or real gap."""
+    """Classify each hour as measured, post-gap recovery, natural PV night sleep, or real gap."""
     total = len(expected_starts)
     measured = 0
     night_sleep = 0
@@ -154,6 +212,13 @@ def assess_hourly_series_quality(
                 daylight_measured += 1
             cleaned[ts] = float(val)
             classifications[ts] = "measured"
+        elif observed_sums is not None and observed_sums.get(ts) is not None:
+            # Sensor reported cleanly at this hour; prior daytime hour was missing so 1h diff is unisolated.
+            measured += 1
+            if is_pv and daylight:
+                daylight_measured += 1
+            cleaned[ts] = None
+            classifications[ts] = "post_gap_recovery"
         elif is_pv and solar_site is not None and not daylight:
             night_sleep += 1
             cleaned[ts] = 0.0

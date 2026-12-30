@@ -469,11 +469,21 @@ def run_mvp_cycle(
             else {}
         )
 
+        role_by_eid: dict[str, str] = {}
+        for c in candidates:
+            role_by_eid.setdefault(c.entity_id, c.role)
         deltas_by_eid: dict[str, dict[int, float | None]] = {}
+        sums_by_eid: dict[str, dict[int, float | None]] = {}
         drops_by_eid: dict[str, int] = {}
         for eid in all_ids:
-            deltas, _, drops = extract_hourly_deltas(raw_stats.get(eid, ()), expected_starts=expected_starts)
+            deltas, obs_sums, drops = extract_hourly_deltas(
+                raw_stats.get(eid, ()),
+                expected_starts=expected_starts,
+                role=role_by_eid.get(eid),
+                solar_site=solar_site,
+            )
             deltas_by_eid[eid] = deltas
+            sums_by_eid[eid] = obs_sums
             drops_by_eid[eid] = drops
 
         # 3. Deduplicate profiles & assess quality (with solar night-sleep classification for PV).
@@ -495,6 +505,7 @@ def run_mvp_cycle(
                 deltas_by_eid.get(r.entity_id, {}),
                 counter_drop_count=drops_by_eid.get(r.entity_id, 0),
                 solar_site=solar_site,
+                observed_sums=sums_by_eid.get(r.entity_id),
             )
             quality_by_eid[r.entity_id] = q
             entry = r.to_dict()
