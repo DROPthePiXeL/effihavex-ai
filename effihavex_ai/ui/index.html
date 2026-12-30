@@ -36,14 +36,17 @@
         <div class="kpi-label">Prognozowany rachunek (<span id="bill-month">—</span>)</div>
         <div class="kpi-value" id="bill-total">—</div>
         <div class="kpi-sub" id="bill-breakdown">Zmierzone MTD: — · Prognoza: —</div>
+        <div class="kpi-sub" id="bill-justification">Stawka: — · Opłata stała: —</div>
+        <div id="bill-bias-warning" class="banner banner-warn hidden" style="margin-top:8px;"></div>
       </article>
       <article class="card kpi-measured">
         <div class="kpi-label">WAPE godzinowe (model lokalny)</div>
         <div class="kpi-value" id="wape-local">—</div>
-        <div class="kpi-sub" id="wape-delta">vs baseline tydzień wcześniej: —</div>
+        <div class="kpi-sub" id="wape-delta">vs baza tydzień wcześniej: —</div>
+        <div class="kpi-sub" id="wape-daily-summary">WAPE 24 h: — · Bias: —</div>
       </article>
       <article class="card kpi-accent">
-        <div class="kpi-label">Wczoraj (kontrola z observer_series)</div>
+        <div class="kpi-label">Wczoraj (odczyt licznika)</div>
         <div class="kpi-value" id="yesterday-kwh">—</div>
         <div class="kpi-sub" id="yesterday-meta">Pokrycie: —</div>
       </article>
@@ -68,15 +71,16 @@
               <th>Horyzont</th>
               <th class="num">Próbek</th>
               <th class="num">WAPE model</th>
-              <th class="num">WAPE baseline</th>
+              <th class="num">WAPE baza</th>
               <th class="num">Zmiana (p.p.)</th>
               <th class="num">MAE (kWh)</th>
               <th class="num">RMSE (kWh)</th>
               <th class="num">Bias / MBE (kWh)</th>
+              <th class="num">Bias (%)</th>
             </tr>
           </thead>
           <tbody id="accuracy-body">
-            <tr><td colspan="8" class="muted">Brak danych samooceny.</td></tr>
+            <tr><td colspan="9" class="muted">Brak danych samooceny.</td></tr>
           </tbody>
         </table>
       </div>

@@ -10,6 +10,7 @@ body {
   line-height: 1.45;
   background: var(--ehx-page-background);
   color: var(--ehx-text-primary);
+  overflow-x: hidden;
 }
 
 .topbar {
@@ -103,6 +104,7 @@ button.btn-primary:disabled {
   display: flex;
   flex-direction: column;
   gap: 18px;
+  overflow-x: hidden;
 }
 
 .banner {
@@ -137,6 +139,11 @@ button.btn-primary:disabled {
   border-radius: var(--ehx-radius);
   box-shadow: var(--ehx-shadow);
   padding: 16px 18px;
+  min-width: 0;
+}
+
+.entity-cell {
+  word-break: break-word;
 }
 
 .card h2 {
@@ -265,5 +272,18 @@ th {
   }
   .container {
     padding: 14px 12px 32px;
+  }
+}
+
+@media (max-width: 480px) {
+  .grid-kpi {
+    grid-template-columns: 1fr;
+  }
+  .card {
+    padding: 14px;
+  }
+  th, td {
+    padding: 7px 8px;
+    font-size: 12px;
   }
 }
