@@ -84,11 +84,11 @@ export function pluralDuplicates(n, lang = _lang) {
   return `${count} duplikatów`;
 }
 
-export function formatLocalTime(iso, tz = "Europe/Warsaw", lang = _lang) {
+export function formatLocalTime(iso, tz = "UTC", lang = _lang) {
   if (!iso) return "—";
   try {
     return new Intl.DateTimeFormat(lang === "en" ? "en-GB" : "pl-PL", {
-      timeZone: tz || "Europe/Warsaw",
+      timeZone: tz || "UTC",
       dateStyle: "short",
       timeStyle: "medium",
     }).format(new Date(iso));

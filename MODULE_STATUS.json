@@ -1,5 +1,39 @@
 {
   "project": "EffiHavex AI",
+  "standalone_haos_addon": {
+    "version": "0.2.0-mvp.2",
+    "phase": "P0_L0_offline_verified_field_pending",
+    "path": "effihavex_ai/",
+    "sqlite_schema_version": 4,
+    "views": 6,
+    "physical_control_supported": false,
+    "hardware_qualified": false,
+    "production_ready": false,
+    "packages": {
+      "P0-A": {
+        "status": "software_tested",
+        "evidence": [
+          "tests/test_p0_inputs.py",
+          "tests/test_p0_accuracy.py",
+          "tests/test_p0_store.py",
+          "tests/test_p0_pilot.py",
+          "56-day full and gapped windows: 1008/252/42 and 966/210/0",
+          "1470 cycles: 500 runs, 30 immutable issues, 29 complete scored days"
+        ]
+      },
+      "P0-B": {
+        "status": "software_tested",
+        "evidence": [
+          "tests/test_p0_pilot.py",
+          "tests/test_haos_addon_mvp.py",
+          "Offline Chrome 159 DOM interactions at 1440 and 390 px, synthetic Ingress replies from temporary SQLite, PL/EN"
+        ]
+      }
+    },
+    "combined_checks": "61 passed offline with vendor/ehx_core, sync_addon_core.py --check: 64 matching modules",
+    "pending": ["Supervised HAOS trial", "N100 resource measurements alongside Frigate"],
+    "guide": "effihavex_ai/DOCS.md"
+  },
   "phase": "alpha10_supervised_L0_trial",
   "production_ready": false,
   "hardware_qualified": false,

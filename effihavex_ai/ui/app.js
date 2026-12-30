@@ -1,4 +1,4 @@
-// Zero-build native ESM 6-view Ingress UI for EffiHavex AI HAOS Add-on 0.2.0 (L0 read-only).
+// Zero-build native ESM 6-view Ingress UI for EffiHavex AI HAOS Add-on (L0 read-only).
 // Uses strictly relative ./api/... URLs compatible with Home Assistant Ingress.
 
 import {
@@ -63,7 +63,7 @@ function statusLabel(code) {
     duplicate: "status.duplicate",
     unconfigured: "status.unconfigured",
   };
-  return t(map[code] || "status.ok");
+  return t(map[code] || "status.unconfigured");
 }
 
 function statusClass(code) {
@@ -81,6 +81,7 @@ function sourceNote(quality) {
 }
 
 function applyStaticLabels() {
+  for (const item of document.querySelectorAll("[data-label]")) item.textContent = t(item.dataset.label);
   $("brand-subtitle").textContent = t("app.brand_subtitle");
   $("safety-badge").textContent = t("app.safety_l0");
   $("refresh-btn").textContent = t("app.refresh");
@@ -189,12 +190,12 @@ function setActiveView(viewId) {
   }
 }
 
-function renderForecastChart(hourly, currency = "PLN") {
+function renderForecastChart(hourly, currency = "") {
   const wrap = $("forecast-chart");
   const legend = $("forecast-legend");
   wrap.replaceChildren();
   legend.replaceChildren();
-  if (!Array.isArray(hourly) || hourly.length === 0) {
+  if (!Array.isArray(hourly) || !hourly.length || hourly.some(pt => !Number.isFinite(pt.p50_kwh))) {
     wrap.append(el("p", t("overview.chart_empty"), "muted"));
     return;
   }
@@ -253,12 +254,14 @@ function renderForecastChart(hourly, currency = "PLN") {
     svg.append(lbl);
   }
 
+  const bandValid = hourly.every(pt => Number.isFinite(pt.p10_kwh) && Number.isFinite(pt.p90_kwh)
+    && pt.p10_kwh <= pt.p50_kwh && pt.p50_kwh <= pt.p90_kwh);
   const upperPts = hourly.map((pt, i) => `${xAt(i).toFixed(1)},${yAt(pt.p90_kwh ?? pt.p50_kwh).toFixed(1)}`);
   const lowerPts = [...hourly].reverse().map((pt, ri) => {
     const i = hourly.length - 1 - ri;
     return `${xAt(i).toFixed(1)},${yAt(pt.p10_kwh ?? pt.p50_kwh).toFixed(1)}`;
   });
-  svg.append(mkSvg("polygon", {
+  if (bandValid) svg.append(mkSvg("polygon", {
     points: [...upperPts, ...lowerPts].join(" "),
     fill: "var(--ehx-data-forecast)",
     "fill-opacity": "0.20",
@@ -282,7 +285,7 @@ function renderForecastChart(hourly, currency = "PLN") {
       p50: fmt(pt.p50_kwh, 3),
       p10: fmt(pt.p10_kwh, 2),
       p90: fmt(pt.p90_kwh, 2),
-      zone: zoneLabel(pt.tariff_zone || "flat"),
+      zone: pt.tariff_zone ? zoneLabel(pt.tariff_zone) : "—",
       rate: fmt(pt.import_rate, 2),
       cur: currency,
     });
@@ -298,7 +301,7 @@ function renderForecastChart(hourly, currency = "PLN") {
     legend.append(item);
   };
   addLegend("swatch-forecast", t("overview.legend_p50"));
-  addLegend("swatch-band", t("overview.legend_band"));
+  if (bandValid) addLegend("swatch-band", t("overview.legend_band"));
   if (hasZones) {
     addLegend("swatch-off-peak", t("overview.legend_off_peak"));
     addLegend("swatch-peak", t("overview.legend_peak"));
@@ -308,13 +311,10 @@ function renderForecastChart(hourly, currency = "PLN") {
 function renderOverview(data) {
   const fc = data.tomorrow_forecast || {};
   const bill = data.monthly_bill || {};
-  const cur = bill.currency || "PLN";
+  const cur = bill.currency || "";
   $("tomorrow-title").textContent = t("kpi.tomorrow_title", { date: fc.target_date || "—" });
   $("tomorrow-p50").textContent = fmt(fc.total_p50_kwh, 2, " kWh");
-  $("tomorrow-band").textContent = t("kpi.tomorrow_band", {
-    p10: fmt(fc.total_p10_kwh, 2),
-    p90: fmt(fc.total_p90_kwh, 2),
-  });
+  $("tomorrow-band").textContent = fc.total_p50_kwh == null ? "—" : t("pilot.hourly_only");
   renderForecastChart(fc.hourly || [], cur);
 
   $("bill-title").textContent = t("kpi.bill_title", { month: bill.month || "—" });
@@ -325,16 +325,14 @@ function renderOverview(data) {
     rem_kwh: fmt(bill.remaining_predicted_kwh, 1),
     cur,
   });
-  $("bill-justification").textContent = t("kpi.bill_justification", {
-    plan: bill.tariff_plan || "flat",
-    rate: fmt(bill.import_rate, 2),
-    var_cost: fmt(bill.variable_cost, 2),
-    fixed: fmt(bill.fixed_charge, 2),
-    cur,
-  });
-
-  const y = data.yesterday_observer_check;
-  $("yesterday-title").textContent = t("kpi.yesterday_title");
+  $("bill-justification").textContent = bill.projected_month_bill == null ? t("pilot." + pilotReason(data)) :
+    t("kpi.bill_justification", {
+      plan: bill.tariff_plan, rate: fmt(bill.import_rate, 4), var_cost: fmt(bill.variable_cost),
+      fixed: fmt(bill.fixed_charge), cur,
+    });
+  const historical = data.yesterday_observer_check?.value_kwh == null && data.historical_observation;
+  const y = historical || data.yesterday_observer_check;
+  $("yesterday-title").textContent = t(historical || data.availability?.state === "stale" ? "pilot.history" : "kpi.yesterday_title");
   $("yesterday-kwh").textContent = y ? fmt(y.value_kwh, 2, " kWh") : "—";
   $("yesterday-meta").textContent = y
     ? t("kpi.yesterday_meta", {
@@ -376,10 +374,10 @@ function renderOverview(data) {
   const sources = data.sources || [];
   const activeCount = sources.filter((s) => !s.excluded_duplicate).length;
   const dupsCount = (data.duplicate_pairs || []).length;
-  let worst = "ok";
+  let worst = data.availability?.state === "fresh" && !Object.keys(data.selection_issues || {}).length ? "ok" : "error";
   for (const s of sources) {
     if (s.excluded_duplicate) continue;
-    const sc = s.quality?.status_code || "ok";
+    const sc = s.quality?.status_code || "error";
     if (sc === "error") worst = "error";
     else if (sc === "warning" && worst !== "error") worst = "warning";
   }
@@ -393,8 +391,8 @@ function renderOverview(data) {
 function renderCosts(data) {
   const bill = data.monthly_bill || {};
   const fc = data.tomorrow_forecast || {};
-  const cur = bill.currency || "PLN";
-  const plan = bill.tariff_plan || "flat";
+  const cur = bill.currency || "";
+  const plan = _latestSettings?.tariff?.tariff_plan || bill.tariff_plan || "flat";
 
   $("costs-plan-title").textContent = t("costs.plan_title", { plan });
   $("costs-plan-desc").textContent = t(`costs.plan_desc_${plan}`);
@@ -452,6 +450,8 @@ function renderCosts(data) {
   const eqNote = $("costs-equal-note");
   eqNote.classList.toggle("hidden", !bill.tomorrow_all_rates_equal);
   eqNote.textContent = t("costs.equal_rates_note");
+  eqNote.nextElementSibling.classList.toggle("hidden", !bill.tomorrow_cheapest_hours?.length);
+  eqNote.parentElement.classList.toggle("hidden", bill.tomorrow_estimated_cost == null);
 
   const renderHourList = (containerId, rows) => {
     const ul = $(containerId);
@@ -491,7 +491,7 @@ function renderCosts(data) {
       const tr = el("tr");
       tr.append(
         el("td", pt.local_hour || "—"),
-        el("td", zoneLabel(pt.tariff_zone || "flat"), zCls),
+        el("td", pt.tariff_zone ? zoneLabel(pt.tariff_zone) : "—", zCls),
         el("td", fmt(pt.p50_kwh, 3), "num"),
         el("td", fmt(pt.import_rate, 2), "num"),
         el("td", fmt(pt.estimated_cost, 4), "num"),
@@ -506,7 +506,8 @@ function renderTrendChart(history) {
   const legend = $("trend-legend");
   wrap.replaceChildren();
   legend.replaceChildren();
-  if (!Array.isArray(history) || history.length < 2) {
+  if (!Array.isArray(history) || history.length < 2 ||
+      history.some(r => !Number.isFinite(r.wape_1h_pct) || !Number.isFinite(r.baseline_wape_1h_pct))) {
     legend.classList.add("hidden");
     return;
   }
@@ -519,7 +520,7 @@ function renderTrendChart(history) {
   const padB = 28;
   const plotW = w - padL - padR;
   const plotH = h - padT - padB;
-  const vals = history.flatMap((r) => [Number(r.wape_1h_pct ?? 0), Number(r.baseline_wape_1h_pct ?? 0)]);
+  const vals = history.flatMap((r) => [r.wape_1h_pct, r.baseline_wape_1h_pct]);
   const { step, top } = niceAxisStep(Math.max(10, ...vals) * 1.1);
   const xAt = (i) => padL + (i / (history.length - 1)) * plotW;
   const yAt = (v) => padT + plotH - (Math.max(0, Number(v || 0)) / top) * plotH;
@@ -552,11 +553,11 @@ function renderTrendChart(history) {
 function renderForecasts(data) {
   const ev = data.accuracy_evaluation || {};
   const hMap = ev.horizons || {};
-  if (ev.status === "ready") {
+  if (ev.evaluated_hours > 0) {
     const fb = ev.i168_fallback_used_hours > 0
       ? t("forecasts.eval_meta_fallback", { hours: ev.i168_fallback_used_hours })
       : "";
-    $("eval-meta").textContent = t("forecasts.eval_meta_ready", {
+    $("eval-meta").textContent = t("pilot.backtest", {
       hours: ev.evaluated_hours,
       days: ev.evaluated_days,
     }) + fb;
@@ -567,7 +568,7 @@ function renderForecasts(data) {
     } else if (rCode === "insufficient_paired_hours") {
       $("eval-meta").textContent = t("forecasts.eval_insufficient_hours", ev.reason_params || { min_hours: 24 });
     } else if (rCode === "no_import_source") {
-      $("eval-meta").textContent = t("forecasts.eval_no_import");
+      $("eval-meta").textContent = t("pilot." + (data.selection_issues?.import || "no_import_source"));
     } else {
       $("eval-meta").textContent = ev.reason || t("forecasts.empty_eval");
     }
@@ -593,7 +594,7 @@ function renderForecasts(data) {
         el("td", String(lm.count ?? 0), "num"),
         el("td", fmt(lm.wape_pct, 2, "%"), "num"),
         el("td", fmt(bm.wape_pct, 2, "%"), "num"),
-        el("td", b.wape_delta_pp != null ? fmtSigned(b.wape_delta_pp, 2) : "—", `num ${b.wape_delta_pp <= 0 ? "good" : "warn"}`),
+        el("td", b.wape_delta_pp != null ? fmtSigned(b.wape_delta_pp, 2) : "—", `num ${b.wape_delta_pp == null ? "muted" : b.wape_delta_pp <= 0 ? "good" : "warn"}`),
         el("td", fmt(lm.mae_kwh, 4), "num"),
         el("td", fmt(lm.rmse_kwh, 4), "num"),
         el("td", fmtSigned(lm.mbe_kwh ?? lm.bias_kwh, 4), "num"),
@@ -613,7 +614,7 @@ function renderForecasts(data) {
     [t("forecasts.diag_bias_days"), String(ev.bias_correction_days_used ?? fc.bias_correction_days_used ?? 0)],
     [t("forecasts.diag_median_weight"), fmt(fc.median_blend_weight, 3)],
     [t("forecasts.diag_fallback_hours"), `${ev.i168_fallback_used_hours ?? 0} h`],
-    [t("forecasts.diag_confidence"), t(ev.confidence_code === "reduced_i168_fallback" ? "forecasts.confidence_reduced" : "forecasts.confidence_normal")],
+    [t("forecasts.diag_confidence"), ev.status !== "ready" ? "—" : t(ev.confidence_code === "reduced_i168_fallback" ? "forecasts.confidence_reduced" : "forecasts.confidence_normal")],
     [t("forecasts.diag_leakage"), ev.zero_future_leakage === true ? t("forecasts.yes") : t("forecasts.no")],
   ];
   for (const [k, v] of diagItems) {
@@ -623,7 +624,7 @@ function renderForecasts(data) {
   }
 
   const hist = _latestHistory.length > 0 ? _latestHistory : (data.accuracy_history || []);
-  const tz = data.time_zone || "Europe/Warsaw";
+  const tz = data.time_zone || "UTC";
   const trendNote = $("trend-note");
   if (hist.length === 0) {
     trendNote.textContent = t("forecasts.trend_empty");
@@ -775,7 +776,7 @@ function renderSources(data) {
 
   for (const s of sources) {
     const q = s.quality || {};
-    const stCode = s.excluded_duplicate ? "duplicate" : (q.status_code || q.status || "ok");
+    const stCode = s.excluded_duplicate ? "duplicate" : (q.status_code || q.status || "unconfigured");
     const provLbl = s.provenance === "ha_energy_panel" ? t("sources.prov_energy_panel") : t("sources.prov_ha_label");
     const dupNote = s.excluded_duplicate
       ? t("sources.dup_note", { prim: s.duplicate_of, diff: fmt(s.profile_diff_pct, 2) })
@@ -791,7 +792,7 @@ function renderSources(data) {
       el("td", `${q.natural_night_sleep_hours ?? 0} h`, "num"),
       el("td", `${q.real_gap_hours ?? 0} h`, `num ${(q.real_gap_hours ?? 0) > 0 ? "warn" : ""}`),
       el("td", String(q.counter_drop_count ?? 0), `num ${(q.counter_drop_count ?? 0) > 0 ? "bad" : ""}`),
-      el("td", dupNote + sourceNote(q)),
+      el("td", s.issue ? t("pilot." + s.issue) : dupNote + sourceNote(q)),
     );
     srcBody.append(tr);
   }
@@ -927,6 +928,7 @@ function renderAll() {
   const isDemo = Boolean(data.is_demo);
   const modeBadge = $("mode-badge");
   modeBadge.textContent = isDemo ? t("app.mode_demo") : t("app.mode_live");
+  if (!isDemo && data.availability?.state !== "fresh") modeBadge.textContent = t("pilot.missing");
   modeBadge.className = `badge ${isDemo ? "badge-demo" : "badge-info"}`;
   $("demo-banner").classList.toggle("hidden", !isDemo);
   $("error-banner").classList.add("hidden");
@@ -936,10 +938,11 @@ function renderAll() {
   renderForecasts(data);
   renderSources(data);
   renderAutonomy(data);
+  renderPilot(data);
 
   const rb = data.resource_budget || {};
   const safety = data.safety || {};
-  const tz = data.time_zone || "Europe/Warsaw";
+  const tz = data.time_zone || "UTC";
   const autoLvl = String(safety.effective_autonomy || "L0").toUpperCase();
   $("footer-meta").textContent = t("app.footer_meta", {
     version: data.addon_version || "",
@@ -1000,6 +1003,8 @@ async function loadInitial() {
     _latestSummary = await summaryRes.json();
     renderAll();
   } catch (err) {
+    _latestSummary = {availability: {state: "unavailable"}};
+    renderAll();
     const box = $("error-banner");
     box.classList.remove("hidden");
     box.textContent = t("app.error_load", { msg: err.message || err });
@@ -1016,25 +1021,180 @@ for (const lang of ["pl", "en"]) {
   $(`settings-lang-${lang}`).addEventListener("click", () => switchLanguage(lang));
 }
 
-$("refresh-btn").addEventListener("click", async () => {
-  const btn = $("refresh-btn");
-  btn.disabled = true;
-  try {
-    const res = await fetch("./api/mvp/refresh", { method: "POST" });
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
-    _latestSummary = data;
-    if (Array.isArray(data.accuracy_history)) {
-      _latestHistory = data.accuracy_history;
+const rateFields = ["flat_import_rate", "off_peak_import_rate", "flat_export_rate", "monthly_fixed_charge"];
+
+function updateRateFields() {
+  const zoned = ["G12", "G12w"].includes($("tariff_plan").value);
+  $("off_peak_import_rate").required = zoned;
+  $("off_peak_import_rate").closest("label").classList.toggle("hidden", !zoned);
+  const usesExport = Boolean(_latestSummary?.primary_sources?.export);
+  $("flat_export_rate").required = usesExport;
+  $("flat_export_rate").closest("label").classList.toggle("hidden", !usesExport);
+  $("costs-plan-desc").textContent = t("costs.plan_desc_" + $("tariff_plan").value);
+}
+
+function pilotReason(data) {
+  const selection = data.selection_issues || {};
+  const state = data.availability?.state;
+  if (state === "stale") return "stale";
+  if (selection.import || selection.export) return selection.import || selection.export;
+  if (state !== "fresh") return state || "unavailable";
+  if (data.tomorrow_forecast?.total_p50_kwh == null) return "insufficient_history";
+  return data.monthly_bill?.status || "no_forecast";
+}
+
+function renderPilot(data) {
+  const prefs = _latestSettings || {};
+  const selected = data.primary_sources || {};
+  const availability = data.availability || {};
+  const state = availability.state || "unavailable";
+  const reason = pilotReason(data);
+  const meter = selected.import || prefs.meters?.import || t("pilot.import");
+  const time = iso => formatLocalTime(iso, data.time_zone || "UTC", getLang());
+  $("meter-status").textContent = t("pilot.status", { meter, state: t("pilot." + state) });
+  $("meter-time").textContent = t("pilot.times", {
+    last: time(availability.last_success), measured: time(availability.latest_measurement),
+  });
+  $("pilot-reason").textContent = t("pilot." + reason);
+  const next = reason === "stale" ? "refresh" :
+    reason === "estimated" || reason === "tariff_unconfirmed" ? "costs" : "sources";
+  $("pilot-next").dataset.next = next;
+  $("pilot-next").textContent = next === "refresh" ? $("refresh-btn").textContent : t("nav." + next);
+  $("meters-current").textContent = [
+    t(prefs.meters ? "pilot.selected" : "pilot.detected"),
+    prefs.meters?.import || selected.import, prefs.meters?.export || selected.export,
+    ...Object.values(data.selection_issues || {}).map(code => t("pilot." + code)),
+  ].filter(Boolean).join(" · ");
+  const list = $("meter-options");
+  list.replaceChildren();
+  for (const role of ["import", "export"]) {
+    const select = $("grid-" + role);
+    const chosen = (prefs.meters || selected)[role];
+    select.replaceChildren(new Option(t(role === "import" ? "pilot.choose" : "pilot.no_export"), ""));
+    for (const s of (data.sources || []).filter(item => item.role === role)) {
+      const problem = s.issue || (s.excluded_duplicate ? "duplicate" : null);
+      const note = t("pilot." + (problem || s.state || "missing"));
+      const origin = t(s.provenance === "ha_energy_panel" ? "sources.prov_energy_panel" : "sources.prov_ha_label");
+      const label = s.entity_id + " · " + (s.unit || "—") + " · " + origin;
+      const option = new Option(label, s.entity_id);
+      option.disabled = Boolean(problem);
+      option.selected = !problem && s.entity_id === chosen;
+      select.add(option);
+      const gaps = t("pilot.gaps", { hours: s.quality?.real_gap_hours });
+      list.append(el("li", [t("pilot." + role), label, note, gaps].join(" · "), problem ? "bad" : ""));
     }
-    renderAll();
-  } catch (err) {
-    const box = $("error-banner");
-    box.classList.remove("hidden");
-    box.textContent = t("app.error_refresh", { msg: err.message || err });
-  } finally {
-    btn.disabled = false;
   }
+  $("meters-form").querySelector("button[type=submit]").disabled = !$("grid-import").querySelector("option:not(:disabled):not([value=''])");
+  $("reset-meters").disabled = !prefs.meters;
+  const tariff = prefs.tariff || prefs.addon_config || {};
+  $("tariff_plan").options[0].textContent = t("pilot.constant");
+  $("tariff_plan").value = tariff.tariff_plan || "flat";
+  $("tariff_currency").value = tariff.tariff_currency || data.currency_hint || "";
+  for (const key of rateFields) $(key).value = tariff[key] ?? "";
+  $("reset-tariff").disabled = !prefs.tariff;
+  const b = data.monthly_bill || {};
+  $("tariff-status").textContent = t(b.confirmed ? "pilot.selected" : "pilot.tariff_unconfirmed");
+  updateRateFields();
+  const explanation = [t("pilot." + (b.status === "estimated" ? "estimated" : reason))];
+  if (b.closed_hours != null) {
+    explanation.push(t("pilot.coverage", { hours: b.closed_hours, missing: b.past_gap_hours, out: b.export_gap_hours }));
+    explanation.push(t("pilot." + b.export_assumption));
+  }
+  if (b.projected_month_bill != null) {
+    explanation.push(t(b.export_credit == null ? "pilot.import_bill" : "pilot.net", {
+      gross: fmt(b.gross_import_cost), credit: fmt(b.export_credit), fixed: fmt(b.fixed_charge),
+      total: fmt(b.projected_month_bill), cur: b.currency,
+      rounding: b.rounding_adjustment ? t("pilot.rounding", { value: fmtSigned(b.rounding_adjustment) }) : "",
+    }));
+  }
+  $("cost-explanation").textContent = explanation.join(" ");
+  const issued = data.issued_accuracy || {};
+  $("issued-evidence").textContent = t("pilot.issued", {
+    days: issued.count ?? 0, wape: fmt(issued.wape_pct, 2, "%"), bias: fmtSigned(issued.bias_pct, 2, "%"),
+  });
+}
+
+function feedback(key, ok) {
+  const banner = $("pilot-feedback");
+  banner.className = "banner " + (ok ? "banner-ok" : "banner-warn");
+  banner.textContent = t("pilot." + key);
+}
+
+let busy = false;
+function setBusy(value) {
+  busy = value;
+  for (const btn of document.querySelectorAll(".pilot-form button, .topbar button, .lang-option, #pilot-next")) {
+    if (value) btn.dataset.wasDisabled = String(btn.disabled);
+    btn.disabled = value || btn.dataset.wasDisabled === "true";
+  }
+}
+
+async function recalculate(edit = null) {
+  if (busy) return;
+  setBusy(true);
+  $("pilot-feedback").classList.add("hidden");
+  let saved = false;
+  try {
+    if (edit) {
+      const result = await fetch("./api/settings", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...edit, revision: _latestSettings?.revision }),
+      });
+      if (!result.ok) throw Error("settings");
+      _latestSettings = await result.json();
+      saved = true;
+      _latestHistory = [];
+      _latestSummary = { is_demo: _latestSummary?.is_demo, availability: { state: "unavailable" } };
+      renderAll();
+    }
+    const response = await fetch("./api/mvp/refresh", { method: "POST" });
+    const data = await response.json();
+    if (!response.ok) {
+      if (data.snapshot) _latestSummary = data.snapshot;
+      throw Error("offline");
+    }
+    _latestSummary = data;
+    _latestHistory = data.accuracy_history || [];
+    if (saved) feedback("saved", true);
+  } catch {
+    if (edit && !saved) {
+      feedback("invalid_settings", false);
+      return;
+    }
+    const old = _latestSummary || {};
+    _latestSummary = {
+      ...old, availability: { ...old.availability, state: "stale" },
+      tomorrow_forecast: {}, monthly_bill: {}, autonomy: { ...old.autonomy, readiness_gates: [] },
+    };
+    feedback(saved ? "saved_offline" : "offline", false);
+  } finally {
+    setBusy(false);
+    if (!edit || saved) renderAll();
+  }
+}
+
+$("pilot-next").addEventListener("click", () => {
+  const next = $("pilot-next").dataset.next;
+  if (next === "refresh") recalculate();
+  else setActiveView(next);
 });
+$("tariff_plan").addEventListener("change", updateRateFields);
+$("meters-form").addEventListener("submit", event => {
+  event.preventDefault();
+  recalculate({ meters: { import: $("grid-import").value, export: $("grid-export").value || null } });
+});
+$("tariff-form").addEventListener("submit", event => {
+  event.preventDefault();
+  const tariff = { tariff_currency: $("tariff_currency").value.trim().toUpperCase(), tariff_plan: $("tariff_plan").value };
+  for (const key of rateFields) {
+    tariff[key] = $(key).required ? $(key).value.trim().replace(",", ".") : null;
+  }
+  recalculate({ tariff });
+});
+for (const key of ["meters", "tariff"]) {
+  $("reset-" + key).addEventListener("click", () => recalculate({ [key]: null }));
+}
+
+$("refresh-btn").addEventListener("click", () => recalculate());
 
 loadInitial();

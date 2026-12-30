@@ -653,3 +653,66 @@ th {
     font-size: 21px;
   }
 }
+
+
+.pilot-form, .pilot-summary {
+  display: grid;
+  gap: 12px;
+  overflow-wrap: anywhere;
+}
+.pilot-form p, .pilot-summary p {
+  margin: 0;
+  line-height: 1.5;
+}
+.pilot-summary {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+}
+.pilot-fields {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(min(224px, 100%), 1fr));
+}
+.pilot-fields label {
+  min-width: 0;
+  display: grid;
+  align-content: end;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.pilot-fields input, .pilot-fields select {
+  font: inherit;
+  color: var(--ehx-text-primary);
+  background: var(--ehx-card-background);
+  border: 1px solid var(--ehx-border);
+  border-radius: 8px;
+  padding: 8px;
+  min-height: 42px;
+  min-width: 0;
+  width: 100%;
+}
+.pilot-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.meter-options {
+  padding: 0;
+  margin: 0;
+  list-style: none;
+  line-height: 1.6;
+  font-size: 13px;
+}
+.meter-options li {
+  border-top: 1px solid var(--ehx-border);
+  padding: 6px 0;
+}
+@media (min-width: 901px) and (max-width: 1260px) {
+  .grid-kpi { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 650px) {
+  .pilot-summary { grid-template-columns: minmax(0, 1fr); }
+  .pilot-actions button { width: 100%; min-height: 44px; }
+  .pilot-fields input, .pilot-fields select { font-size: 16px; }
+}

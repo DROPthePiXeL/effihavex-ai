@@ -57,7 +57,7 @@ def _build_contiguous_hours(start: datetime, end: datetime) -> list[TimeInterval
 def build_tariff_profile(config: AddonConfig, tz_name: str) -> TariffProfile:
     """Build an ``ehx_core.tariff_profiles.TariffProfile`` for the configured plan."""
     peak_src = PriceSource(PriceSourceMode.MANUAL, config.flat_import_rate)
-    off_peak_src = PriceSource(PriceSourceMode.MANUAL, config.off_peak_import_rate)
+    off_peak_src = PriceSource(PriceSourceMode.MANUAL, config.off_peak_import_rate) if config.tariff_plan in ("G12", "G12w") else None
     export_src = PriceSource(PriceSourceMode.MANUAL, config.flat_export_rate)
     safe_tz = tz_name or "UTC"
     # Verify ZoneInfo compatibility for TariffCalendar fallback.
@@ -204,6 +204,14 @@ def annotate_tomorrow_tariffs(
     config: AddonConfig,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """Enrich tomorrow's 24h forecast with tariff zones, rates, costs and highlights."""
+    if not config.tariff_confirmed or not tomorrow_hourly or any(
+        item.get("p50_kwh") is None or not isfinite(item["p50_kwh"]) or item["p50_kwh"] < 0
+        for item in tomorrow_hourly
+    ):
+        return [dict(row) for row in tomorrow_hourly], {
+            "tomorrow_estimated_cost": None, "tomorrow_all_rates_equal": False,
+            "tomorrow_cheapest_hours": [], "tomorrow_expensive_hours": [],
+        }
     profile = build_tariff_profile(config, getattr(zone, "key", None) or "UTC")
     holiday_cache: dict[int, frozenset[Any]] = {}
     enriched: list[dict[str, Any]] = []
@@ -215,15 +223,9 @@ def annotate_tomorrow_tariffs(
 
     for item in tomorrow_hourly:
         row = dict(item)
-        start_raw = row.get("start")
-        if isinstance(start_raw, str):
-            slot_dt = datetime.fromisoformat(start_raw.replace("Z", "+00:00"))
-        else:
-            slot_dt = datetime.now(UTC)
+        slot_dt = datetime.fromisoformat(row["start"])
         info = resolve_hour_tariff(slot_dt, zone, profile, config, holiday_cache=holiday_cache)
-        p50 = Decimal(str(row.get("p50_kwh") or 0.0))
-        if not p50.is_finite() or p50 < _ZERO:
-            p50 = _ZERO
+        p50 = Decimal(str(row["p50_kwh"]))
         imp_rate: Decimal = info["import_rate"]
         exp_rate: Decimal = info["export_rate"]
         est_cost = p50 * imp_rate
@@ -244,13 +246,9 @@ def annotate_tomorrow_tariffs(
         enriched.append(row)
 
     all_equal = len(rates_seen) <= 1
-    if enriched:
-        if all_equal:
-            cheapest_sorted = sorted(enriched, key=lambda r: (float(r.get("p50_kwh") or 0.0), r.get("local_hour", "")))
-            expensive_sorted = sorted(enriched, key=lambda r: (-float(r.get("p50_kwh") or 0.0), r.get("local_hour", "")))
-        else:
-            cheapest_sorted = sorted(enriched, key=lambda r: (float(r["import_rate"]), float(r.get("p50_kwh") or 0.0), r.get("local_hour", "")))
-            expensive_sorted = sorted(enriched, key=lambda r: (-float(r["import_rate"]), -float(r.get("p50_kwh") or 0.0), r.get("local_hour", "")))
+    if enriched and not all_equal:
+        cheapest_sorted = sorted(enriched, key=lambda r: (r["import_rate"], r["local_hour"]))
+        expensive_sorted = sorted(enriched, key=lambda r: (-r["import_rate"], r["local_hour"]))
         cheapest_hours = [
             {"local_hour": r.get("local_hour"), "import_rate": r["import_rate"], "tariff_zone": r["tariff_zone"], "p50_kwh": r.get("p50_kwh")}
             for r in cheapest_sorted[:3]
@@ -285,162 +283,132 @@ def estimate_monthly_bill_tariffs(
     tomorrow_hourly: Sequence[Mapping[str, Any]],
     tomorrow_kwh_p50: float | None,
 ) -> dict[str, Any]:
-    """Settle MTD measured + remaining forecasted hours via ``ehx_core.tariffs.settle``."""
-    today = as_utc(now_utc).astimezone(zone).date()
-    days_in_month = calendar.monthrange(today.year, today.month)[1]
-    month_start_date = today.replace(day=1)
-    month_end_date = today.replace(day=days_in_month)
-    month_start = local_day(month_start_date, zone).start
-    month_end = local_day(month_end_date, zone).end
-    today_start = local_day(today, zone).start
+    """Closed UTC intervals up to cutoff, then repeat tomorrow's local-hour profile.
 
-    tz_name = getattr(zone, "key", None) or "UTC"
-    profile = build_tariff_profile(config, tz_name)
-    holiday_cache: dict[int, frozenset[Any]] = {}
+    A gap leaves the observed subtotal available, but disqualifies settlement.
+    No export is projected. A repeated autumn hour uses the mean for that
+    clock hour. A missing spring hour cannot silently become zero.
+    """
+    cutoff = as_utc(now_utc).replace(minute=0, second=0, microsecond=0)
+    today = cutoff.astimezone(zone).date()
+    first = today.replace(day=1)
+    last = today.replace(day=calendar.monthrange(today.year, today.month)[1])
+    start, end = local_day(first, zone).start, local_day(last, zone).end
+    billing = TimeInterval(start, end)
+    profile = build_tariff_profile(config, zone.key) if config.tariff_confirmed else None
+    hourly, meta = annotate_tomorrow_tariffs(tomorrow_hourly, zone, config)
+    shape: dict[int, list[Decimal]] = {}
+    if tomorrow_kwh_p50 is not None:
+        for row in hourly:
+            value = row.get("p50_kwh")
+            if value is not None and isfinite(value) and value >= 0:
+                hour = datetime.fromisoformat(row["start"]).astimezone(zone).hour
+                shape.setdefault(hour, []).append(Decimal(str(value)))
 
-    # Track measured days before today.
-    measured_days: list[float] = []
-    cur_date = month_start_date
-    while cur_date < today:
-        win = local_day(cur_date, zone)
-        day_imp = 0.0
-        day_valid = 0
-        for iv in _build_contiguous_hours(win.start, win.end):
-            v = import_deltas.get(int(iv.start.timestamp()))
-            if v is not None and isfinite(v) and v >= 0:
-                day_imp += float(v)
-                day_valid += 1
-        if day_valid > 0:
-            measured_days.append(day_imp)
-        cur_date += timedelta(days=1)
+    def amount(value: float | None) -> Decimal | None:
+        if value is None or not isfinite(value) or value < 0:
+            return None
+        return Decimal(str(round(value, 6)))
 
-    daily_fallback = (
-        Decimal(str(round(tomorrow_kwh_p50, 4)))
-        if (tomorrow_kwh_p50 is not None and tomorrow_kwh_p50 > 0)
-        else (Decimal(str(round(sum(measured_days) / len(measured_days), 4))) if measured_days else _ZERO)
-    )
-    # Build hourly shape from tomorrow's forecast (keyed by local hour 0..23).
-    hourly_shape: dict[int, Decimal] = {}
-    for row in tomorrow_hourly:
-        lh = str(row.get("local_hour", ""))
-        if ":" in lh:
-            try:
-                hr = int(lh.split(":", 1)[0])
-                p50 = Decimal(str(row.get("p50_kwh") or 0.0))
-                if 0 <= hr <= 23 and p50.is_finite() and p50 >= _ZERO:
-                    hourly_shape[hr] = p50
-            except (ValueError, ArithmeticError):
-                pass
-    uniform_hour = (daily_fallback / Decimal(24)).quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP)
-
-    intervals = _build_contiguous_hours(month_start, month_end)
-    price_windows: list[PriceWindow] = []
-    energy_rows: list[GridEnergy] = []
-
-    mtd_import_kwh = _ZERO
-    mtd_export_kwh = _ZERO
-    mtd_import_cost = _ZERO
-    mtd_export_credit = _ZERO
-    rem_import_kwh = _ZERO
-    rem_import_cost = _ZERO
-
-    zone_kwh: dict[str, Decimal] = {"flat": _ZERO, "peak": _ZERO, "off_peak": _ZERO}
-    zone_cost: dict[str, Decimal] = {"flat": _ZERO, "peak": _ZERO, "off_peak": _ZERO}
-    holidays_in_month: set[str] = set()
-
-    for iv in intervals:
+    observed = exported = projected = _ZERO
+    gross_past = credit = future_cost = _ZERO
+    missing_in = missing_out = missing_future = past_hours = 0
+    holiday_cache = {}
+    holidays = set()
+    windows, rows = [], []
+    zone_kwh = dict.fromkeys(("flat", "peak", "off_peak"), _ZERO)
+    zone_cost = zone_kwh.copy()
+    for iv in _build_contiguous_hours(start, end):
         ts = int(iv.start.timestamp())
-        local_dt = iv.start.astimezone(zone)
-        info = resolve_hour_tariff(iv.start, zone, profile, config, holiday_cache=holiday_cache)
-        imp_rate: Decimal = info["import_rate"]
-        exp_rate: Decimal = info["export_rate"]
-        z_code: str = info["zone"]
-        if info["is_holiday"]:
-            holidays_in_month.add(local_dt.date().isoformat())
-
-        price_windows.append(PriceWindow(iv, imp_rate, exp_rate))
-
-        if iv.start < today_start:
-            raw_imp = import_deltas.get(ts)
-            imp_val = Decimal(str(round(float(raw_imp), 6))) if (raw_imp is not None and isfinite(raw_imp) and raw_imp >= 0) else _ZERO
-            raw_exp = export_deltas.get(ts) if export_deltas is not None else None
-            exp_val = Decimal(str(round(float(raw_exp), 6))) if (raw_exp is not None and isfinite(raw_exp) and raw_exp >= 0) else _ZERO
-            mtd_import_kwh += imp_val
-            mtd_export_kwh += exp_val
-            mtd_import_cost += imp_val * imp_rate
-            mtd_export_credit += exp_val * exp_rate
+        local = iv.start.astimezone(zone)
+        past = iv.end <= cutoff
+        if past:
+            past_hours += 1
+            imp = amount(import_deltas.get(ts))
+            exp = amount(export_deltas.get(ts)) if export_deltas is not None else _ZERO
+            if imp is None:
+                missing_in += 1
+            else:
+                observed += imp
+            if exp is None:
+                missing_out += 1
+            else:
+                exported += exp
         else:
-            imp_val = hourly_shape.get(local_dt.hour, uniform_hour)
-            exp_val = _ZERO
-            rem_import_kwh += imp_val
-            rem_import_cost += imp_val * imp_rate
+            samples = shape.get(local.hour)
+            imp = sum(samples, _ZERO) / len(samples) if samples else None
+            exp = _ZERO
+            if imp is None:
+                missing_future += 1
+            else:
+                projected += imp
+        if profile is None:
+            continue
+        info = resolve_hour_tariff(iv.start, zone, profile, config, holiday_cache=holiday_cache)
+        if info["is_holiday"]:
+            holidays.add(local.date().isoformat())
+        rate, export_rate = info["import_rate"], info["export_rate"]
+        if imp is not None:
+            if past:
+                gross_past += imp * rate
+            else:
+                future_cost += imp * rate
+            zone_kwh[info["zone"]] += imp
+            zone_cost[info["zone"]] += imp * rate
+        if exp is not None:
+            credit += exp * export_rate
+        if imp is not None and exp is not None:
+            windows.append(PriceWindow(iv, rate, export_rate))
+            rows.append(GridEnergy(iv, imp, exp))
 
-        energy_rows.append(GridEnergy(iv, imp_val, exp_val))
-        zone_kwh[z_code] += imp_val
-        zone_cost[z_code] += imp_val * imp_rate
-
-    billing = TimeInterval(month_start, month_end)
+    valid_past = missing_in == missing_out == 0
+    total = observed + projected
+    result = {
+        "month": today.strftime("%Y-%m"), "currency": config.tariff_currency,
+        "tariff_plan": config.tariff_plan, "confirmed": config.tariff_confirmed,
+        "days_elapsed": today.day - 1, "days_remaining": (last - today).days + 1,
+        "closed_hours": past_hours, "past_gap_hours": missing_in, "export_gap_hours": missing_out,
+        "projection_gap_hours": missing_future, "through": cutoff.isoformat(),
+        "month_to_date_kwh": _q2(observed) if past_hours > missing_in else None,
+        "month_to_date_export_kwh": _q2(exported) if export_deltas is not None and past_hours > missing_out else None,
+        "month_to_date_cost": _q2(gross_past - credit) if profile and valid_past and past_hours else None,
+        "remaining_predicted_kwh": None if missing_future else _q2(projected),
+        "remaining_predicted_cost": _q2(future_cost) if profile and not missing_future else None,
+        "projected_month_kwh": None if missing_future or missing_in else _q2(total),
+        "import_rate": float(config.flat_import_rate) if profile else None,
+        "off_peak_import_rate": float(config.off_peak_import_rate) if profile and config.tariff_plan in ("G12", "G12w") else None,
+        "export_rate": float(config.flat_export_rate) if profile else None,
+        "fixed_charge": _q2(config.monthly_fixed_charge) if profile else None,
+        "export_credit": _q2(credit) if profile and not missing_out and export_deltas is not None and past_hours else None,
+        "export_assumption": "past_only" if export_deltas is not None else "import_only",
+        "variable_cost": None, "projected_month_bill": None, "zones": {},
+        "holidays_in_month": sorted(holidays), **meta,
+    }
+    if not profile:
+        return {**result, "status": "tariff_unconfirmed"}
+    if not valid_past or missing_future:
+        return {**result, "status": "past_gaps" if not valid_past else "no_forecast"}
     schedule = TariffSchedule(
-        tariff_id=f"addon_{config.tariff_plan.lower()}_tariff",
-        revision="mvp-2",
-        published_at=month_start,
-        currency=config.tariff_currency,
-        windows=tuple(price_windows),
-        source=f"addon_config:{config.tariff_plan}",
+        tariff_id=f"addon_{config.tariff_plan.lower()}_tariff", revision="mvp-3",
+        published_at=start, currency=config.tariff_currency, windows=tuple(windows),
+        source="local_confirmed",
     )
     rule = SettlementRule(
-        rule_id=f"addon_{config.tariff_plan.lower()}_rule",
-        revision="mvp-2",
-        effective=billing,
-        currency=config.tariff_currency,
-        fixed_charge=config.monthly_fixed_charge,
+        rule_id="addon_month", revision="mvp-3", effective=billing,
+        currency=config.tariff_currency, fixed_charge=config.monthly_fixed_charge,
     )
-    settlement = settle(
-        schedule,
-        rule,
-        billing,
-        tuple(energy_rows),
-        as_of=max(month_start, as_utc(now_utc)),
-    )
-
-    projected_kwh = mtd_import_kwh + rem_import_kwh
-    variable_cost = settlement.import_cost - settlement.export_credit
-    mtd_net_cost = mtd_import_cost - mtd_export_credit
-    zones_payload: dict[str, dict[str, float]] = {}
-    for z_key in ("flat", "peak", "off_peak"):
-        zk = zone_kwh[z_key]
-        zc = zone_cost[z_key]
-        share = float((zk / projected_kwh * Decimal(100)).quantize(_TWO_PLACES, rounding=ROUND_HALF_UP)) if projected_kwh > _ZERO else 0.0
-        zones_payload[z_key] = {
-            "kwh": _q2(zk),
-            "cost": _q2(zc),
-            "share_pct": share,
-        }
-
-    _, tomorrow_meta = annotate_tomorrow_tariffs(tomorrow_hourly, zone, config)
-    remaining_days = max(0, (month_end_date - today).days + 1)
-
+    settlement = settle(schedule, rule, billing, tuple(rows), as_of=cutoff)
+    # The engine rounds the final invoice only once. Show any cent difference
+    # from independently rounded components rather than changing the credit.
+    shown = (Decimal(str(_q2(settlement.import_cost))) - Decimal(str(_q2(settlement.export_credit)))
+             + Decimal(str(result["fixed_charge"])))
     return {
-        "month": today.strftime("%Y-%m"),
-        "currency": config.tariff_currency,
-        "tariff_plan": config.tariff_plan,
-        "days_elapsed": len(measured_days),
-        "days_remaining": remaining_days,
-        "month_to_date_kwh": _q2(mtd_import_kwh),
-        "month_to_date_export_kwh": _q2(mtd_export_kwh),
-        "month_to_date_cost": _q2(mtd_net_cost),
-        "remaining_predicted_kwh": _q2(rem_import_kwh),
-        "remaining_predicted_cost": _q2(rem_import_cost),
-        "projected_month_kwh": _q2(projected_kwh),
-        "import_rate": float(config.flat_import_rate),
-        "off_peak_import_rate": float(config.off_peak_import_rate) if config.tariff_plan in ("G12", "G12w") else None,
-        "export_rate": float(config.flat_export_rate),
-        "variable_cost": _q2(variable_cost),
-        "fixed_charge": _q2(config.monthly_fixed_charge),
-        "export_credit": _q2(settlement.export_credit),
+        "rounding_adjustment": _q2(settlement.amount_due - shown),
+        **result, "status": "estimated", "calculation_engine": "ehx_core.tariffs.settle (Decimal)",
+        "gross_import_cost": _q2(settlement.import_cost),
+        "variable_cost": _q2(settlement.import_cost - settlement.export_credit),
         "projected_month_bill": float(settlement.amount_due),
-        "zones": zones_payload,
-        "holidays_in_month": sorted(holidays_in_month),
-        "calculation_engine": "ehx_core.tariffs.settle (Decimal)",
-        **tomorrow_meta,
+        "zones": {code: {"kwh": _q2(kwh), "cost": _q2(zone_cost[code]),
+                         "share_pct": _q2(kwh * 100 / total) if total else None}
+                  for code, kwh in zone_kwh.items()},
     }

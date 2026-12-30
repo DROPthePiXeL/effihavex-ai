@@ -2,6 +2,22 @@
   "schema_version": "1.0.0",
   "requirements": [
     {
+      "req_id": "ADDON-P0-A",
+      "package": "P0-A",
+      "module": "standalone_haos_addon",
+      "description": "L0 preflight, units and role conflicts, data availability, time-aligned backtests, immutable issued forecasts, confirmed tariff settlement",
+      "status": "software_tested",
+      "verification": "tests/test_p0_inputs.py + tests/test_p0_accuracy.py + tests/test_p0_store.py + tests/test_p0_pilot.py. Zero transport on denial, 966/210/0 gapped samples, 30 preserved issues from 1470 cycles, 1199.79 minus 1.68 equals 1198.11."
+    },
+    {
+      "req_id": "ADDON-P0-B",
+      "package": "P0-B",
+      "module": "standalone_haos_addon",
+      "description": "Local meter and tariff confirmation, reset, invalidation, language persistence, restart and stale state in the existing Ingress UI",
+      "status": "software_tested",
+      "verification": "tests/test_haos_addon_mvp.py + tests/test_p0_pilot.py and synthetic Chrome 159 DOM checks at 1440/390 px. P0 A+B combined 61 passed offline, 64 vendored modules matched. HAOS and N100 field verification pending."
+    },
+    {
       "req_id": "REQ-INV-01",
       "package": "P01",
       "module": "canonical_home_model",

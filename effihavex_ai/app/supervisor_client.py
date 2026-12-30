@@ -8,14 +8,13 @@ and tests; live ``supervisor`` mode never falls back to demo data silently.
 from __future__ import annotations
 
 import base64
-from collections.abc import Iterable
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from hashlib import sha1
 import json
-from math import pi, sin
+from math import isfinite, pi, sin
 import os
-from pathlib import Path
 import re
 import socket
 import ssl
@@ -34,12 +33,16 @@ ALLOWED_REST_PATTERNS = (
     re.compile(r"^/states/[a-z0-9_]+\.[a-z0-9_]+$"),
 )
 
-ALLOWED_WS_COMMANDS = frozenset({
-    "energy/get_prefs",
-    "config/entity_registry/list",
-    "config/label_registry/list",
-    "recorder/statistics_during_period",
-})
+# Only the argument shapes used by this reader. The envelope (id, type,
+# authentication) is constructed exclusively by the adapter.
+_WS_FIELDS = {
+    "energy/get_prefs": frozenset(),
+    "config/entity_registry/list": frozenset(),
+    "config/label_registry/list": frozenset(),
+    "recorder/get_statistics_metadata": frozenset({"statistic_ids"}),
+    "recorder/statistics_during_period": frozenset({"statistic_ids", "start_time", "end_time", "period", "types"}),
+}
+ALLOWED_WS_COMMANDS = frozenset(_WS_FIELDS)
 
 _WS_MAGIC = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 _MAX_CHUNK_DAYS = 14
@@ -62,6 +65,7 @@ class HaDataSource(Protocol):
     def get_energy_prefs(self) -> dict[str, Any]: ...
     def get_label_registry(self) -> list[dict[str, Any]]: ...
     def get_entity_registry(self) -> list[dict[str, Any]]: ...
+    def get_statistics_metadata(self, statistic_ids: list[str]) -> dict[str, dict[str, Any]]: ...
     def get_hourly_statistics(
         self,
         statistic_ids: list[str],
@@ -71,16 +75,41 @@ class HaDataSource(Protocol):
 
 
 def assert_rest_allowed(path: str) -> str:
-    clean = "/" + path.lstrip("/")
-    if not any(pattern.match(clean) for pattern in ALLOWED_REST_PATTERNS):
-        raise ReadOnlyViolationError(f"REST path forbidden in L0 read-only mode: {clean}")
+    clean = "/" + path.removeprefix("/") if type(path) is str else ""
+    if not any(pattern.fullmatch(clean) for pattern in ALLOWED_REST_PATTERNS):
+        raise ReadOnlyViolationError("REST path forbidden in L0 read-only mode")
     return clean
 
 
 def assert_ws_command_allowed(command_type: str) -> str:
-    if command_type not in ALLOWED_WS_COMMANDS:
-        raise ReadOnlyViolationError(f"WebSocket command forbidden in L0 read-only mode: {command_type}")
+    if type(command_type) is not str or command_type not in ALLOWED_WS_COMMANDS:
+        raise ReadOnlyViolationError("WebSocket command forbidden in L0 read-only mode")
     return command_type
+
+
+def _final_ws_request(index: int, command: tuple[str, dict[str, Any]]) -> dict[str, Any]:
+    """Freeze and check the complete outbound payload before opening a socket."""
+    if not isinstance(command, tuple) or len(command) != 2 or type(command[1]) is not dict:
+        raise ReadOnlyViolationError("Invalid L0 request")
+    name = assert_ws_command_allowed(command[0])
+    fields = command[1].copy()
+    if fields.keys() != _WS_FIELDS[name]:
+        raise ReadOnlyViolationError("Unsupported L0 request fields")
+    for field, value in fields.items():
+        if field in ("statistic_ids", "types"):
+            if type(value) is not list:
+                raise ReadOnlyViolationError("Invalid L0 list")
+            values = value.copy()
+            if not values or any(type(v) is not str or not v.strip() for v in values):
+                raise ReadOnlyViolationError("Invalid L0 list items")
+            fields[field] = values
+        elif type(value) is not str or not value:
+            raise ReadOnlyViolationError("Invalid L0 parameter")
+    if name == "recorder/statistics_during_period" and (
+        fields["period"] != "hour" or not set(fields["types"]) <= {"sum", "state", "mean"}
+    ):
+        raise ReadOnlyViolationError("Unsupported L0 statistics query")
+    return {**fields, "id": index, "type": name}
 
 
 def chunk_time_range(start: datetime, end: datetime, *, max_days: int = _MAX_CHUNK_DAYS) -> list[tuple[datetime, datetime]]:
@@ -96,6 +125,14 @@ def chunk_time_range(start: datetime, end: datetime, *, max_days: int = _MAX_CHU
         chunks.append((cur, nxt))
         cur = nxt
     return chunks
+
+
+def _epoch_seconds(value: Any) -> float:
+    """Recorder fields may be epoch milliseconds or already in UTC seconds."""
+    stamp = float(value)
+    if not isfinite(stamp):
+        raise ValueError("Invalid statistic time")
+    return stamp / 1000.0 if stamp >= 1e12 else stamp
 
 
 class _MinimalWebSocket:
@@ -242,6 +279,7 @@ class SupervisorHaClient:
         timeout_s: float = 15.0,
         rest_opener: Any = None,
         ws_factory: Any = None,
+        on_denial: Callable[[], None] | None = None,
     ) -> None:
         self._token = token if token is not None else os.environ.get("SUPERVISOR_TOKEN", "")
         if not self._token:
@@ -251,9 +289,15 @@ class SupervisorHaClient:
         self._timeout_s = timeout_s
         self._rest_opener = rest_opener or urlopen
         self._ws_factory = ws_factory or (lambda url: _MinimalWebSocket(url, timeout_s=timeout_s))
+        self._on_denial = on_denial
 
     def rest_get(self, path: str) -> Any:
-        safe_path = assert_rest_allowed(path)
+        try:
+            safe_path = assert_rest_allowed(path)
+        except ReadOnlyViolationError:
+            if self._on_denial:
+                self._on_denial()
+            raise
         req = Request(
             f"{self._rest_base}{safe_path}",
             method="GET",
@@ -269,28 +313,17 @@ class SupervisorHaClient:
             raise SupervisorApiError(f"Supervisor REST GET {safe_path} failed: {exc}") from exc
 
     def ws_call(self, command_type: str, **kwargs: Any) -> Any:
-        safe_cmd = assert_ws_command_allowed(command_type)
-        with self._ws_factory(self._ws_url) as ws:
-            hello = ws.recv_json()
-            if hello.get("type") != "auth_required":
-                raise SupervisorApiError(f"Unexpected WS greeting: {hello.get('type')}")
-            ws.send_json({"type": "auth", "access_token": self._token})
-            auth_res = ws.recv_json()
-            if auth_res.get("type") != "auth_ok":
-                raise SupervisorApiError(f"Supervisor WS auth failed: {auth_res.get('message', auth_res.get('type'))}")
-            payload: dict[str, Any] = {"id": 1, "type": safe_cmd, **kwargs}
-            ws.send_json(payload)
-            reply = ws.recv_json()
-            if not reply.get("success", False):
-                err = reply.get("error") or {}
-                raise SupervisorApiError(f"WS command {safe_cmd} failed: {err.get('message', err)}")
-            return reply.get("result")
+        return self.ws_call_batch([(command_type, kwargs)])[0]
 
     def ws_call_batch(self, commands: list[tuple[str, dict[str, Any]]]) -> list[Any]:
         """Run several allowlisted read-only WS commands over a single socket."""
-        for cmd, _ in commands:
-            assert_ws_command_allowed(cmd)
-        if not commands:
+        try:
+            payloads = [_final_ws_request(i, cmd) for i, cmd in enumerate(commands, start=1)]
+        except ReadOnlyViolationError:
+            if self._on_denial:
+                self._on_denial()  # One redacted count per blocked request or batch.
+            raise
+        if not payloads:
             return []
         with self._ws_factory(self._ws_url) as ws:
             hello = ws.recv_json()
@@ -301,12 +334,12 @@ class SupervisorHaClient:
             if auth_res.get("type") != "auth_ok":
                 raise SupervisorApiError(f"Supervisor WS auth failed: {auth_res.get('message', auth_res.get('type'))}")
             results: list[Any] = []
-            for idx, (cmd, kwargs) in enumerate(commands, start=1):
-                ws.send_json({"id": idx, "type": cmd, **kwargs})
+            for payload in payloads:
+                ws.send_json(payload)
                 reply = ws.recv_json()
                 if not reply.get("success", False):
                     err = reply.get("error") or {}
-                    raise SupervisorApiError(f"WS command {cmd} failed: {err.get('message', err)}")
+                    raise SupervisorApiError(f"WS command {payload['type']} failed: {err.get('message', err)}")
                 results.append(reply.get("result"))
             return results
 
@@ -325,6 +358,16 @@ class SupervisorHaClient:
     def get_entity_registry(self) -> list[dict[str, Any]]:
         res = self.ws_call("config/entity_registry/list")
         return res if isinstance(res, list) else []
+
+    def get_statistics_metadata(self, statistic_ids: list[str]) -> dict[str, dict[str, Any]]:
+        requested = {s for s in statistic_ids if isinstance(s, str) and s.strip()}
+        if not requested:
+            return {}
+        rows = self.ws_call("recorder/get_statistics_metadata", statistic_ids=sorted(requested))
+        if not isinstance(rows, list):
+            return {}
+        return {r["statistic_id"]: r for r in rows if isinstance(r, dict)
+                and isinstance(r.get("statistic_id"), str) and r["statistic_id"] in requested}
 
     def get_hourly_statistics(
         self,
@@ -356,17 +399,18 @@ class SupervisorHaClient:
             if not isinstance(batch, dict):
                 continue
             for sid, rows in batch.items():
-                if not isinstance(rows, list):
+                if sid not in merged or not isinstance(rows, list):
                     continue
-                target = merged.setdefault(sid, {})
                 for row in rows:
-                    if isinstance(row, dict) and "start" in row:
-                        ts = float(row["start"])
-                        # Normalize millisecond timestamps if HA sends ms.
-                        if ts > 1e12:
-                            ts /= 1000.0
-                            row = {**row, "start": ts, "end": float(row.get("end", ts * 1000.0 + 3_600_000.0)) / 1000.0}
-                        target[ts] = row
+                    if not isinstance(row, dict) or "start" not in row:
+                        continue
+                    try:
+                        ts = _epoch_seconds(row["start"])
+                        stop = _epoch_seconds(row["end"]) if "end" in row else ts + 3600
+                    except (TypeError, ValueError, OverflowError):
+                        continue
+                    if stop - ts == 3600:
+                        merged[sid][ts] = {**row, "start": ts, "end": stop}
         return {sid: [rows[t] for t in sorted(rows)] for sid, rows in merged.items()}
 
 
@@ -387,6 +431,13 @@ class DemoHaDataSource:
     time_zone: str = "Europe/Warsaw"
     days: int = 56
     is_demo: bool = True
+
+    def get_statistics_metadata(self, statistic_ids: list[str]) -> dict[str, dict[str, Any]]:
+        return {
+            sid: {"statistic_id": sid, "statistics_unit_of_measurement": "kWh",
+                  "display_unit_of_measurement": "kWh", "has_sum": True, "unit_class": "energy"}
+            for sid in statistic_ids
+        }
 
     def get_config(self) -> dict[str, Any]:
         return {

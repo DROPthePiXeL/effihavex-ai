@@ -4,36 +4,36 @@ Pipeline stages:
   1. Discover HA Energy Panel (including optional battery/devices) + labeled sources, fetch hourly Recorder stats.
   2. Detect duplicate profiles (never double-count) & assess quality (PV night sleep via ``ehx_core.solar``).
   3. Aggregate local days via ``ehx_core.observer_series.aggregate_day``.
-  4. Forecast tomorrow (``ehx_core.forecast_baseline.issue_forecast`` + median-weighted local estimator).
+  4. Forecast tomorrow (causal local estimator).
   5. Annotate multi-zone tariffs (``flat``/``G11``/``G12``/``G12w``) & settle monthly bill via ``ehx_core.tariffs.settle``.
   6. Walk-forward self-evaluation via ``ehx_core.forecast_weather.score_forecast``.
-  7. Build non-3D topology, autonomy L0–L4 readiness gates, live resource telemetry, and persist in SQLite v3.
+  7. Build non-3D topology, autonomy L0–L4 readiness gates, live resource telemetry, and persist in SQLite v4.
 """
 
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 import ctypes
-from datetime import UTC, datetime, timedelta
-from decimal import Decimal
+from hashlib import sha256
+import json
+from dataclasses import replace
+from datetime import UTC, date, datetime, timedelta
 from math import isfinite
 from pathlib import Path
-from statistics import fmean, median
+from statistics import fmean, median, quantiles
 import sys
 from time import perf_counter
 from typing import Any
-from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+from zoneinfo import ZoneInfo
 
-from ehx_core.engineering import Quantity, Unit
-from ehx_core.forecast_baseline import BaselineOptions, ForecastRequest, HistoricalPoint, issue_forecast
 from ehx_core.forecast_weather import score_forecast
-from ehx_core.forecast_wire import BaselineModel, ForecastTarget
 from ehx_core.observer_series import aggregate_day
 from ehx_core.resource_governor import GovernorLimits, JobPriority, PriorityJobQueue
 from ehx_core.safe_control import SafeControlGateway
 from ehx_core.solar import SolarSite
-from ehx_core.temporal import TimeInterval, as_utc, local_day
+from ehx_core.temporal import as_utc, local_day
 
+from . import __version__ as ADDON_VERSION
 from .config import LOCKED_OPERATING_MODE, AddonConfig
 from .data_quality import SourceQualityReport, assess_hourly_series_quality, extract_hourly_deltas
 from .source_discovery import (
@@ -41,13 +41,17 @@ from .source_discovery import (
     detect_duplicate_sources,
     discover_labeled_entities,
     merge_discovered_sources,
+    normalize_statistics,
+    select_meter_sources,
+    duplicate_guard_ready,
     parse_energy_prefs,
 )
+from .preferences import effective_tariff, read_preference
 from .store import MvpStore
 from .supervisor_client import HaDataSource
 from .tariff_engine import annotate_tomorrow_tariffs, estimate_monthly_bill_tariffs
 
-ADDON_VERSION = "0.2.0-mvp.1"
+MODEL_REVISION = "local-import-v2"
 _HOUR = timedelta(hours=1)
 _LOOKBACK_DAYS = 56
 _MIN_EVAL_DAYS = 8
@@ -106,15 +110,6 @@ def _read_process_rss_mb() -> float | None:
     return None
 
 
-def _resolve_tz(name: str | None) -> ZoneInfo:
-    if name:
-        try:
-            return ZoneInfo(name)
-        except (ZoneInfoNotFoundError, KeyError, ValueError):
-            pass
-    return ZoneInfo("UTC")
-
-
 def _build_hour_starts(start: datetime, end: datetime) -> list[datetime]:
     cur = as_utc(start).replace(minute=0, second=0, microsecond=0)
     limit = as_utc(end).replace(minute=0, second=0, microsecond=0)
@@ -123,6 +118,32 @@ def _build_hour_starts(start: datetime, end: datetime) -> list[datetime]:
         out.append(cur)
         cur += _HOUR
     return out
+
+
+def _day_starts(day: date, zone: ZoneInfo) -> list[datetime]:
+    window = local_day(day, zone)
+    return _build_hour_starts(window.start, window.end)
+
+
+def _backtest_cutoff(target_day: date, zone: ZoneInfo) -> datetime:
+    """Reconstruct at noon local time the day before delivery, not as-issued evidence."""
+    prior = target_day - timedelta(days=1)
+    return datetime(prior.year, prior.month, prior.day, 12, tzinfo=zone).astimezone(UTC)
+
+
+def _closed_history(
+    values: Mapping[int, float | None], cutoff: datetime,
+) -> dict[int, float]:
+    latest = int(cutoff.timestamp()) - 3600
+    return {ts: val for ts, val in values.items()
+            if ts <= latest and val is not None and isfinite(val) and val >= 0}
+
+
+def _lag(t_local: datetime, days: int) -> int | None:
+    """Use a local clock lag. A nonexistent spring hour cannot borrow the next slot."""
+    past = t_local - timedelta(days=days)
+    stamp = int(past.timestamp())
+    return stamp if datetime.fromtimestamp(stamp, t_local.tzinfo).hour == t_local.hour else None
 
 
 def _raw_median_weighted_estimate(
@@ -135,15 +156,13 @@ def _raw_median_weighted_estimate(
 ) -> tuple[float | None, float | None, float | None, int, bool]:
     """Strictly causal median-weighted local estimator (before daily bias correction)."""
     t_local = target_start.astimezone(zone)
-    t_epoch = int(target_start.timestamp())
     same_weekday_vals: list[float] = []
     recent_same_hour_vals: list[float] = []
+    pool: list[float] = []
     has_i168 = False
     for d in range(1, lookback_days + 1):
-        cand_local = t_local - timedelta(days=d)
-        cand_utc = cand_local.astimezone(UTC)
-        cand_epoch = int(cand_utc.timestamp())
-        if cand_epoch >= t_epoch:
+        cand_epoch = _lag(t_local, d)
+        if cand_epoch is None:
             continue
         val = cleaned_deltas.get(cand_epoch)
         if val is None or not isfinite(val):
@@ -152,85 +171,66 @@ def _raw_median_weighted_estimate(
             recent_same_hour_vals.append(float(val))
         if d == 7:
             has_i168 = True
-        if cand_local.weekday() == t_local.weekday():
+        if d % 7 == 0:
             same_weekday_vals.append(float(val))
+        if d <= 14 or d % 7 == 0:
+            pool.append(float(val))  # Count each observation just once in the empirical band.
 
     used_i168_fallback = not has_i168
     if not same_weekday_vals and not recent_same_hour_vals:
-        fallback_vals: list[float] = []
-        for h_back in range(1, 7 * 24 + 1):
-            v = cleaned_deltas.get(t_epoch - h_back * 3600)
-            if v is not None and isfinite(v):
-                fallback_vals.append(float(v))
-        if not fallback_vals:
-            return None, None, None, 0, True
-        pool = sorted(fallback_vals)
-        avg = fmean(fallback_vals)
-        n = len(pool)
-        p10 = pool[max(0, int((n - 1) * 0.10))]
-        p90 = pool[min(n - 1, int((n - 1) * 0.90))]
-        return round(max(0.0, p10), 4), round(max(0.0, avg), 4), round(max(0.0, p90), 4), n, True
+        return None, None, None, 0, True
 
     w = max(0.0, min(1.0, float(median_weight)))
     if same_weekday_vals and recent_same_hour_vals:
         med = median(same_weekday_vals)
         avg = fmean(recent_same_hour_vals)
         p50 = w * med + (1.0 - w) * avg
-        pool = sorted(same_weekday_vals + recent_same_hour_vals)
     elif same_weekday_vals:
         p50 = median(same_weekday_vals)
-        pool = sorted(same_weekday_vals)
     else:
         p50 = median(recent_same_hour_vals) if w >= 0.5 else fmean(recent_same_hour_vals)
-        pool = sorted(recent_same_hour_vals)
 
     n = len(pool)
-    p10 = pool[max(0, int((n - 1) * 0.10))]
-    p90 = pool[min(n - 1, int((n - 1) * 0.90))]
-    return round(max(0.0, p10), 4), round(max(0.0, p50), 4), round(max(0.0, p90), 4), n, used_i168_fallback
+    if n >= 2:
+        cuts = quantiles(pool, n=10, method="inclusive")
+        if cuts[0] <= p50 <= cuts[-1]:
+            return round(cuts[0], 4), round(p50, 4), round(cuts[-1], 4), n, used_i168_fallback
+    return None, round(p50, 4), None, n, used_i168_fallback
 
 
 def _causal_bias_factor(
-    target_local_date: Any,
+    target_local_date: date,
     zone: ZoneInfo,
     cleaned_deltas: Mapping[int, float | None],
     *,
     median_weight: float,
-    cache: dict[Any, tuple[float, int]],
+    cache: dict[date, float | None],
     min_days: int = 3,
     max_days: int = 7,
-    min_hours_per_day: int = 18,
     alpha: float = 0.45,
 ) -> tuple[float, int]:
-    """Compute strictly causal multiplicative daily level correction from prior 3–7 days."""
-    cached = cache.get(target_local_date)
-    if cached is not None:
-        return cached
-
+    """Train on complete local days closed before issue, each predicted at D-1 noon."""
     ratios: list[float] = []
-    for d_back in range(max_days, 0, -1):
+    # D-1 is still in progress at issue. Cache each D-2 or older day's ratio once.
+    for d_back in range(max_days + 1, 1, -1):
         past_date = target_local_date - timedelta(days=d_back)
-        win = local_day(past_date, zone)
-        day_starts = _build_hour_starts(win.start, win.end)
-        actual_sum = 0.0
-        raw_pred_sum = 0.0
-        valid_hours = 0
-        for s in day_starts:
-            ts = int(s.timestamp())
-            actual = cleaned_deltas.get(ts)
-            if actual is None or not isfinite(actual):
+        if past_date not in cache:
+            cache[past_date] = None
+            slots = _day_starts(past_date, zone)
+            actuals = [cleaned_deltas.get(int(s.timestamp())) for s in slots]
+            if any(v is None or not isfinite(v) or v < 0 for v in actuals):
                 continue
-            _, raw_p50, _, n, _ = _raw_median_weighted_estimate(
-                s, zone, cleaned_deltas, median_weight=median_weight, lookback_days=28,
-            )
-            if raw_p50 is None or n == 0 or not isfinite(raw_p50):
-                continue
-            actual_sum += float(actual)
-            raw_pred_sum += float(raw_p50)
-            valid_hours += 1
-        if valid_hours >= min_hours_per_day and raw_pred_sum > 1e-6:
-            day_ratio = max(0.65, min(1.45, actual_sum / raw_pred_sum))
-            ratios.append(day_ratio)
+            history = _closed_history(cleaned_deltas, _backtest_cutoff(past_date, zone))
+            predictions = [
+                _raw_median_weighted_estimate(s, zone, history, median_weight=median_weight)[1]
+                for s in slots
+            ]
+            if None not in predictions and sum(predictions) > 1e-6:
+                ratio = sum(actuals) / sum(predictions)
+                cache[past_date] = max(0.65, min(1.45, ratio))
+        ratio = cache[past_date]
+        if ratio is not None:
+            ratios.append(ratio)
 
     if len(ratios) < min_days:
         result = (1.0, len(ratios))
@@ -241,7 +241,6 @@ def _causal_bias_factor(
         med = median(ratios)
         blended = 0.5 * ewma + 0.5 * med
         result = (round(max(0.70, min(1.35, blended)), 4), len(ratios))
-    cache[target_local_date] = result
     return result
 
 
@@ -250,19 +249,19 @@ def _baseline_with_fallback(
     zone: ZoneInfo,
     cleaned_deltas: Mapping[int, float | None],
 ) -> tuple[float | None, bool, str]:
-    """Return week-ago baseline ``i-168`` with explicit causal fallbacks on missing lag."""
+    """Compare the same local hour a week ago (167/168/169 elapsed hours)."""
     t_local = slot_start.astimezone(zone)
     t_epoch = int(slot_start.timestamp())
 
-    w1_ts = int((t_local - timedelta(days=7)).astimezone(UTC).timestamp())
-    w1_val = cleaned_deltas.get(w1_ts)
+    w1_ts = _lag(t_local, 7)
+    w1_val = cleaned_deltas.get(w1_ts) if w1_ts is not None else None
     if w1_val is not None and isfinite(w1_val):
         return float(w1_val), False, "i_168"
 
     older_weekly: list[float] = []
     for days_back in (14, 21, 28):
-        cand_ts = int((t_local - timedelta(days=days_back)).astimezone(UTC).timestamp())
-        if cand_ts >= t_epoch:
+        cand_ts = _lag(t_local, days_back)
+        if cand_ts is None:
             continue
         v = cleaned_deltas.get(cand_ts)
         if v is not None and isfinite(v):
@@ -272,8 +271,8 @@ def _baseline_with_fallback(
 
     same_hour_vals: list[float] = []
     for days_back in range(1, 15):
-        cand_ts = int((t_local - timedelta(days=days_back)).astimezone(UTC).timestamp())
-        if cand_ts >= t_epoch:
+        cand_ts = _lag(t_local, days_back)
+        if cand_ts is None:
             continue
         v = cleaned_deltas.get(cand_ts)
         if v is not None and isfinite(v):
@@ -292,16 +291,23 @@ def _baseline_with_fallback(
 
 
 def _aggregate_blocks(
-    actuals: Sequence[float],
-    preds: Sequence[float],
-    block_size: int,
-) -> tuple[list[float], list[float]]:
-    a_blk: list[float] = []
-    p_blk: list[float] = []
-    for i in range(0, len(actuals) - block_size + 1, block_size):
-        a_blk.append(sum(actuals[i : i + block_size]))
-        p_blk.append(sum(preds[i : i + block_size]))
-    return a_blk, p_blk
+    slots: Sequence[datetime],
+    paired: Mapping[int, tuple[float, float, float]],
+    zone: ZoneInfo,
+) -> list[tuple[float, float, float]]:
+    """Only whole local 00–04, 04–08, ... windows lasting exactly four real hours."""
+    blocks: list[tuple[float, float, float]] = []
+    for start in range(0, 24, _BLOCK_HOURS):
+        stamps = [int(s.timestamp()) for s in slots
+                  if start <= s.astimezone(zone).hour < start + _BLOCK_HOURS]
+        if len(stamps) == _BLOCK_HOURS and all(ts in paired for ts in stamps):
+            blocks.append(_sum_triplets([paired[ts] for ts in stamps]))
+    return blocks
+
+
+def _sum_triplets(samples: Sequence[tuple[float, float, float]]) -> tuple[float, float, float]:
+    actuals, local, baseline = zip(*samples, strict=True)
+    return sum(actuals), sum(local), sum(baseline)
 
 
 def _format_quality_metrics(actuals: Sequence[float], preds: Sequence[float]) -> dict[str, Any]:
@@ -334,101 +340,102 @@ def _evaluate_walk_forward(
     *,
     median_weight: float,
 ) -> dict[str, Any]:
-    """Strictly chronological walk-forward eval vs week-ago baseline (zero leakage)."""
-    actuals: list[float] = []
-    local_preds: list[float] = []
-    baseline_preds: list[float] = []
-    i168_missing_hours = 0
-    i168_fallback_used_hours = 0
-    bias_cache: dict[Any, tuple[float, int]] = {}
-    last_factor = 1.0
-    last_bias_days = 0
-
-    warmup_hours = 14 * 24
-    if len(expected_starts) < warmup_hours + _MIN_EVAL_DAYS * 24:
+    """Backtest against the same eligible UTC intervals for both models."""
+    starts = sorted({as_utc(s) for s in expected_starts})
+    # Fourteen local days can span 335 or 337 hours at DST.
+    if not starts or starts[-1] + _HOUR < (
+        starts[0].astimezone(zone) + timedelta(days=14 + _MIN_EVAL_DAYS)
+    ).astimezone(UTC):
         return {
+            "kind": "backtest",
             "status": "insufficient_history",
-            "reason": f"Wymagane co najmniej {14 + _MIN_EVAL_DAYS} dni historii do rzetelnej samooceny.",
             "reason_code": "insufficient_days",
             "reason_params": {"min_days": 14 + _MIN_EVAL_DAYS},
             "evaluated_hours": 0,
-            "confidence_code": "normal",
+            "evaluated_days": 0,
+            "zero_future_leakage": False,
+            "confidence_code": "insufficient_history",
             "horizons": {},
         }
 
-    for slot_start in expected_starts[warmup_hours:]:
-        ts = int(slot_start.timestamp())
-        actual = cleaned_deltas.get(ts)
-        if actual is None or not isfinite(actual):
+    warmup_end = (starts[0].astimezone(zone) + timedelta(days=14)).astimezone(UTC)
+    values = {int(s.timestamp()): cleaned_deltas.get(int(s.timestamp())) for s in starts}
+    days = sorted({s.astimezone(zone).date() for s in starts if s >= warmup_end})
+    hourly: list[tuple[float, float, float]] = []
+    blocks: list[tuple[float, float, float]] = []
+    daily: list[tuple[float, float, float]] = []
+    fallback_count = 0
+    bias_cache: dict[date, float | None] = {}
+    last_factor, last_bias_days = 1.0, 0
+    cutoffs_checked = 0
+    for target_day in days:
+        slots = _day_starts(target_day, zone)
+        cutoff = _backtest_cutoff(target_day, zone)
+        history = _closed_history(values, cutoff)
+        if not history:
             continue
-        base_pred, base_used_fallback, _ = _baseline_with_fallback(slot_start, zone, cleaned_deltas)
-        _, raw_p50, _, n, model_used_fallback = _raw_median_weighted_estimate(
-            slot_start, zone, cleaned_deltas, median_weight=median_weight, lookback_days=28,
-        )
-        if base_pred is None or not isfinite(base_pred) or raw_p50 is None or n == 0:
-            continue
-        slot_date = slot_start.astimezone(zone).date()
+        if max(history) + 3600 > cutoff.timestamp() or cutoff >= slots[0]:
+            raise ValueError("Backtest observations must close before day-ahead issue")
+        cutoffs_checked += 1
         factor, days_used = _causal_bias_factor(
-            slot_date, zone, cleaned_deltas, median_weight=median_weight, cache=bias_cache,
+            target_day, zone, history, median_weight=median_weight, cache=bias_cache,
         )
-        last_factor, last_bias_days = factor, days_used
-        loc_p50 = max(0.0, float(raw_p50) * factor)
+        paired: dict[int, tuple[float, float, float]] = {}
+        for slot in slots:
+            ts = int(slot.timestamp())
+            actual = values.get(ts)
+            if slot < warmup_end or actual is None or not isfinite(actual) or actual < 0:
+                continue
+            base, base_fb, _ = _baseline_with_fallback(slot, zone, history)
+            _, point, _, _, model_fb = _raw_median_weighted_estimate(
+                slot, zone, history, median_weight=median_weight,
+            )
+            if base is None or point is None or not isfinite(base) or not isfinite(point):
+                continue
+            paired[ts] = (float(actual), round(point * factor, 4), base)
+            fallback_count += int(base_fb or model_fb)
+        if paired:
+            last_factor, last_bias_days = factor, days_used
+            hourly.extend(paired.values())
+            blocks.extend(_aggregate_blocks(slots, paired, zone))
+            if len(paired) == len(slots):
+                daily.append(_sum_triplets(list(paired.values())))
 
-        if base_used_fallback or model_used_fallback:
-            i168_missing_hours += 1
-            i168_fallback_used_hours += 1
-        actuals.append(float(actual))
-        local_preds.append(loc_p50)
-        baseline_preds.append(float(base_pred))
-
-    if len(actuals) < 24:
-        return {
-            "status": "insufficient_history",
-            "reason": "Zbyt mało parowanych godzin z historią sprzed 7 dni.",
-            "reason_code": "insufficient_paired_hours",
-            "reason_params": {"min_hours": 24},
-            "evaluated_hours": len(actuals),
-            "confidence_code": "normal",
-            "horizons": {},
-        }
-
-    horizons: dict[str, dict[str, Any]] = {}
-    for label, blk_size in (("hourly", 1), ("block_4h", _BLOCK_HOURS), ("daily", 24)):
-        if blk_size == 1:
-            a_seq, l_seq, b_seq = actuals, local_preds, baseline_preds
-        else:
-            a_seq, l_seq = _aggregate_blocks(actuals, local_preds, blk_size)
-            _, b_seq = _aggregate_blocks(actuals, baseline_preds, blk_size)
-        loc_m = _format_quality_metrics(a_seq, l_seq)
-        base_m = _format_quality_metrics(a_seq, b_seq)
-        delta_pp = (
-            round(loc_m["wape_pct"] - base_m["wape_pct"], 2)
-            if (loc_m["wape_pct"] is not None and base_m["wape_pct"] is not None)
-            else None
-        )
+    horizons = {}
+    for label, samples in (("hourly", hourly), ("block_4h", blocks), ("daily", daily)):
+        actuals, local, baseline = zip(*samples, strict=True) if samples else ((), (), ())
+        loc_m = _format_quality_metrics(actuals, local)
+        base_m = _format_quality_metrics(actuals, baseline)
+        loc_wape, base_wape = loc_m["wape_pct"], base_m["wape_pct"]
         horizons[label] = {
             "local_model": loc_m,
             "week_ago_baseline": base_m,
-            "wape_delta_pp": delta_pp,
+            "wape_delta_pp": (round(loc_wape - base_wape, 2)
+                              if loc_wape is not None and base_wape is not None else None),
         }
 
-    used_fb = i168_fallback_used_hours > 0
+    ready = len(daily) >= _MIN_EVAL_DAYS
+    confidence = confidence_code = "normal" if ready else "insufficient_history"
+    if ready and fallback_count:
+        confidence = "reduced_due_to_i168_fallback"
+        confidence_code = "reduced_i168_fallback"
     return {
-        "status": "ready",
+        "kind": "backtest",
+        "cutoff_rule": "previous_day_12_local",
+        "status": "ready" if ready else "insufficient_history",
         "method": f"median_blend(w={median_weight:.3f}, bias_corr) vs week_ago_baseline",
-        "method_label_pl": "Mediana ważona z korektą dryftu vs ten sam dzień tydzień wcześniej",
-        "reason_code": None,
-        "reason_params": {},
-        "evaluated_hours": len(actuals),
-        "evaluated_days": round(len(actuals) / 24.0, 1),
-        "zero_future_leakage": True,
+        "reason_code": None if ready else "insufficient_days",
+        "reason_params": {} if ready else {"min_days": _MIN_EVAL_DAYS},
+        "evaluated_hours": len(hourly),
+        "evaluated_days": len(daily),
+        "zero_future_leakage": bool(hourly) and cutoffs_checked == len(days),
         "bias_correction_enabled": True,
         "latest_bias_factor": last_factor,
         "bias_correction_days_used": last_bias_days,
-        "i168_missing_hours": i168_missing_hours,
-        "i168_fallback_used_hours": i168_fallback_used_hours,
-        "confidence": "reduced_due_to_i168_fallback" if used_fb else "normal",
-        "confidence_code": "reduced_i168_fallback" if used_fb else "normal",
+        "i168_missing_hours": fallback_count,
+        "i168_fallback_used_hours": fallback_count,
+        "confidence": confidence,
+        "confidence_code": confidence_code,
         "horizons": horizons,
     }
 
@@ -441,107 +448,78 @@ def _forecast_tomorrow(
     cleaned_deltas: Mapping[int, float | None],
     median_weight: float,
 ) -> dict[str, Any]:
-    tomorrow_local_date = (now_utc.astimezone(zone).date() + timedelta(days=1))
-    tomorrow_window = local_day(tomorrow_local_date, zone)
-    tomorrow_starts = _build_hour_starts(tomorrow_window.start, tomorrow_window.end)
-    if not tomorrow_starts:
-        return {"target_date": tomorrow_local_date.isoformat(), "hourly": [], "total_p10_kwh": None, "total_p50_kwh": None, "total_p90_kwh": None}
-
-    hist_points: list[HistoricalPoint] = []
-    for slot_start in expected_starts[-(28 * 24):]:
-        val = cleaned_deltas.get(int(slot_start.timestamp()))
-        if val is None or not isfinite(val) or val < 0:
-            continue
-        hist_points.append(HistoricalPoint(
-            observation_id=f"h_{int(slot_start.timestamp())}",
-            signal_id="mvp:import",
-            interval=TimeInterval(slot_start, slot_start + _HOUR),
-            quantity=Quantity(Decimal(str(round(val, 6))), Unit.KW),
-            available_at=slot_start + _HOUR,
-            source="recorder_hourly_delta",
-        ))
-
-    baseline_snapshot_id = None
-    fallback_by_ts: dict[int, tuple[float, float, float]] = {}
-    if hist_points and tomorrow_starts[0] >= now_utc:
-        req = ForecastRequest(
-            signal_id="mvp:import",
-            target=ForecastTarget.BASE_LOAD,
-            issued_at=now_utc,
-            intervals=tuple(TimeInterval(s, s + _HOUR) for s in tomorrow_starts),
-            configuration_revision="mvp-v1",
-            input_revision=f"obs-{len(hist_points)}",
-            default=Quantity(Decimal("0.5"), Unit.KW),
-            zone=zone,
-        )
-        snap = issue_forecast(req, hist_points, model=BaselineModel.SEASONAL, options=BaselineOptions())
-        baseline_snapshot_id = snap.snapshot_id
-        for pt in snap.points:
-            p50_v = float(pt.p50.value)
-            p10_v = float(pt.p10.value) if pt.p10 is not None else p50_v
-            p90_v = float(pt.p90.value) if pt.p90 is not None else p50_v
-            fallback_by_ts[int(pt.interval.start.timestamp())] = (p10_v, p50_v, p90_v)
-
-    bias_cache: dict[Any, tuple[float, int]] = {}
-    bias_factor, bias_days = _causal_bias_factor(
-        tomorrow_local_date, zone, cleaned_deltas, median_weight=median_weight, cache=bias_cache,
+    """Estimate grid import only from closed observations. No synthetic default profile."""
+    cutoff = as_utc(now_utc)
+    today = cutoff.astimezone(zone).date()
+    tomorrow = today + timedelta(days=1)
+    history = _closed_history(
+        {int(s.timestamp()): cleaned_deltas.get(int(s.timestamp())) for s in expected_starts},
+        cutoff,
     )
-
-    hourly: list[dict[str, Any]] = []
-    tot_p10 = tot_p50 = tot_p90 = 0.0
-    i168_fallback_hours = 0
-    for s in tomorrow_starts:
-        p10, p50, p90, n, used_fallback = _raw_median_weighted_estimate(
-            s, zone, cleaned_deltas, median_weight=median_weight,
-        )
-        method = f"median_blend_{median_weight:.3f}"
-        if p50 is None:
-            fb = fallback_by_ts.get(int(s.timestamp()))
-            if fb is not None:
-                p10, p50, p90 = fb
-                method = "ehx_core_seasonal_fallback"
-                used_fallback = True
-            else:
-                p10 = p50 = p90 = 0.0
-                method = "cold_start_unavailable"
-                used_fallback = True
-        else:
-            p10 = round(max(0.0, p10 * bias_factor), 4)
-            p50 = round(max(0.0, p50 * bias_factor), 4)
-            p90 = round(max(0.0, p90 * bias_factor), 4)
-            if used_fallback:
-                method = f"{method}_i168_fallback"
-        if used_fallback:
-            i168_fallback_hours += 1
-        local_dt = s.astimezone(zone)
-        hourly.append({
-            "start": s.isoformat(),
-            "local_hour": local_dt.strftime("%H:%M"),
-            "p10_kwh": round(p10, 4),
-            "p50_kwh": round(p50, 4),
-            "p90_kwh": round(p90, 4),
-            "sample_count": n,
-            "method": method,
-            "i168_fallback": used_fallback,
-        })
-        tot_p10 += p10
-        tot_p50 += p50
-        tot_p90 += p90
-
-    return {
-        "target_date": tomorrow_local_date.isoformat(),
+    result: dict[str, Any] = {
+        "target_date": tomorrow.isoformat(),
+        "status": "insufficient_history",
+        "confidence_code": "insufficient_history",
         "median_blend_weight": median_weight,
-        "bias_correction_factor": bias_factor,
-        "bias_correction_days_used": bias_days,
-        "i168_fallback_hours": i168_fallback_hours,
-        "confidence": "reduced_due_to_i168_fallback" if i168_fallback_hours > 0 else "normal",
-        "confidence_code": "reduced_i168_fallback" if i168_fallback_hours > 0 else "normal",
-        "core_baseline_snapshot_id": baseline_snapshot_id,
-        "total_p10_kwh": round(tot_p10, 2),
-        "total_p50_kwh": round(tot_p50, 2),
-        "total_p90_kwh": round(tot_p90, 2),
-        "hourly": hourly,
+        "total_p10_kwh": None,  # Hourly quantiles do not define a daily interval.
+        "total_p50_kwh": None,
+        "total_p90_kwh": None,
+        "hourly": [],
+        "core_baseline_snapshot_id": None,
     }
+    if not history:
+        return result
+    if cutoff.timestamp() - (max(history) + 3600) >= 86400:
+        result.update(status="stale", confidence_code="stale")
+        return result
+
+    # Require at least one week of complete local days in the four-week lookback.
+    complete_days = sum(
+        all(int(slot.timestamp()) in history for slot in _day_starts(today - timedelta(days=d), zone))
+        for d in range(1, 29)
+    )
+    result["complete_history_days"] = complete_days
+    if complete_days < 7:
+        return result
+
+    bias_factor, bias_days = _causal_bias_factor(
+        tomorrow, zone, history, median_weight=median_weight, cache={},
+    )
+    hourly = []
+    fallback_count = 0
+    for slot in _day_starts(tomorrow, zone):
+        lo, point, hi, count, fallback = _raw_median_weighted_estimate(
+            slot, zone, history, median_weight=median_weight,
+        )
+        if point is None:
+            return result
+        fallback_count += int(fallback)
+        method = f"median_blend_{median_weight:.3f}" + ("_i168_fallback" if fallback else "")
+        local = slot.astimezone(zone)
+        hourly.append({
+            "start": slot.isoformat(),
+            "local_hour": (local.strftime("%H:%M UTC%z") if
+                           local.replace(fold=0).utcoffset() != local.replace(fold=1).utcoffset()
+                           else local.strftime("%H:%M")),
+            "p10_kwh": round(lo * bias_factor, 4) if lo is not None else None,
+            "p50_kwh": round(point * bias_factor, 4),
+            "p90_kwh": round(hi * bias_factor, 4) if hi is not None else None,
+            "sample_count": count,
+            "method": method,
+            "i168_fallback": fallback,
+        })
+
+    result.update(
+        status="ready",
+        bias_correction_factor=bias_factor,
+        bias_correction_days_used=bias_days,
+        i168_fallback_hours=fallback_count,
+        confidence="reduced_due_to_i168_fallback" if fallback_count else "normal",
+        confidence_code="reduced_i168_fallback" if fallback_count else "normal",
+        total_p50_kwh=round(sum(row["p50_kwh"] for row in hourly), 2),
+        hourly=hourly,
+    )
+    return result
 
 
 def _yesterday_observer_check(
@@ -565,9 +543,10 @@ def _build_autonomy_payload(
     eval_report: Mapping[str, Any],
     resolved_sources: Sequence[Any],
     quality_by_eid: Mapping[str, SourceQualityReport],
-    duplicate_pairs: Sequence[Mapping[str, Any]],
     solar_site: SolarSite | None,
     cycle_duration_ms: float,
+    duplicate_guard: bool,
+    fresh: bool,
 ) -> dict[str, Any]:
     active_sources = [s for s in resolved_sources if not s.excluded_duplicate]
     total_drops = sum(
@@ -581,7 +560,10 @@ def _build_autonomy_payload(
         ((eval_report.get("horizons") or {}).get("daily") or {}).get("local_model") or {}
     ).get("bias_pct")
 
+    causal = eval_report.get("zero_future_leakage") is True
     gates = [
+        {"gate_id": "fresh_meter", "passed": fresh, "actual": fresh, "threshold": True, "unit": "bool"},
+        {"gate_id": "causal", "passed": causal, "actual": causal, "threshold": True, "unit": "bool"},
         {
             "gate_id": "history_coverage",
             "passed": eval_days >= 28.0,
@@ -605,10 +587,10 @@ def _build_autonomy_payload(
         },
         {
             "gate_id": "duplicate_guard_active",
-            "passed": True,
-            "actual": len(duplicate_pairs),
-            "threshold": 0,
-            "unit": "duplicates",
+            "passed": duplicate_guard,
+            "actual": duplicate_guard,
+            "threshold": True,
+            "unit": "bool",
         },
         {
             "gate_id": "pv_night_sleep_classified",
@@ -633,7 +615,7 @@ def _build_autonomy_payload(
         "control_enabled": False,
         "hardware_qualified": bool(observer_safety.get("hardware_qualified", False)),
         "sent_commands_count": int(observer_safety.get("physical_dispatches", 0)),
-        "blocked_commands_count": int(observer_safety.get("blocked_dispatches", 0)),
+        "blocked_commands_count": store.denial_count(),
         "levels": levels,
         "readiness_gates": gates,
         "resources": {
@@ -666,6 +648,10 @@ def run_mvp_cycle(
         raise RuntimeError("Safety invariant violated: physical control must stay disabled")
 
     queue = PriorityJobQueue(GovernorLimits(cpu_cap_pct=75.0, ram_cap_mb=256, max_concurrent_jobs=config.compute_threads))
+    if mode not in ("demo", "supervisor") or source.is_demo != (mode == "demo"):
+        raise ValueError("data_source_mode_mismatch")
+    revision = store.settings_revision(mode)
+    selection = read_preference(store, mode, "meters")
     now_utc = as_utc(now or datetime.now(UTC)).replace(minute=0, second=0, microsecond=0)
     ok, reason = queue.enqueue("mvp_cycle", JobPriority.FORECAST_OPTIMIZATION, "mvp_forecast", now=now_utc)
     if not ok:
@@ -675,7 +661,7 @@ def run_mvp_cycle(
     try:
         ha_cfg = source.get_config()
         tz_name = str(ha_cfg.get("time_zone") or "UTC")
-        zone = _resolve_tz(tz_name)
+        zone = ZoneInfo(tz_name)
         lat = config.latitude_deg if config.latitude_deg is not None else ha_cfg.get("latitude")
         lon = config.longitude_deg if config.longitude_deg is not None else ha_cfg.get("longitude")
         solar_site = (
@@ -693,13 +679,15 @@ def run_mvp_cycle(
         window_end = now_utc
         window_start = window_end - timedelta(days=_LOOKBACK_DAYS)
         expected_starts = _build_hour_starts(window_start, window_end)
-        all_ids = [c.entity_id for c in candidates]
+        all_ids = sorted({c.entity_id for c in candidates})
         raw_stats = (
             source.get_hourly_statistics(all_ids, window_start - _HOUR, window_end)
             if all_ids
             else {}
         )
 
+        metadata = source.get_statistics_metadata(all_ids) if all_ids and hasattr(source, "get_statistics_metadata") else {}
+        raw_stats, units, issues = normalize_statistics(candidates, raw_stats, metadata)
         role_by_eid: dict[str, str] = {}
         for c in candidates:
             role_by_eid.setdefault(c.entity_id, c.role)
@@ -725,7 +713,8 @@ def run_mvp_cycle(
         )
         quality_by_eid: dict[str, SourceQualityReport] = {}
         sources_payload: list[dict[str, Any]] = []
-        primary_sources: dict[str, str] = {}
+        primary_sources, selection_issues = select_meter_sources(resolved, issues, selection)
+        duplicate_guard = duplicate_guard_ready(resolved, issues, primary_sources, selection_issues)
         duplicate_pairs: list[dict[str, Any]] = []
 
         for r in resolved:
@@ -738,9 +727,30 @@ def run_mvp_cycle(
                 solar_site=solar_site,
                 observed_sums=sums_by_eid.get(r.entity_id),
             )
+            # A cumulative reading has a time even without an adjacent sample.
+            last = max((ts for ts, val in sums_by_eid[r.entity_id].items() if val is not None), default=None)
+            last_delta = max((ts for ts, val in q.cleaned_deltas.items() if val is not None), default=None)
+            last_end = datetime.fromtimestamp(last, UTC) + _HOUR if last is not None else None
+            if r.entity_id in issues:
+                state = "invalid"
+            elif last_end is None:
+                state = "unavailable"
+            elif (now_utc - last_end >= timedelta(hours=24) or
+                  last_delta is not None and now_utc.timestamp() - (last_delta + 3600) >= 86400):
+                state = "stale"
+            elif last_delta is None:
+                state = "unavailable"
+            else:
+                state = "fresh"
+            if state != "fresh":
+                q = replace(q, status="fault", status_code="error")
             quality_by_eid[r.entity_id] = q
             entry = r.to_dict()
-            entry["quality"] = q.to_dict()
+            entry.update(
+                quality=q.to_dict(), unit=units[r.entity_id], issue=issues.get(r.entity_id),
+                selected=primary_sources.get(r.role) == r.entity_id, state=state,
+                latest_measurement=last_end.isoformat() if last_end else None,
+            )
             sources_payload.append(entry)
             if r.excluded_duplicate:
                 duplicate_pairs.append({
@@ -750,14 +760,16 @@ def run_mvp_cycle(
                     "profile_diff_pct": r.profile_diff_pct,
                     "correlation": r.correlation,
                 })
-            elif r.role not in primary_sources:
-                primary_sources[r.role] = r.entity_id
 
         topology = build_energy_topology(resolved, quality_by_eid, duplicate_pairs)
 
         # 4. Run forecast, multi-zone tariff settlement & walk-forward self-evaluation.
         imp_eid = primary_sources.get("import")
         exp_eid = primary_sources.get("export")
+        selected = next((e for e in sources_payload if e["role"] == "import" and e["selected"]), {})
+        meter_state = selected.get("state", "unavailable" if not candidates else "invalid")
+        config = effective_tariff(config, read_preference(store, mode, "tariff"), exp_eid is not None)
+        imp_clean = {}
         if imp_eid is not None:
             imp_clean = quality_by_eid[imp_eid].cleaned_deltas
             exp_clean = quality_by_eid[exp_eid].cleaned_deltas if exp_eid else None
@@ -786,6 +798,9 @@ def run_mvp_cycle(
                 tomorrow_hourly=annotated_hourly,
                 tomorrow_kwh_p50=tomorrow.get("total_p50_kwh"),
             )
+            if selection_issues.get("export"):
+                bill.update(status="export_unresolved", projected_month_bill=None, variable_cost=None,
+                            month_to_date_cost=None, export_assumption="unresolved")
             yesterday = _yesterday_observer_check(
                 now_utc=now_utc,
                 zone=zone,
@@ -799,7 +814,7 @@ def run_mvp_cycle(
                 "total_p90_kwh": None,
                 "hourly": [],
                 "status": "no_import_source",
-                "confidence_code": "normal",
+                "confidence_code": "insufficient_history",
             }
             eval_report = {
                 "status": "insufficient_history",
@@ -807,7 +822,7 @@ def run_mvp_cycle(
                 "reason_code": "no_import_source",
                 "reason_params": {},
                 "evaluated_hours": 0,
-                "confidence_code": "normal",
+                "confidence_code": "insufficient_history",
                 "horizons": {},
             }
             bill = {
@@ -822,6 +837,7 @@ def run_mvp_cycle(
             }
             yesterday = None
 
+        issued = as_utc(now if now is not None else datetime.now(UTC))
         cycle_duration_ms = round((perf_counter() - t0) * 1000.0, 1)
         autonomy = _build_autonomy_payload(
             observer_safety=observer_safety,
@@ -831,15 +847,38 @@ def run_mvp_cycle(
             eval_report=eval_report,
             resolved_sources=resolved,
             quality_by_eid=quality_by_eid,
-            duplicate_pairs=duplicate_pairs,
             solar_site=solar_site,
             cycle_duration_ms=cycle_duration_ms,
+            duplicate_guard=duplicate_guard,
+            fresh=meter_state == "fresh" and not selection_issues and tomorrow.get("total_p50_kwh") is not None,
         )
+
+        def revision_id(value: Any) -> str:
+            return sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()[:24]
 
         summary: dict[str, Any] = {
             "schema_version": 2,
             "addon_version": ADDON_VERSION,
-            "generated_at": now_utc.isoformat(),
+            "generated_at": issued.isoformat(),
+            "issued_at": issued.isoformat(),
+            "observation_cutoff": now_utc.isoformat(),
+            "settings_revision": revision,
+            "model_revision": MODEL_REVISION,
+            "source_revision": revision_id([imp_eid, units.get(imp_eid), exp_eid, units.get(exp_eid)]),
+            "configuration_revision": revision_id([revision, tz_name, config.median_blend_weight,
+                                                   config.duplicate_diff_threshold_pct, config.tariff_confirmed,
+                                                   config.tariff_plan, config.tariff_currency, str(config.flat_import_rate),
+                                                   str(config.off_peak_import_rate), str(config.flat_export_rate),
+                                                   str(config.monthly_fixed_charge)]),
+            "availability": {
+                "state": meter_state,
+                "last_success": issued.isoformat(),
+                "latest_measurement": selected.get("latest_measurement"),
+            },
+            "boundary": "grid_import",
+            "whole_site_kwh": None,
+            "currency_hint": ha_cfg.get("currency"),
+            "selection_issues": selection_issues,
             "mode": mode,
             "is_demo": bool(source.is_demo),
             "time_zone": tz_name,
@@ -875,9 +914,16 @@ def run_mvp_cycle(
             "monthly_bill": bill,
             "accuracy_evaluation": eval_report,
         }
+        if not yesterday or yesterday.get("value") is None:
+            previous = store.latest_success(mode, revision)
+            if previous and previous.get("source_revision") == summary["source_revision"]:
+                summary["historical_observation"] = previous.get("yesterday_observer_check")
+                if not summary["availability"]["latest_measurement"]:
+                    summary["availability"]["latest_measurement"] = previous["availability"]["latest_measurement"]
+        summary["issued_accuracy"] = store.issued_accuracy(summary, imp_clean)
         run_id = store.save_run(summary)
         summary["run_id"] = run_id
-        summary["accuracy_history"] = store.list_accuracy_trend(30)
+        summary["accuracy_history"] = store.list_accuracy_trend(30, mode, revision)
         return summary
     finally:
         if job is not None:

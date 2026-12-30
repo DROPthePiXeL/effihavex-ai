@@ -23,12 +23,13 @@ class AddonConfig:
     language: str = "pl"
     compute_threads: int = 1
     forecast_interval_minutes: int = 30
-    tariff_currency: str = "PLN"
+    tariff_currency: str | None = None
+    tariff_confirmed: bool = False
     tariff_plan: str = "flat"
-    flat_import_rate: Decimal = Decimal("1.15")
-    off_peak_import_rate: Decimal = Decimal("0.75")
-    flat_export_rate: Decimal = Decimal("0.35")
-    monthly_fixed_charge: Decimal = Decimal("0.00")
+    flat_import_rate: Decimal | None = None
+    off_peak_import_rate: Decimal | None = None
+    flat_export_rate: Decimal | None = None
+    monthly_fixed_charge: Decimal | None = None
     median_blend_weight: float = 0.625
     duplicate_diff_threshold_pct: float = 1.5
     latitude_deg: float | None = None
@@ -57,13 +58,23 @@ class AddonConfig:
             raise ValueError("compute_threads must be an integer between 1 and 2")
         if type(self.forecast_interval_minutes) is not int or not 15 <= self.forecast_interval_minutes <= 60:
             raise ValueError("forecast_interval_minutes must be an integer between 15 and 60")
-        if not _CURRENCY_RE.match(self.tariff_currency):
+        if self.tariff_currency is not None and not _CURRENCY_RE.fullmatch(self.tariff_currency):
             raise ValueError("tariff_currency must be a 3-letter uppercase ISO code")
         for field_name in ("flat_import_rate", "off_peak_import_rate", "flat_export_rate", "monthly_fixed_charge"):
-            val = Decimal(str(getattr(self, field_name)))
+            raw = getattr(self, field_name)
+            if raw is None:
+                if self.tariff_confirmed and (field_name != "off_peak_import_rate" or norm_tariff in ("G12", "G12w")):
+                    raise ValueError(f"{field_name} required")
+                continue
+            try:
+                val = Decimal(str(raw))
+            except ArithmeticError as exc:
+                raise ValueError("Invalid rate") from exc
             if not val.is_finite() or val < 0:
                 raise ValueError(f"{field_name} must be finite and non-negative")
             object.__setattr__(self, field_name, val)
+        if self.tariff_confirmed and not self.tariff_currency:
+            raise ValueError("Currency required")
         if not 0.0 <= float(self.median_blend_weight) <= 1.0:
             raise ValueError("median_blend_weight must be within [0, 1]")
         if not 0.1 <= float(self.duplicate_diff_threshold_pct) <= 10.0:
@@ -88,10 +99,10 @@ class AddonConfig:
             "forecast_interval_minutes": self.forecast_interval_minutes,
             "tariff_currency": self.tariff_currency,
             "tariff_plan": self.tariff_plan,
-            "flat_import_rate": float(self.flat_import_rate),
-            "off_peak_import_rate": float(self.off_peak_import_rate),
-            "flat_export_rate": float(self.flat_export_rate),
-            "monthly_fixed_charge": float(self.monthly_fixed_charge),
+            "flat_import_rate": float(self.flat_import_rate) if self.flat_import_rate is not None else None,
+            "off_peak_import_rate": float(self.off_peak_import_rate) if self.off_peak_import_rate is not None else None,
+            "flat_export_rate": float(self.flat_export_rate) if self.flat_export_rate is not None else None,
+            "monthly_fixed_charge": float(self.monthly_fixed_charge) if self.monthly_fixed_charge is not None else None,
             "median_blend_weight": self.median_blend_weight,
             "duplicate_diff_threshold_pct": self.duplicate_diff_threshold_pct,
             "latitude_deg": self.latitude_deg,
@@ -109,12 +120,12 @@ class AddonConfig:
             language=str(raw.get("language", "pl")).strip().lower(),
             compute_threads=int(raw.get("compute_threads", 1)),
             forecast_interval_minutes=int(raw.get("forecast_interval_minutes", 30)),
-            tariff_currency=str(raw.get("tariff_currency", "PLN")).upper(),
+            tariff_currency=str(raw["tariff_currency"]).upper() if raw.get("tariff_currency") else None,
             tariff_plan=str(raw.get("tariff_plan", "flat")).strip(),
-            flat_import_rate=Decimal(str(raw.get("flat_import_rate", "1.15"))),
-            off_peak_import_rate=Decimal(str(raw.get("off_peak_import_rate", "0.75"))),
-            flat_export_rate=Decimal(str(raw.get("flat_export_rate", "0.35"))),
-            monthly_fixed_charge=Decimal(str(raw.get("monthly_fixed_charge", "0.00"))),
+            flat_import_rate=raw.get("flat_import_rate"),
+            off_peak_import_rate=raw.get("off_peak_import_rate"),
+            flat_export_rate=raw.get("flat_export_rate"),
+            monthly_fixed_charge=raw.get("monthly_fixed_charge"),
             median_blend_weight=float(raw.get("median_blend_weight", 0.625)),
             duplicate_diff_threshold_pct=float(raw.get("duplicate_diff_threshold_pct", 1.5)),
             latitude_deg=float(lat) if lat is not None else None,

@@ -1,7 +1,7 @@
 name: "EffiHavex AI"
-version: "0.2.0-mvp.1"
+version: "0.2.0-mvp.2"
 slug: "effihavex_ai"
-description: "Lokalna aplikacja HAOS (L0 tylko odczyt): prognoza zużycia energii, rachunku miesięcznego, jakość źródeł i samoocena trafności WAPE."
+description: "Lokalna aplikacja HAOS (L0 tylko odczyt): prognoza importu z sieci, rachunku miesięcznego, jakość źródeł i samoocena trafności WAPE."
 arch:
   - amd64
   - aarch64
@@ -23,28 +23,21 @@ options:
   language: "pl"
   compute_threads: 1
   forecast_interval_minutes: 30
-  tariff_currency: "PLN"
   tariff_plan: "flat"
-  flat_import_rate: 1.15
-  off_peak_import_rate: 0.75
-  flat_export_rate: 0.35
-  monthly_fixed_charge: 0.0
   median_blend_weight: 0.625
   duplicate_diff_threshold_pct: 1.5
-  latitude_deg: 52.23
-  longitude_deg: 21.01
   log_level: "INFO"
 schema:
   operating_mode: list(L0_read_only)
   language: list(pl|en)
   compute_threads: int(1,2)
   forecast_interval_minutes: int(15,60)
-  tariff_currency: match(^[A-Z]{3}$)
+  tariff_currency: match(^[A-Z]{3}$)?
   tariff_plan: list(flat|G11|G12|G12w)
-  flat_import_rate: float(0,100)
-  off_peak_import_rate: float(0,100)
-  flat_export_rate: float(0,100)
-  monthly_fixed_charge: float(0,10000)
+  flat_import_rate: float(0,100)?
+  off_peak_import_rate: float(0,100)?
+  flat_export_rate: float(0,100)?
+  monthly_fixed_charge: float(0,10000)?
   median_blend_weight: float(0,1)
   duplicate_diff_threshold_pct: float(0.1,10)
   latitude_deg: float(-90,90)?

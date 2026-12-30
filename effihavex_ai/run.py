@@ -7,7 +7,7 @@ Never silently falls back to demo data when running in ``supervisor`` mode.
 from __future__ import annotations
 
 import argparse
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -18,17 +18,19 @@ import sys
 import threading
 from typing import Any
 
-# Ensure repo root (dev) or /app (container) is importable for standalone ehx_core and app.*
+# Use the packaged core in development too. The Dockerfile copies it to /app.
 _ADDON_DIR = Path(__file__).resolve().parent
-_REPO_ROOT = _ADDON_DIR.parent
-for _p in (str(_ADDON_DIR), str(_REPO_ROOT)):
-    if _p not in sys.path:
-        sys.path.insert(0, _p)
+_BUNDLED = _ADDON_DIR / "vendor"
+if _BUNDLED.is_dir():
+    sys.path.insert(0, str(_BUNDLED))
+if str(_ADDON_DIR) not in sys.path:
+    sys.path.insert(0, str(_ADDON_DIR))
 
 from app.config import VALID_LANGUAGES, AddonConfig  # noqa: E402
 from app.mvp_pipeline import run_mvp_cycle  # noqa: E402
+from app.preferences import read_preference, save_edit
 from app.store import MvpStore  # noqa: E402
-from app.supervisor_client import DemoHaDataSource, HaDataSource, SupervisorApiError, SupervisorHaClient  # noqa: E402
+from app.supervisor_client import DemoHaDataSource, HaDataSource, SupervisorHaClient  # noqa: E402
 
 _UI_DIR = _ADDON_DIR / "ui"
 _STATIC_ASSETS: dict[str, tuple[str, str]] = {
@@ -42,11 +44,10 @@ _STATIC_ASSETS: dict[str, tuple[str, str]] = {
     "/assets/locales/en.json": ("locales/en.json", "application/json; charset=utf-8"),
 }
 _MAX_SETTINGS_BODY_BYTES = 4096
-_ALLOWED_SETTING_KEYS = frozenset({"language"})
 _LOG = logging.getLogger("effihavex_addon")
 
 
-def build_data_source(mode: str, config: AddonConfig) -> HaDataSource:
+def build_data_source(mode: str, config: AddonConfig, store: MvpStore) -> HaDataSource:
     if mode == "demo":
         return DemoHaDataSource(
             end_time=datetime.now(UTC).replace(minute=0, second=0, microsecond=0),
@@ -54,8 +55,22 @@ def build_data_source(mode: str, config: AddonConfig) -> HaDataSource:
             longitude_deg=config.longitude_deg if config.longitude_deg is not None else 21.01,
         )
     if mode == "supervisor":
-        return SupervisorHaClient()
+        return SupervisorHaClient(on_denial=store.increment_denials)
     raise ValueError(f"Unsupported mode: {mode!r}")
+
+
+def stale_snapshot(snapshot: dict[str, Any], reason: str) -> dict[str, Any]:
+    """Retain dated evidence, never present cached predictions as current."""
+    result = dict(snapshot)
+    result["availability"] = {**snapshot["availability"], "state": "stale", "reason": reason}
+    result["tomorrow_forecast"] = {"status": "stale", "hourly": [], "total_p50_kwh": None}
+    result["monthly_bill"] = {"status": "stale", "projected_month_bill": None}
+    auto = snapshot["autonomy"]
+    result["autonomy"] = {**auto, "readiness_gates": [
+        {**g, "passed": False, "actual": False} if g["gate_id"] == "fresh_meter" else g
+        for g in auto["readiness_gates"]
+    ]}
+    return result
 
 
 class AddonState:
@@ -64,11 +79,43 @@ class AddonState:
         self.config = config
         self.store = store
         self._explicit_source = source
-        self._lock = threading.Lock()
+        self._lock = threading.RLock()
         self.last_error: str | None = None
-        self.latest: dict[str, Any] | None = store.latest_run()
+        previous = store.latest_run(mode, store.settings_revision(mode))
+        self.latest = stale_snapshot(previous, "restart") if previous else None
+
+    def history(self):
+        return self.store.list_accuracy_trend(30, self.mode, self.store.settings_revision(self.mode))
+
+    def snapshot(self):
+        with self._lock:
+            if self.latest is None:
+                return None
+            if (datetime.now(UTC) - datetime.fromisoformat(self.latest["issued_at"]) >
+                    timedelta(minutes=2 * self.config.forecast_interval_minutes)):
+                self.latest = stale_snapshot(self.latest, "expired")
+            return {
+                **self.latest,
+                "autonomy": {**self.latest["autonomy"], "blocked_commands_count": self.store.denial_count()},
+                "accuracy_history": self.history(),
+            }
+
+    def update_settings(self, body: dict[str, Any]) -> dict[str, Any]:
+        with self._lock:
+            if not isinstance(body, dict):
+                raise ValueError("Invalid preferences")
+            if set(body) == {"language"} and isinstance(body["language"], str) and body["language"] in VALID_LANGUAGES:
+                self.store.set_setting("language", body["language"])
+            else:
+                save_edit(self.store, self.mode, self.latest, body)
+                self.latest = None
+            return self.get_settings_payload()
 
     def get_settings_payload(self) -> dict[str, Any]:
+        with self._lock:
+            return self._settings()
+
+    def _settings(self) -> dict[str, Any]:
         override = self.store.get_setting("language")
         if override in VALID_LANGUAGES:
             eff_lang = override
@@ -81,18 +128,23 @@ class AddonState:
             "language_source": lang_source,
             "supported_languages": ["pl", "en"],
             "addon_config": self.config.to_public_dict(),
+            "revision": self.store.settings_revision(self.mode),
+            "meters": read_preference(self.store, self.mode, "meters"),
+            "tariff": read_preference(self.store, self.mode, "tariff"),
         }
 
     def refresh(self) -> dict[str, Any]:
         with self._lock:
             try:
-                src = self._explicit_source or build_data_source(self.mode, self.config)
+                src = self._explicit_source or build_data_source(self.mode, self.config, self.store)
                 summary = run_mvp_cycle(src, self.config, self.store, mode=self.mode)
                 self.latest = summary
                 self.last_error = None
                 return summary
-            except (SupervisorApiError, ValueError, RuntimeError) as exc:
-                self.last_error = str(exc)
+            except Exception:
+                self.last_error = "refresh_failed"
+                if self.latest:
+                    self.latest = stale_snapshot(self.latest, self.last_error)
                 raise
 
 
@@ -141,22 +193,19 @@ def make_handler(state: AddonState) -> type[BaseHTTPRequestHandler]:
                 self._send_json(HTTPStatus.OK, state.get_settings_payload())
                 return
             if path == "/api/history":
-                self._send_json(HTTPStatus.OK, {"history": state.store.list_accuracy_trend(30)})
+                self._send_json(HTTPStatus.OK, {"history": state.history()})
                 return
             if path == "/api/mvp/summary":
-                if state.latest is None:
+                payload = state.snapshot()
+                if payload is None:
                     try:
-                        state.refresh()
-                    except Exception as exc:
+                        payload = state.refresh()
+                    except Exception:
                         self._send_json(HTTPStatus.SERVICE_UNAVAILABLE, {
-                            "error": str(exc),
-                            "mode": state.mode,
+                            "error": "refresh_failed", "mode": state.mode,
                             "operating_mode": state.config.operating_mode,
                         })
                         return
-                assert state.latest is not None
-                payload = dict(state.latest)
-                payload["accuracy_history"] = state.store.list_accuracy_trend(30)
                 self._send_json(HTTPStatus.OK, payload)
                 return
             self._send_json(HTTPStatus.NOT_FOUND, {"error": "not_found"})
@@ -164,48 +213,25 @@ def make_handler(state: AddonState) -> type[BaseHTTPRequestHandler]:
         def do_POST(self) -> None:  # noqa: N802
             path = self.path.split("?", 1)[0]
             if path == "/api/settings":
-                raw_len = self.headers.get("Content-Length", "0")
                 try:
-                    length = int(raw_len)
-                except ValueError:
-                    length = -1
-                if length <= 0 or length > _MAX_SETTINGS_BODY_BYTES:
-                    self._send_json(HTTPStatus.BAD_REQUEST, {
-                        "error": "invalid_settings",
-                        "allowed_keys": sorted(_ALLOWED_SETTING_KEYS),
-                        "allowed_languages": sorted(VALID_LANGUAGES),
-                    })
-                    return
-                try:
+                    length = int(self.headers.get("Content-Length", "0"))
+                    if not 0 < length <= _MAX_SETTINGS_BODY_BYTES:
+                        self.close_connection = True
+                        raise ValueError("Invalid settings size")
                     body = json.loads(self.rfile.read(length).decode("utf-8"))
-                except (UnicodeDecodeError, ValueError):
-                    self._send_json(HTTPStatus.BAD_REQUEST, {
-                        "error": "invalid_settings",
-                        "allowed_keys": sorted(_ALLOWED_SETTING_KEYS),
-                        "allowed_languages": sorted(VALID_LANGUAGES),
-                    })
+                    payload = state.update_settings(body)
+                except (ValueError, RecursionError):
+                    self._send_json(HTTPStatus.BAD_REQUEST, {"error": "invalid_settings"})
                     return
-                if (
-                    not isinstance(body, dict)
-                    or set(body.keys()) != _ALLOWED_SETTING_KEYS
-                    or not isinstance(body.get("language"), str)
-                    or body["language"] not in VALID_LANGUAGES
-                ):
-                    self._send_json(HTTPStatus.BAD_REQUEST, {
-                        "error": "invalid_settings",
-                        "allowed_keys": sorted(_ALLOWED_SETTING_KEYS),
-                        "allowed_languages": sorted(VALID_LANGUAGES),
-                    })
-                    return
-                # Strictly local SQLite persistence only; zero Home Assistant Supervisor calls.
-                state.store.set_setting("language", body["language"])
-                self._send_json(HTTPStatus.OK, state.get_settings_payload())
+                self._send_json(HTTPStatus.OK, payload)
                 return
             if path == "/api/mvp/refresh":
                 try:
                     summary = state.refresh()
-                except Exception as exc:
-                    self._send_json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": str(exc), "mode": state.mode})
+                except Exception:
+                    self._send_json(HTTPStatus.SERVICE_UNAVAILABLE, {
+                        "error": "refresh_failed", "mode": state.mode, "snapshot": state.snapshot(),
+                    })
                     return
                 self._send_json(HTTPStatus.OK, summary)
                 return
@@ -240,8 +266,8 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         state.refresh()
-    except Exception as exc:
-        _LOG.warning("Initial MVP refresh failed (%s): %s", args.mode, exc)
+    except Exception:
+        _LOG.warning("Initial MVP refresh failed (%s)", args.mode)
 
     port = args.port if args.port is not None else config.ingress_port
     server = create_server(state, host=args.host, port=port)
@@ -252,8 +278,8 @@ def main(argv: list[str] | None = None) -> int:
         while not stop_event.wait(interval_s):
             try:
                 state.refresh()
-            except Exception as exc:
-                _LOG.warning("Scheduled MVP refresh failed: %s", exc)
+            except Exception:
+                _LOG.warning("Scheduled MVP refresh failed")
 
     sched = threading.Thread(target=_scheduler, name="ehx-mvp-scheduler", daemon=True)
     sched.start()

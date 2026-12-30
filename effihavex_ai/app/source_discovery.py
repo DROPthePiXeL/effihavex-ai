@@ -89,6 +89,9 @@ def parse_energy_prefs(prefs: Mapping[str, Any] | None) -> list[SourceCandidate]
                 continue
             kind = str(item.get("type", "")).strip().lower()
             if kind == "grid":
+                # Unified grid connections and pre-migration flow lists.
+                add(item.get("stat_energy_from"), "import")
+                add(item.get("stat_energy_to"), "export")
                 for flow in item.get("flow_from") or ():
                     if isinstance(flow, Mapping):
                         add(flow.get("stat_energy_from"), "import")
@@ -169,6 +172,114 @@ def merge_discovered_sources(
     return sorted(
         by_key.values(),
         key=lambda c: (ROLE_ORDER.index(c.role) if c.role in ROLE_ORDER else 99, c.entity_id),
+    )
+
+
+def normalize_statistics(
+    candidates: Sequence[SourceCandidate],
+    raw: Mapping[str, Sequence[Mapping[str, Any]]],
+    metadata: Mapping[str, Mapping[str, Any]],
+) -> tuple[dict[str, list[dict[str, Any]]], dict[str, str | None], dict[str, str]]:
+    """Return kWh rows, original row units and blocking errors, keyed by statistic.
+
+    Without a units override, Recorder returns values in its *display* unit.
+    The storage unit can differ. An entity name or registry label proves neither.
+    """
+    roles: dict[str, set[str]] = {}
+    for candidate in candidates:
+        roles.setdefault(candidate.entity_id, set()).add(candidate.role)
+    rows: dict[str, list[dict[str, Any]]] = {}
+    units: dict[str, str | None] = {}
+    issues: dict[str, str] = {}
+    for eid, assigned in roles.items():
+        rows[eid] = []
+        meta = metadata.get(eid)
+        if not isinstance(meta, Mapping):
+            meta = {}
+        stored = meta.get("statistics_unit_of_measurement", meta.get("unit_of_measurement"))
+        unit = meta.get("display_unit_of_measurement", stored)
+        units[eid] = unit if isinstance(unit, str) else None
+        if len(assigned) != 1 or not assigned.issubset(ROLE_ORDER):
+            issues[eid] = "role_conflict"
+        elif stored not in ("Wh", "kWh") or unit not in ("Wh", "kWh"):
+            issues[eid] = "unknown_unit"
+        elif (meta.get("statistic_id", eid) != eid or meta.get("has_sum", True) is not True
+              or meta.get("unit_class") not in (None, "energy")):
+            issues[eid] = "incompatible_statistic"
+        if eid in issues:
+            continue
+        divisor = 1000 if unit == "Wh" else 1
+        for raw_row in raw.get(eid, ()):
+            if not isinstance(raw_row, Mapping):
+                continue
+            row = dict(raw_row)
+            for key in ("sum", "state"):
+                if key not in row:
+                    continue
+                v = row[key]
+                row[key] = v / divisor if type(v) in (float, int) and isfinite(v) else None
+            rows[eid].append(row)
+    return rows, units, issues
+
+
+def select_meter_sources(
+    resolved: Sequence[ResolvedSource],
+    issues: Mapping[str, str],
+    selection: Mapping[str, str | None] | None,
+) -> tuple[dict[str, str], dict[str, str]]:
+    """Use one unambiguous grid boundary. A saved choice never silently falls back."""
+    chosen: dict[str, str] = {}
+    errors: dict[str, str] = {}
+    for role in ROLE_ORDER:
+        matches = [s for s in resolved if s.role == role]
+        grid = role in ("import", "export")
+        if grid and selection is not None:
+            eid = selection.get(role)
+            if role == "export" and eid is None:
+                continue
+            if role == "export" and eid == selection.get("import"):
+                errors[role] = "role_conflict"
+                continue
+            source = next((s for s in matches if s.entity_id == eid), None)
+            if source is None:
+                errors[role] = "selection_missing"
+                continue
+            if source.excluded_duplicate:
+                errors[role] = "duplicate"
+                continue
+        else:
+            unique = [s for s in matches if not s.excluded_duplicate]
+            if len(unique) != 1:
+                if grid and matches:
+                    errors[role] = "selection_required"
+                elif role == "import":
+                    errors[role] = "no_import_source"
+                continue
+            source = unique[0]
+        if source.entity_id in issues:
+            if grid:
+                errors[role] = issues[source.entity_id]
+            continue
+        chosen[role] = source.entity_id
+    return chosen, errors
+
+
+def duplicate_guard_ready(
+    resolved: Sequence[ResolvedSource],
+    issues: Mapping[str, str],
+    primary_sources: Mapping[str, str],
+    selection_issues: Mapping[str, str],
+) -> bool:
+    """Every selected meter and every mirror link must resolve to a primary."""
+    if "import" not in primary_sources or selection_issues:
+        return False
+    if len(set(primary_sources.values())) != len(primary_sources):
+        return False
+    valid = {(s.role, s.entity_id) for s in resolved
+             if not s.excluded_duplicate and s.entity_id not in issues}
+    return all(pair in valid for pair in primary_sources.items()) and all(
+        s.duplicate_of != s.entity_id and (s.role, s.duplicate_of) in valid
+        for s in resolved if s.excluded_duplicate
     )
 
 

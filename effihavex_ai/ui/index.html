@@ -47,8 +47,18 @@
         </div>
         <div id="error-banner" class="banner banner-err hidden"></div>
 
+        <div id="pilot-feedback" class="banner hidden" role="status"></div>
+
         <!-- VIEW 1: OVERVIEW -->
         <section class="view-panel" id="view-overview" data-view-panel="overview">
+          <article class="card pilot-summary">
+            <div>
+              <h3 id="meter-status"></h3>
+              <p id="meter-time" class="muted"></p>
+              <p id="pilot-reason"></p>
+            </div>
+            <button type="button" class="btn-primary" id="pilot-next"></button>
+          </article>
           <div class="grid-kpi">
             <article class="card kpi-forecast">
               <div class="kpi-label" id="tomorrow-title">Prognoza zużycia na jutro (—)</div>
@@ -92,8 +102,27 @@
 
         <!-- VIEW 2: COSTS & TARIFFS -->
         <section class="view-panel hidden" id="view-costs" data-view-panel="costs">
+          <form id="tariff-form" class="card pilot-form">
+            <h3 data-label="pilot.prices"></h3>
+            <p class="muted" id="tariff-status"></p>
+            <div class="pilot-fields">
+              <label><span data-label="pilot.plan"></span>
+                <select id="tariff_plan"><option value="flat"></option><option>G11</option><option>G12</option><option>G12w</option></select>
+              </label>
+              <label><span data-label="pilot.currency"></span><input id="tariff_currency" type="text" required maxlength="3" pattern="[A-Za-z]{3}" autocomplete="off"></label>
+              <label><span data-label="pilot.rate"></span><input id="flat_import_rate" required type="text" inputmode="decimal"></label>
+              <label><span data-label="pilot.offpeak"></span><input id="off_peak_import_rate" type="text" inputmode="decimal"></label>
+              <label><span data-label="pilot.credit"></span><input id="flat_export_rate" type="text" inputmode="decimal"></label>
+              <label><span data-label="pilot.fee"></span><input id="monthly_fixed_charge" required type="text" inputmode="decimal"></label>
+            </div>
+            <div class="pilot-actions">
+              <button type="submit" class="btn-primary" data-label="pilot.save_tariff"></button>
+              <button type="button" class="btn-secondary" id="reset-tariff" data-label="pilot.unconfirm"></button>
+            </div>
+          </form>
           <article class="card">
             <h3 id="costs-plan-title">Aktywny plan taryfowy: —</h3>
+            <p id="cost-explanation"></p>
             <p class="muted" id="costs-plan-desc">—</p>
             <div id="costs-holidays-badge" class="banner banner-info hidden banner-inline"></div>
           </article>
@@ -185,6 +214,7 @@
         <section class="view-panel hidden" id="view-forecasts" data-view-panel="forecasts">
           <article class="card">
             <h3 id="forecasts-eval-title">Samoocena trafności modelu vs metoda bazowa (tydzień wcześniej)</h3>
+            <p id="issued-evidence" class="banner banner-info"></p>
             <p class="muted" id="eval-meta">—</p>
             <div class="table-wrap">
               <table>
@@ -237,6 +267,20 @@
 
         <!-- VIEW 4: SOURCES & TOPOLOGY -->
         <section class="view-panel hidden" id="view-sources" data-view-panel="sources">
+          <form id="meters-form" class="card pilot-form">
+            <h3 data-label="pilot.meters"></h3>
+            <p data-label="pilot.boundary"></p>
+            <p class="muted" id="meters-current"></p>
+            <div class="pilot-fields">
+              <label><span data-label="pilot.import"></span><select id="grid-import" required></select></label>
+              <label><span data-label="pilot.export"></span><select id="grid-export"></select></label>
+            </div>
+            <ul id="meter-options" class="meter-options"></ul>
+            <div class="pilot-actions">
+              <button type="submit" class="btn-primary" data-label="pilot.save_meters"></button>
+              <button type="button" class="btn-secondary" id="reset-meters" data-label="pilot.auto"></button>
+            </div>
+          </form>
           <article class="card">
             <h3 id="sources-topology-title">Schemat przepływów i powiązań źródeł (2D)</h3>
             <p class="muted" id="sources-topology-hint">—</p>

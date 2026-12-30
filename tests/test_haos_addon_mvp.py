@@ -8,8 +8,8 @@ import json
 from pathlib import Path
 import subprocess
 import sys
-import threading
-from urllib.request import Request, urlopen
+from http.client import HTTPResponse
+from urllib.request import Request
 
 import pytest
 
@@ -19,6 +19,8 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 if str(ADDON_DIR) not in sys.path:
     sys.path.insert(0, str(ADDON_DIR))
+
+sys.path.insert(0, str(ADDON_DIR / "vendor"))
 
 from app.config import AddonConfig  # noqa: E402
 from app.data_quality import assess_hourly_series_quality, extract_hourly_deltas  # noqa: E402
@@ -65,7 +67,7 @@ def test_standalone_ehx_core_imports_without_ha_or_probatio():
     )
     proc = subprocess.run(
         [sys.executable, "-B", "-c", script],
-        cwd=ROOT,
+        cwd=ADDON_DIR / "vendor",
         capture_output=True,
         text=True,
         check=False,
@@ -320,7 +322,8 @@ def test_pv_night_sleep_vs_daytime_gap_and_counter_drop():
 # 5. Full MVP pipeline (56 days) + SQLite persistence + cold-start honesty
 def test_mvp_pipeline_end_to_end_and_sqlite_roundtrip(tmp_path: Path):
     now = datetime(2026, 11, 20, 0, 0, tzinfo=UTC)
-    cfg = AddonConfig()
+    cfg = AddonConfig(tariff_confirmed=True, tariff_currency="PLN", flat_import_rate=1.15,
+                      flat_export_rate=.35, monthly_fixed_charge=0)
     store = MvpStore(tmp_path / "mvp.sqlite3")
     demo = DemoHaDataSource(end_time=now, days=56)
 
@@ -341,7 +344,8 @@ def test_mvp_pipeline_end_to_end_and_sqlite_roundtrip(tmp_path: Path):
     fc = summary["tomorrow_forecast"]
     assert len(fc["hourly"]) == 24
     assert fc["total_p50_kwh"] is not None and fc["total_p50_kwh"] > 0
-    assert fc["total_p10_kwh"] <= fc["total_p50_kwh"] <= fc["total_p90_kwh"]
+    assert fc["total_p10_kwh"] is None and fc["total_p90_kwh"] is None
+    assert all(r["p10_kwh"] <= r["p50_kwh"] <= r["p90_kwh"] for r in fc["hourly"])
 
     bill = summary["monthly_bill"]
     assert bill["currency"] == "PLN"
@@ -374,7 +378,7 @@ def test_mvp_pipeline_end_to_end_and_sqlite_roundtrip(tmp_path: Path):
     assert all(r["bias_pct"] is not None and "mbe_kwh" in r for r in acc_rows)
     assert len(store.list_source_status()) == 4
     assert store.check_integrity()["integrity_ok"] is True
-    assert store.check_integrity()["schema_version"] == 3
+    assert store.check_integrity()["schema_version"] == 4
 
     # Cold-start honesty: empty HA prefs -> no fabricated forecast or WAPE.
     class _EmptySource:
@@ -417,87 +421,93 @@ def test_addon_config_lock_and_no_old_vision_bloat():
     assert "#" not in (ADDON_DIR / "ui" / "style.css").read_text(encoding="utf-8")
 
 
-# 7. Live in-process Ingress HTTP server smoke test (incl. /api/settings & /api/history)
+# 7. In-memory Ingress HTTP server smoke test (incl. /api/settings & /api/history)
 def test_ingress_http_server_smoke(tmp_path: Path):
-    from urllib.error import HTTPError
 
     db_path = tmp_path / "http_mvp.sqlite3"
     cfg = AddonConfig()
     store = MvpStore(db_path)
     demo = DemoHaDataSource(end_time=datetime(2026, 11, 20, 0, 0, tzinfo=UTC), days=56)
     state = addon_run.AddonState(mode="demo", config=cfg, store=store, source=demo)
-    server = addon_run.create_server(state, host="127.0.0.1", port=0)
-    port = server.server_address[1]
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-    try:
-        base = f"http://127.0.0.1:{port}"
-        html_body = urlopen(f"{base}/", timeout=5).read().decode("utf-8")
-        assert "L0 — tylko odczyt (brak sterowania)" in html_body
-        assert "./assets/app.js" in html_body
-        assert "http://" not in html_body and "https://" not in html_body
+    def urlopen(target, timeout=5):
+        # Feed actual HTTP bytes to the handler without binding a socket.
+        req = Request(target) if isinstance(target, str) else target
+        data = req.data or b""
+        raw = (f"{req.get_method()} {req.selector} HTTP/1.1\r\nConnection: close\r\n"
+               f"Content-Length: {len(data)}\r\n\r\n").encode() + data
+        class MemorySocket:
+            def __init__(self, payload):
+                self.incoming, self.outgoing = BytesIO(payload), BytesIO()
+            def makefile(self, *args):
+                return self.incoming
+            def sendall(self, value):
+                self.outgoing.write(value)
+        stream = MemorySocket(raw)
+        addon_run.make_handler(state)(stream, ("offline", 0), None)
+        response = HTTPResponse(MemorySocket(stream.outgoing.getvalue()))
+        response.begin()
+        return response
 
-        # New 0.2.0 static i18n assets must serve cleanly.
-        for asset in ("/assets/i18n.js", "/assets/locales/pl.json", "/assets/locales/en.json"):
-            assert urlopen(f"{base}{asset}", timeout=5).status == 200
+    base = "http://offline.invalid"
+    html_body = urlopen(f"{base}/", timeout=5).read().decode("utf-8")
+    assert "L0 — tylko odczyt (brak sterowania)" in html_body
+    assert "./assets/app.js" in html_body
+    assert "http://" not in html_body and "https://" not in html_body
 
-        health = json.loads(urlopen(f"{base}/api/health", timeout=5).read().decode("utf-8"))
-        assert health["status"] == "ok" and health["physical_control_supported"] is False
+    # New 0.2.0 static i18n assets must serve cleanly.
+    for asset in ("/assets/i18n.js", "/assets/locales/pl.json", "/assets/locales/en.json"):
+        assert urlopen(f"{base}{asset}", timeout=5).status == 200
 
-        # Settings default from config, then persist strictly whitelisted language change.
-        settings_init = json.loads(urlopen(f"{base}/api/settings", timeout=5).read().decode("utf-8"))
-        assert settings_init["language"] == "pl"
-        assert settings_init["language_source"] == "addon_config"
-        assert settings_init["addon_config"]["tariff_plan"] == "flat"
+    health = json.loads(urlopen(f"{base}/api/health", timeout=5).read().decode("utf-8"))
+    assert health["status"] == "ok" and health["physical_control_supported"] is False
 
-        def _post_settings(payload: dict) -> int:
-            req_s = Request(
-                f"{base}/api/settings",
-                data=json.dumps(payload).encode("utf-8"),
-                headers={"Content-Type": "application/json"},
-                method="POST",
-            )
-            try:
-                with urlopen(req_s, timeout=5) as resp:
-                    return resp.status
-            except HTTPError as err:
-                return err.code
+    # Settings default from config, then persist strictly whitelisted language change.
+    settings_init = json.loads(urlopen(f"{base}/api/settings", timeout=5).read().decode("utf-8"))
+    assert settings_init["language"] == "pl"
+    assert settings_init["language_source"] == "addon_config"
+    assert settings_init["addon_config"]["tariff_plan"] == "flat"
 
-        assert _post_settings({"language": "de"}) == 400
-        assert _post_settings({"autonomy_level": "L2"}) == 400
-        assert _post_settings({"language": "en", "extra": True}) == 400
-
-        req_ok = Request(
+    def _post_settings(payload: dict) -> int:
+        req_s = Request(
             f"{base}/api/settings",
-            data=json.dumps({"language": "en"}).encode("utf-8"),
+            data=json.dumps(payload).encode("utf-8"),
             headers={"Content-Type": "application/json"},
             method="POST",
         )
-        updated = json.loads(urlopen(req_ok, timeout=5).read().decode("utf-8"))
-        assert updated["language"] == "en"
-        assert updated["language_source"] == "user_override"
+        with urlopen(req_s) as resp:
+            return resp.status
 
-        # Verify persistence across fresh MvpStore instance.
-        assert MvpStore(db_path).get_setting("language") == "en"
+    assert _post_settings({"language": "de"}) == 400
+    assert _post_settings({"autonomy_level": "L2"}) == 400
+    assert _post_settings({"language": "en", "extra": True}) == 400
 
-        summary = json.loads(urlopen(f"{base}/api/mvp/summary", timeout=5).read().decode("utf-8"))
-        assert summary["tomorrow_forecast"]["total_p50_kwh"] > 0
-        assert summary["addon_version"] == "0.2.0-mvp.1"
-        assert summary["autonomy"]["current_level"] == "L0"
-        assert summary["autonomy"]["control_enabled"] is False
-        assert summary["autonomy"]["sent_commands_count"] == 0
+    req_ok = Request(
+        f"{base}/api/settings",
+        data=json.dumps({"language": "en"}).encode("utf-8"),
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    updated = json.loads(urlopen(req_ok, timeout=5).read().decode("utf-8"))
+    assert updated["language"] == "en"
+    assert updated["language_source"] == "user_override"
 
-        req = Request(f"{base}/api/mvp/refresh", method="POST")
-        refreshed = json.loads(urlopen(req, timeout=5).read().decode("utf-8"))
-        assert refreshed["run_id"] >= summary["run_id"]
+    # Verify persistence across fresh MvpStore instance.
+    assert MvpStore(db_path).get_setting("language") == "en"
 
-        hist = json.loads(urlopen(f"{base}/api/history", timeout=5).read().decode("utf-8"))
-        assert len(hist["history"]) >= 2
-        assert hist["history"][0]["run_id"] < hist["history"][-1]["run_id"]
-    finally:
-        server.shutdown()
-        server.server_close()
-        thread.join(timeout=5)
+    summary = json.loads(urlopen(f"{base}/api/mvp/summary", timeout=5).read().decode("utf-8"))
+    assert summary["tomorrow_forecast"]["total_p50_kwh"] > 0
+    assert summary["addon_version"] == "0.2.0-mvp.2"
+    assert summary["autonomy"]["current_level"] == "L0"
+    assert summary["autonomy"]["control_enabled"] is False
+    assert summary["autonomy"]["sent_commands_count"] == 0
+
+    req = Request(f"{base}/api/mvp/refresh", method="POST")
+    refreshed = json.loads(urlopen(req, timeout=5).read().decode("utf-8"))
+    assert refreshed["run_id"] >= summary["run_id"]
+
+    hist = json.loads(urlopen(f"{base}/api/history", timeout=5).read().decode("utf-8"))
+    assert len(hist["history"]) >= 2
+    assert hist["history"][0]["run_id"] < hist["history"][-1]["run_id"]
 
 
 # 8. Causal drift correction (-15% step shift => |Bias %| < 5%) & i-168 lag fallback
@@ -537,8 +547,8 @@ def test_causal_bias_correction_and_i168_fallback():
     assert ev_gap["evaluated_hours"] == ev["evaluated_hours"] - 24
 
 
-# 9. SQLite v1 -> v3 & v2 -> v3 additive migrations (preserves existing rows)
-def test_sqlite_v1_and_v2_to_v3_migration(tmp_path: Path):
+# 9. SQLite v1 -> v4 & v2 -> v4 additive migrations (preserves existing rows)
+def test_sqlite_v1_and_v2_to_v4_migration(tmp_path: Path):
     import sqlite3
 
     # v1 -> v3
@@ -567,7 +577,7 @@ def test_sqlite_v1_and_v2_to_v3_migration(tmp_path: Path):
     conn.close()
 
     store_v1 = MvpStore(db_v1)
-    assert store_v1.check_integrity() == {"schema_version": 3, "integrity_ok": True, "detail": "ok"}
+    assert store_v1.check_integrity() == {"schema_version": 4, "integrity_ok": True, "detail": "ok"}
     assert store_v1.latest_run() is not None
     assert store_v1.latest_run()["addon_version"] == "0.1.0-mvp.1"
     store_v1.set_setting("language", "en")
@@ -605,7 +615,7 @@ def test_sqlite_v1_and_v2_to_v3_migration(tmp_path: Path):
     conn_v2.close()
 
     store_v2 = MvpStore(db_v2)
-    assert store_v2.check_integrity() == {"schema_version": 3, "integrity_ok": True, "detail": "ok"}
+    assert store_v2.check_integrity() == {"schema_version": 4, "integrity_ok": True, "detail": "ok"}
     assert store_v2.latest_run() is not None
     assert store_v2.latest_run()["addon_version"] == "0.1.0-mvp.2"
     assert store_v2.get_setting("language") is None
@@ -633,7 +643,7 @@ def test_vendor_sync_dockerfile_workflow_and_ui_polish():
 
     # Verify config.yaml version bump and that all required schema keys have non-null defaults in options.
     cfg_lines = (ADDON_DIR / "config.yaml").read_text(encoding="utf-8").splitlines()
-    assert any(line.strip() == 'version: "0.2.0-mvp.1"' for line in cfg_lines)
+    assert any(line.strip() == 'version: "0.2.0-mvp.2"' for line in cfg_lines)
 
     def _parse_section(section_name: str) -> dict[str, str]:
         result: dict[str, str] = {}
@@ -654,7 +664,7 @@ def test_vendor_sync_dockerfile_workflow_and_ui_polish():
 
     options = _parse_section("options")
     schema = _parse_section("schema")
-    assert "latitude_deg" in options and "longitude_deg" in options
+    assert {"latitude_deg", "longitude_deg", "tariff_currency", "flat_import_rate"}.isdisjoint(options)
     for key, spec in schema.items():
         if spec.endswith("?"):
             continue
@@ -676,8 +686,8 @@ def test_vendor_sync_dockerfile_workflow_and_ui_polish():
                 parsed_opts[k] = unquoted
     cfg_obj = AddonConfig.from_options_dict(parsed_opts)
     assert cfg_obj.operating_mode == "L0_read_only"
-    assert cfg_obj.latitude_deg == pytest.approx(52.23)
-    assert cfg_obj.longitude_deg == pytest.approx(21.01)
+    assert cfg_obj.latitude_deg is cfg_obj.longitude_deg is None
+    assert not cfg_obj.tariff_confirmed
 
     wf_path = ROOT / ".github" / "workflows" / "addon-image.yml"
     assert wf_path.is_file()
@@ -716,7 +726,7 @@ def test_multi_zone_tariffs_and_polish_holidays(tmp_path: Path):
     from app.tariff_engine import build_tariff_profile, resolve_hour_tariff
 
     zone = ZoneInfo("Europe/Warsaw")
-    cfg_g12 = AddonConfig(tariff_plan="G12", flat_import_rate=Decimal("1.20"), off_peak_import_rate=Decimal("0.60"))
+    cfg_g12 = AddonConfig(tariff_currency="PLN", tariff_confirmed=True, flat_export_rate=.35, monthly_fixed_charge=0, tariff_plan="G12", flat_import_rate=Decimal("1.20"), off_peak_import_rate=Decimal("0.60"))
     prof_g12 = build_tariff_profile(cfg_g12, "Europe/Warsaw")
     # Wednesday 2026-11-18: 03:00 off-peak, 10:00 peak, 14:00 off-peak, 19:00 peak, 23:00 off-peak.
     assert resolve_hour_tariff(datetime(2026, 11, 18, 3, 0, tzinfo=zone).astimezone(UTC), zone, prof_g12, cfg_g12)["zone"] == "off_peak"
@@ -725,7 +735,7 @@ def test_multi_zone_tariffs_and_polish_holidays(tmp_path: Path):
     assert resolve_hour_tariff(datetime(2026, 11, 18, 19, 0, tzinfo=zone).astimezone(UTC), zone, prof_g12, cfg_g12)["zone"] == "peak"
     assert resolve_hour_tariff(datetime(2026, 11, 18, 23, 0, tzinfo=zone).astimezone(UTC), zone, prof_g12, cfg_g12)["zone"] == "off_peak"
 
-    cfg_g12w = AddonConfig(tariff_plan="G12w", flat_import_rate=Decimal("1.20"), off_peak_import_rate=Decimal("0.60"))
+    cfg_g12w = AddonConfig(tariff_currency="PLN", tariff_confirmed=True, flat_export_rate=.35, monthly_fixed_charge=0, tariff_plan="G12w", flat_import_rate=Decimal("1.20"), off_peak_import_rate=Decimal("0.60"))
     prof_g12w = build_tariff_profile(cfg_g12w, "Europe/Warsaw")
     # Saturday 2026-11-21 10:00 is off-peak all day.
     assert resolve_hour_tariff(datetime(2026, 11, 21, 10, 0, tzinfo=zone).astimezone(UTC), zone, prof_g12w, cfg_g12w)["zone"] == "off_peak"
@@ -738,8 +748,8 @@ def test_multi_zone_tariffs_and_polish_holidays(tmp_path: Path):
     now = datetime(2026, 11, 20, 0, 0, tzinfo=UTC)
     demo = DemoHaDataSource(end_time=now, days=56)
     store = MvpStore(tmp_path / "tariff_cmp.sqlite3")
-    res_flat = run_mvp_cycle(demo, AddonConfig(tariff_plan="flat", flat_import_rate=Decimal("1.20")), store, now=now, mode="demo")
-    res_g11 = run_mvp_cycle(demo, AddonConfig(tariff_plan="G11", flat_import_rate=Decimal("1.20")), store, now=now, mode="demo")
+    res_flat = run_mvp_cycle(demo, AddonConfig(tariff_currency="PLN", tariff_confirmed=True, flat_export_rate=.35, monthly_fixed_charge=0, tariff_plan="flat", flat_import_rate=Decimal("1.20")), store, now=now, mode="demo")
+    res_g11 = run_mvp_cycle(demo, AddonConfig(tariff_currency="PLN", tariff_confirmed=True, flat_export_rate=.35, monthly_fixed_charge=0, tariff_plan="G11", flat_import_rate=Decimal("1.20")), store, now=now, mode="demo")
     res_g12 = run_mvp_cycle(demo, cfg_g12, store, now=now, mode="demo")
     res_g12w = run_mvp_cycle(demo, cfg_g12w, store, now=now, mode="demo")
 
@@ -774,7 +784,7 @@ def test_topology_autonomy_and_backward_compat_config(tmp_path: Path):
     })
     assert legacy_cfg.language == "pl"
     assert legacy_cfg.tariff_plan == "flat"
-    assert float(legacy_cfg.off_peak_import_rate) == pytest.approx(0.75)
+    assert legacy_cfg.off_peak_import_rate is None and not legacy_cfg.tariff_confirmed
 
     # Energy Dashboard prefs including device_consumption.
     prefs = {
@@ -796,7 +806,7 @@ def test_topology_autonomy_and_backward_compat_config(tmp_path: Path):
     assert by_node["battery"]["configured"] is False
     assert "battery" in topo["unconfigured_optional_roles"]
 
-    # Demo cycle checks autonomy payload, 5 readiness gates, N100 resources.
+    # Demo cycle checks autonomy payload, 7 readiness gates, N100 resources.
     now = datetime(2026, 11, 20, 0, 0, tzinfo=UTC)
     store = MvpStore(tmp_path / "auto_mvp.sqlite3")
     summary = run_mvp_cycle(DemoHaDataSource(end_time=now, days=56), legacy_cfg, store, now=now, mode="demo")
@@ -804,7 +814,7 @@ def test_topology_autonomy_and_backward_compat_config(tmp_path: Path):
     assert auto["current_level"] == "L0"
     assert auto["control_enabled"] is False
     assert auto["sent_commands_count"] == 0
-    assert len(auto["readiness_gates"]) == 5
+    assert len(auto["readiness_gates"]) == 7
     assert all(isinstance(g["passed"], bool) for g in auto["readiness_gates"])
     res = auto["resources"]
     assert res["ram_budget_mb"] == 256
