@@ -324,6 +324,7 @@ def _formulate(
     additional_demand: tuple[tuple[int, float], ...] | None = None,
     flexible_demand: tuple[dict[int, float], ...] | None = None,
     eliminate_dominated_grid_pairs: bool = False,
+    eliminate_dominated_battery_pairs: bool = False,
 ) -> tuple[LinearProgram, tuple[ElectricalColumns, ...]]:
     if program is None:
         program = LinearProgram()
@@ -382,9 +383,18 @@ def _formulate(
                 grid_direction = program.column(upper=1, integer=True)
                 program.row({imp: 1, grid_direction: -import_limit}, upper=0)
                 program.row({exp: 1, grid_direction: export_limit}, upper=export_limit)
-            battery_direction = program.column(upper=1, integer=True)
-            program.row({charge: 1, battery_direction: -charge_limit}, upper=0)
-            program.row({discharge: 1, battery_direction: discharge_limit}, upper=discharge_limit)
+            round_trip_lossy = float(battery.charge_efficiency) * float(battery.discharge_efficiency) < 1.0
+            battery_dominated = (
+                eliminate_dominated_battery_pairs
+                and point.curtailment_allowed
+                and import_rate >= 0
+                and export_coefficient <= 0
+                and (throughput > 0 or (import_rate > 0 and round_trip_lossy))
+            )
+            if not battery_dominated:
+                battery_direction = program.column(upper=1, integer=True)
+                program.row({charge: 1, battery_direction: -charge_limit}, upper=0)
+                program.row({discharge: 1, battery_direction: discharge_limit}, upper=discharge_limit)
             charge_headroom = {charge: float(battery.charge_efficiency)}
             discharge_headroom = {discharge: 1 / float(battery.discharge_efficiency)}
             if previous is None:

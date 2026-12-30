@@ -56,7 +56,7 @@ def main() -> None:
             "wall_p95_ms": sorted(durations)[ceil(0.95 * len(durations)) - 1],
             "objective": warm.objective, "relaxed_bound": warm.relaxed_bound, "mip_gap": warm.mip_gap,
         }
-    print(json.dumps({"intervals": len(intervals), "repeats_per_method": 20, "results": reports},
+    print(json.dumps({"intervals": len(model.intervals), "repeats_per_method": 20, "results": reports},
                      indent=2, default=str))
 
 

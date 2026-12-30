@@ -138,3 +138,78 @@ def node_balance(
     net = inbound - outbound
     tolerance = max(absolute, relative * max(inbound, outbound))
     return EnergyBalance(interval, abs(net) <= tolerance, Quantity(net, Unit.KWH))
+
+
+def thermal_power_kw(
+    mass_flow_kg_s: Decimal | float | str,
+    specific_heat_kj_kg_k: Decimal | float | str,
+    delta_t_k: Decimal | float | str,
+) -> Decimal:
+    """Compute hydraulic thermal power Q = m_dot * c_p * dT (kW).
+
+    Mass flow is in kg/s, specific heat in kJ/(kg·K) (water ≈ 4.186),
+    and delta_t_k = T_supply - T_return in K (or °C).
+    """
+    m_dot = finite_decimal(mass_flow_kg_s)
+    c_p = finite_decimal(specific_heat_kj_kg_k)
+    d_t = finite_decimal(delta_t_k)
+    if m_dot < 0:
+        raise ValueError("mass_flow_kg_s must be non-negative")
+    if c_p <= 0:
+        raise ValueError("specific_heat_kj_kg_k must be positive")
+    return (m_dot * c_p * d_t).quantize(Decimal("0.0001"))
+
+
+def compute_cop(
+    thermal_output_kw: Decimal | float | str | None,
+    electrical_input_kw: Decimal | float | str | None,
+) -> Decimal | None:
+    """Return COP = Q_th / P_el only when both inputs are valid and P_el > 0."""
+    if thermal_output_kw is None or electrical_input_kw is None:
+        return None
+    q_th = finite_decimal(thermal_output_kw)
+    p_el = finite_decimal(electrical_input_kw)
+    if p_el <= 0 or q_th < 0:
+        return None
+    return (q_th / p_el).quantize(Decimal("0.01"))
+
+
+def multi_resource_balance(
+    *,
+    domain: str,
+    inputs: Decimal | float | str,
+    outputs: Decimal | float | str,
+    storage_delta: Decimal | float | str = Decimal(0),
+    losses: Decimal | float | str = Decimal(0),
+    exports: Decimal | float | str = Decimal(0),
+    battery_counted_as_primary_generation: bool = False,
+    tolerance_abs: Decimal = Decimal("0.001"),
+    tolerance_rel: Decimal = Decimal("0.01"),
+) -> dict[str, object]:
+    """Validate physical conservation: inputs - outputs - storage_delta - losses - exports == 0.
+
+    Storage discharge is a storage delta, never primary generation.
+    """
+    if battery_counted_as_primary_generation:
+        raise ValueError("battery/buffer discharge cannot be counted as primary generation")
+    inp = finite_decimal(inputs)
+    out = finite_decimal(outputs)
+    stor = finite_decimal(storage_delta)
+    loss = finite_decimal(losses)
+    exp = finite_decimal(exports)
+    if min(inp, out, loss, exp) < 0:
+        raise ValueError("balance flow magnitudes must be non-negative")
+    residual = inp - out - stor - loss - exp
+    scale = max(inp, out + abs(stor) + loss + exp)
+    tol = max(tolerance_abs, tolerance_rel * scale)
+    return {
+        "domain": domain,
+        "balanced": abs(residual) <= tol,
+        "residual": str(residual.quantize(Decimal("0.0001"))),
+        "tolerance": str(tol.quantize(Decimal("0.0001"))),
+        "inputs": str(inp),
+        "outputs": str(out),
+        "storage_delta": str(stor),
+        "losses": str(loss),
+        "exports": str(exp),
+    }

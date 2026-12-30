@@ -19,6 +19,7 @@ from .forecasts import (
     ForecastPoint,
     ForecastSnapshot,
 )
+from .solar import SolarSite, interval_has_daylight
 from .temporal import TimeInterval, as_utc
 
 _DAY = timedelta(days=1)
@@ -63,6 +64,7 @@ class ForecastRequest:
     zone: tzinfo = UTC
     daily_profile: tuple[Quantity, ...] = ()
     upper_bound: Quantity | None = None
+    solar_site: SolarSite | None = None
 
     def __post_init__(self) -> None:
         for field in ("signal_id", "configuration_revision", "input_revision"):
@@ -203,20 +205,37 @@ def _quantile(sorted_values: list[Decimal], probability: Decimal) -> Decimal:
 
 def _recent_bias(
     history: tuple[HistoricalPoint, ...],
-    profiles: dict[Slot, list[HistoricalPoint]],
+    daily: dict[Slot, list[HistoricalPoint]],
+    weekly: dict[tuple[int, Slot], list[HistoricalPoint]],
     request: ForecastRequest,
     options: BaselineOptions,
 ) -> Decimal:
     bias = Decimal(0)
+    max_abs = Decimal(0)
     for observation in history[-16:]:
-        _, slot = _local_slot(observation.interval.start, request.zone)
+        value = observation.quantity.value
+        if abs(value) > max_abs:
+            max_abs = abs(value)
+        weekday, slot = _local_slot(observation.interval.start, request.zone)
+        candidate = weekly.get((weekday, slot), ())
+        if len(candidate) < options.minimum_profile_samples:
+            candidate = daily.get(slot, ())
         earlier = sorted(
-            item.quantity.value for item in profiles[slot]
+            item.quantity.value for item in candidate
             if item.available_at <= observation.interval.start
         )
         if len(earlier) >= options.minimum_profile_samples:
-            residual = observation.quantity.value - _quantile(earlier, _P50)
+            residual = value - _quantile(earlier, _P50)
+            if request.target is ForecastTarget.PV:
+                bound = request.upper_bound.value if request.upper_bound is not None else max_abs
+                if bound > 0:
+                    residual = max(-bound, min(bound, residual))
+                else:
+                    residual = Decimal(0)
             bias += options.ewma_alpha * (residual - bias)
+    if request.target is ForecastTarget.PV:
+        cap = request.upper_bound.value if request.upper_bound is not None else max_abs
+        bias = max(-cap, min(cap, bias))
     return bias
 
 
@@ -257,20 +276,34 @@ def issue_forecast(
     with localcontext(prec=34):
         bias = Decimal(0)
         if model is BaselineModel.SEASONAL_EWMA:
-            bias = _recent_bias(usable, daily, request, options)
-        cached_profiles: dict[tuple[str, int, Slot], tuple[Quantity, Quantity, Quantity, int]] = {}
+            bias = _recent_bias(usable, daily, weekly, request, options)
+        is_pv = request.target is ForecastTarget.PV
+        cached_profiles: dict[tuple[str, int, Slot, bool], tuple[Quantity, Quantity, Quantity, int]] = {}
         for interval in request.intervals:
+            daylight = (
+                interval_has_daylight(request.solar_site, interval)
+                if (is_pv and request.solar_site is not None)
+                else True
+            )
+            if is_pv and not daylight:
+                zero = Quantity(Decimal(0), request.target.unit)
+                points.append(ForecastPoint(interval, zero, zero, zero, "solar_night_mask", 0))
+                continue
             weekday, slot = _local_slot(interval.start, request.zone)
             profile = weekly.get((weekday, slot), ())
             method = "weekly_profile"
             if len(profile) < options.minimum_profile_samples:
                 profile, method = daily.get(slot, ()), "daily_profile"
             if model is not BaselineModel.PERSISTENCE and len(profile) >= options.minimum_profile_samples:
-                key = (method, weekday if method == "weekly_profile" else -1, slot)
+                key = (method, weekday if method == "weekly_profile" else -1, slot, daylight)
                 if key not in cached_profiles:
                     values = sorted(item.quantity.value for item in profile)
+                    # Without solar coordinates, do not inject positive EWMA bias into all-zero PV slots.
+                    effective_bias = bias
+                    if is_pv and request.solar_site is None and bias > 0 and values[-1] == 0:
+                        effective_bias = Decimal(0)
                     p10, p50, p90 = (
-                        _limit(_quantile(values, probability) + bias, request)
+                        _limit(_quantile(values, probability) + effective_bias, request)
                         for probability in (_P10, _P50, _P90)
                     )
                     cached_profiles[key] = (p10, p50, p90, len(values))

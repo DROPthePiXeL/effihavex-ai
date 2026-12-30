@@ -19,6 +19,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 
 from .const import CONF_TARIFFS, CONF_TARIFFS_SAVED_AT, DOMAIN
+from .ehx_core.polish_market import NetBillingPolicy, polish_public_holidays
 from .ehx_core.tariff_forecast import compile_tariff_forecast
 from .ehx_core.tariff_profiles import (
     PriceSource, TariffCatalog, TariffProfile, indicative_energy_value, normalize_entity_price, parse_price_unit,
@@ -227,6 +228,45 @@ class TariffController:
             "settings": self._catalog.as_dict(), "sources": self._sources(), "quote": quote,
             "estimate": estimate, "configuration_error": self._configuration_error,
             "default_time_zone": self._hass.config.time_zone,
+            "polish_market": {
+                "is_polish_holiday_today": now.date() in polish_public_holidays(now.year),
+                "presets": [
+                    {
+                        "id": "rce_2025",
+                        "regime": NetBillingPolicy.poland_rce_2025().regime.value,
+                        "effective_from": NetBillingPolicy.poland_rce_2025().effective_from.isoformat(),
+                        "resolution_minutes": 15,
+                        "refund_cap": "0.30",
+                        "multiplier": "1.23",
+                        "expiry_months": 12,
+                        "verification_status": NetBillingPolicy.poland_rce_2025().verification_status,
+                        "legal_basis": NetBillingPolicy.poland_rce_2025().legal_basis,
+                    },
+                    {
+                        "id": "rcem_2025",
+                        "regime": NetBillingPolicy.poland_rcem_2025().regime.value,
+                        "effective_from": NetBillingPolicy.poland_rcem_2025().effective_from.isoformat(),
+                        "resolution_minutes": 60,
+                        "refund_cap": "0.20",
+                        "multiplier": "1.23",
+                        "expiry_months": 12,
+                        "verification_status": NetBillingPolicy.poland_rcem_2025().verification_status,
+                        "legal_basis": NetBillingPolicy.poland_rcem_2025().legal_basis,
+                    },
+                    {
+                        "id": "rce_2024_pre_amendment",
+                        "regime": NetBillingPolicy.poland_rce_2024_pre_amendment().regime.value,
+                        "effective_from": NetBillingPolicy.poland_rce_2024_pre_amendment().effective_from.isoformat(),
+                        "resolution_minutes": 60,
+                        "refund_cap": "0.20",
+                        "multiplier": "1.00",
+                        "expiry_months": 12,
+                        "verification_status": NetBillingPolicy.poland_rce_2024_pre_amendment().verification_status,
+                        "legal_basis": NetBillingPolicy.poland_rce_2024_pre_amendment().legal_basis,
+                    },
+                ],
+                "disclaimer": "Statutory indicative Ustawa o OZE parameters (Dz.U. 2024 poz. 1847 / t.j. Dz.U. 2026 poz. 68). Verify against your supplier contract.",
+            },
         }
 
     @property

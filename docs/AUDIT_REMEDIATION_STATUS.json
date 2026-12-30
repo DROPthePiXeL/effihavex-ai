@@ -1,0 +1,467 @@
+{
+  "schema_version": 1,
+  "program": "EffiHavex AI Remediation (Batches A-F) + WP8-WP12 Runtime Integration & Maturity Alpha.5",
+  "updated_at": "2026-12-25",
+  "product_version": "0.11.0",
+  "engine_version": "0.4.6",
+  "api_version": 1,
+  "wire_schema_version": 1,
+  "physical_control_supported": false,
+  "verification_host": "Windows 11, Intel Core i9-13980HX + WSL2 Ubuntu + Chrome Headless (NOT Intel N100)",
+  "n100_verified": false,
+  "linux_ha_verified": false,
+  "wsl_mtls_verified": true,
+  "chrome_e2e_verified": true,
+  "docker_verified": false,
+  "physical_hardware_verified": false,
+  "alpha_staging_bundle": "dist/staging/0.11.0-alpha.5/ (alpha.1-alpha.4 preserved untouched)",
+  "test_totals": {
+    "fast_gate_source_only": "PASS (14 required PASS, 4 optional NOT RUN: yaml, typescript, home-assistant, archives; 196 Python files; 19 panel assets 119,894 B gz)",
+    "pytest_full_wp12": "456 passed, 0 failed, 15 skipped, 251 subtests passed (70.46 s)",
+    "pytest_wp12_and_wp8": "8 passed, 0 failed (0.36 s)",
+    "pytest_local_assistant_ha_venv": "1 passed, 0 failed (1.16 s; -p no:pytest_homeassistant)",
+    "wsl2_openssl_mtls": "10 passed, 0 failed (0.910 s, tests/test_remote_worker.py)",
+    "frontend_node_tests": "20 passed, 0 failed, 0 skipped (59,934 B gz initial 3 assets; 119,894 B gz all 19 assets)",
+    "chrome_headless_e2e": "PASS (desktop + 320 px mobile, tests/frontend/advisory-panel.browser.mjs) + 5 multi-viewport WP12 screenshots"
+  },
+  "benchmarks_dev_host_not_n100": {
+    "s1_benchmark_optimization_milp_p50_ms": 1257.78,
+    "s1_benchmark_optimization_lp_p50_ms": 1286.06,
+    "s2_lp_relaxation_bound_pln": 2.8473,
+    "s2_rule_based_thermostat_sc_pln": 7.2611,
+    "s2_rule_based_elapsed_ms": 5.45,
+    "s2_milp_tightened_on_int_10s_1pct": "limit_reached (mip_gap=5.08%, elapsed=11298.74 ms, peak_ram=3.03 MB, violations=0; improved from 5.59% baseline)",
+    "s2_milp_time_limited_5s_6pct": "feasible_limit (objective=4.3549 PLN, abs_gap=0.2301 PLN, mip_gap=5.283%, delta_vs_rule_based=-2.9062 PLN, elapsed=6281.33 ms, peak_ram=2.78 MB, violations=0)",
+    "s2_rolling_mpc_24h_15pct_gap": "feasible_limit (objective=4.4533 PLN, mip_gap=10.844%, delta_vs_rule_based=-2.8078 PLN, elapsed=15781.72 ms, peak_ram=1.75 MB, violations=0)",
+    "thermal_1r1c_vs_2r2c_48h": "elapsed=3.87 ms, end_1r1c=16.443 C, end_2r2c_air=16.487 C, end_2r2c_slab=16.937 C, mean_abs_diff=0.355 C, max_abs_diff=0.75 C, max_1r1c_residual=2.08e-16 kWh",
+    "sqlite_1000_batched_wal_ms": 48.08,
+    "sqlite_1000_single_wal_ms": 7689.03,
+    "sqlite_1000_baseline_single_ms": 4607.23,
+    "load_schedule_3_loads_ms": 31.44,
+    "load_schedule_3_loads_status": "ready (optimal=true, 997 evaluated; was 132.91 ms fallback/search_limit)",
+    "load_schedule_6_loads_ms": 102.08,
+    "load_schedule_6_loads_status": "fallback (optimal=false, search_limit, 2624 evaluated)",
+    "what_if_8760h_ms": 2208.53,
+    "what_if_8760h_baseline_ms": 4640.04,
+    "what_if_8760h_peak_bytes": 10709849
+  },
+  "findings": [
+    {
+      "id": "EHX-AUD-001",
+      "severity": "P1",
+      "verification_status": "verified",
+      "implementation_status": "partially_resolved",
+      "affected_files": [
+        "custom_components/effihavex_ai/ehx_core/optimization_wire.py",
+        "custom_components/effihavex_ai/worker_bridge.py",
+        "custom_components/effihavex_ai/worker_client.py",
+        "custom_components/effihavex_ai/runtime.py",
+        "custom_components/effihavex_ai/development.py",
+        "ehx_worker/protocol.py",
+        "ehx_worker/scheduler.py"
+      ],
+      "regression_tests": ["tests/test_worker.py", "tests/test_worker_bridge.py"],
+      "verification_evidence": "Loopback end-to-end roundtrips pass for S1, S2, thermal 1R1C calibration, MPC backtest, and joint_load_schedule (7 capabilities), plus live OpenSSL mTLS tests/test_remote_worker.py PASSED 10/10 in WSL2 Ubuntu (0.797 s).",
+      "remaining_limitations": "Linux pytest-homeassistant runtime integration tests (6 test_ha_*.py modules) remain blocked on Windows (missing POSIX fcntl).",
+      "dependencies": ["EHX-AUD-009"],
+      "next_action": "Execute Linux pytest-homeassistant config_flow/worker integration tests."
+    },
+    {
+      "id": "EHX-AUD-002",
+      "severity": "P1",
+      "verification_status": "verified",
+      "implementation_status": "partially_resolved",
+      "affected_files": [
+        "docs/MODULE_STATUS.json",
+        "custom_components/effihavex_ai/module_status.json",
+        "tools/fast_gate.py",
+        "tools/package_dev.py"
+      ],
+      "regression_tests": ["tests/test_module_status.py", "tests/test_fast_gate.py"],
+      "verification_evidence": "Authoritative and runtime module_status.json match byte-for-byte (33 views; 6 WP7 lazy views marked available=true; WP7/EHX-208/209/210 honestly marked BASELINE). fast_gate module-registry-sync PASS.",
+      "remaining_limitations": "dist/0.11.0 archives were intentionally not overwritten (version identity guard). Git commit/branch cleanup requires owner authorization. kernel.errors.txt preserved.",
+      "dependencies": [],
+      "next_action": "Owner decision on committing WP7+remediation and bumping product version before rebuilding dist/."
+    },
+    {
+      "id": "EHX-AUD-003",
+      "severity": "P1",
+      "verification_status": "verified",
+      "implementation_status": "verified",
+      "affected_files": [
+        "custom_components/effihavex_ai/ehx_core/advisory.py",
+        "custom_components/effihavex_ai/storage.py",
+        "custom_components/effihavex_ai/advisory_settings.py",
+        "custom_components/effihavex_ai/advisory_runtime.py",
+        "custom_components/effihavex_ai/panel/advisory-panel.js"
+      ],
+      "regression_tests": ["tests/test_advisory_battery.py", "tests/test_core_readiness.py"],
+      "verification_evidence": "5 W noise proceeds normally; significant opposing current emits safe stop_battery (0 kW); hysteresis standby works; charge_efficiency divides headroom accurately; invalid efficiencies/deadbands rejected.",
+      "remaining_limitations": "Full HA advisory UI interaction test requires Linux pytest-homeassistant.",
+      "dependencies": [],
+      "next_action": "Execute test_ha_integration.py on Linux HA harness."
+    },
+    {
+      "id": "EHX-AUD-004",
+      "severity": "P1",
+      "verification_status": "verified",
+      "implementation_status": "partially_resolved",
+      "affected_files": [
+        "custom_components/effihavex_ai/ehx_core/solar.py",
+        "custom_components/effihavex_ai/ehx_core/forecast_baseline.py",
+        "custom_components/effihavex_ai/ehx_core/forecast_weather.py",
+        "custom_components/effihavex_ai/forecast_runtime.py"
+      ],
+      "regression_tests": ["tests/test_solar_forecast.py", "tests/test_forecast_weather.py", "tests/test_forecast.py"],
+      "verification_evidence": "NOAA SolarSite daylight mask forces 0 kW PV at night; ForecastController wires optional weather_entity_id/irradiance_entity_id, local cloud_coverage attenuation (kept consistent in persisted ForecastSnapshot), P10-P90 bands, data_quality_score, and hourly scheduled refresh deferred under pressure. advisory-panel.js validForecast accepts solar_night_mask and lazily renders P10-P90 SVG bands.",
+      "remaining_limitations": "Live HA weather refresh and rolling-origin conformal calibration require Linux HA harness testing.",
+      "dependencies": [],
+      "next_action": "Run forecast runtime tests on Linux HA harness and calibrate conformal bands on real host history."
+    },
+    {
+      "id": "EHX-AUD-005",
+      "severity": "P1",
+      "verification_status": "verified",
+      "implementation_status": "partially_resolved",
+      "affected_files": [
+        "ehx_worker/optimization.py",
+        "ehx_worker/optimization_s2.py",
+        "ehx_worker/thermal.py"
+      ],
+      "regression_tests": ["tests/test_thermal_2r2c.py", "tests/test_optimization_s2.py", "tests/test_thermal.py"],
+      "verification_evidence": "Tightened on=integer only in optimization_s2.py (improved 10s MIP gap from 5.59% to 5.08%, 0 violations). tools/benchmark_s2_study.py verifies rule-based (7.2611 PLN), 5s feasible MILP (4.3549 PLN, abs gap 0.2301 PLN, -2.9062 PLN vs baseline), rolling 24h MPC (4.4533 PLN, 0 violations), and 1R1C vs 2R2C (3.87 ms, max_1r1c_residual 2.08e-16 kWh). tests/test_s2_study.py passes 3/3.",
+      "remaining_limitations": "Original strict 1% gap benchmark (tools/benchmark_s2.py, preserved untouched) still hits limit_reached (5.08% > 1% in 10s). CopCurve/modulation not yet embedded inside S2 MILP constraints.",
+      "dependencies": [],
+      "next_action": "Explore tighter dwell formulation or warm-started MPC cuts if strict 1% gap in 10s is required."
+    },
+    {
+      "id": "EHX-AUD-006",
+      "severity": "P1",
+      "verification_status": "verified",
+      "implementation_status": "verified",
+      "affected_files": ["custom_components/effihavex_ai/shadow_metrics.py"],
+      "regression_tests": ["tests/test_shadow_metrics.py"],
+      "verification_evidence": "Configurable EnergyEquivalencePolicy (default exact, meter class presets capped safely <= 2% rel) reports energy_delta_kwh, energy_rel_error, equivalence_tolerance_kwh, data_quality, benefit_reliable, and base_load_overlap_warning/double-counting rejection.",
+      "remaining_limitations": "HA shadow integration suite (test_ha_shadow.py) requires Linux harness.",
+      "dependencies": [],
+      "next_action": "Run test_ha_shadow.py on Linux HA harness."
+    },
+    {
+      "id": "EHX-AUD-007",
+      "severity": "P1",
+      "verification_status": "verified",
+      "implementation_status": "partially_resolved",
+      "affected_files": [
+        "custom_components/effihavex_ai/ehx_core/learning.py",
+        "custom_components/effihavex_ai/learning.py",
+        "custom_components/effihavex_ai/panel/learning.js"
+      ],
+      "regression_tests": ["tests/test_learning.py", "tests/test_ha_learning.py"],
+      "verification_evidence": "Immediate rollback() succeeds in any mode without fresh report/MAE gain, pins mode='pinned', appends capped audit entry (24), and blocks auto re-promotion of rejected_model. solar_site night masking added to benchmark().",
+      "remaining_limitations": "Laboratory remains decoupled from operational planner forecasts; test_ha_learning.py updated but skipped on Windows (requires Linux HA).",
+      "dependencies": ["EHX-AUD-004"],
+      "next_action": "Run test_ha_learning.py on Linux HA harness."
+    },
+    {
+      "id": "EHX-AUD-008",
+      "severity": "P1",
+      "verification_status": "verified",
+      "implementation_status": "partially_resolved",
+      "affected_files": ["custom_components/effihavex_ai/ehx_core/what_if.py"],
+      "regression_tests": ["tests/test_what_if.py"],
+      "verification_evidence": "Causal forward-only shift, explicit efficiency_mode, G12 grid_arbitrage fix, battery_wear_pln_per_kwh wear cost, and polish_net_billing ('rce_2024'/'rcem_legacy') summary verified in test_what_if.py and test_wp8_runtime.py. 8,760h runtime 2,208.53 ms (peak traced RAM 10.71 MB).",
+      "remaining_limitations": "4 concurrent annual scenarios still ~8.8 s on dev host; missing-data coverage policy for partial historical years remains open.",
+      "dependencies": ["EHX-AUD-010"],
+      "next_action": "Add bounded partial-year coverage reporting and run N100-class annual benchmark."
+    },
+    {
+      "id": "EHX-AUD-009",
+      "severity": "P1",
+      "verification_status": "verified",
+      "implementation_status": "partially_resolved",
+      "affected_files": [
+        "deploy/home-assistant/effihavex_engine/Dockerfile",
+        "deploy/home-assistant/effihavex_engine/config.template.json",
+        "deploy/home-assistant/effihavex_engine/run.py",
+        "Dockerfile"
+      ],
+      "regression_tests": ["tests/test_release_layout.py"],
+      "verification_evidence": "Added USER 65532:65532, ARG INSTALL_OPTIMIZER=0, HEALTHCHECK, arch=['amd64','aarch64'], and safe preserved host env keys in run.py. test_app_container_hardening_and_arch_support passes. Audit sub-claim suggesting enable_private_tls=true by default is REJECTED WITH EVIDENCE: tests/test_release_layout.py:24 and tools/check_app_manifest.py enforce enable_private_tls=false by default until owner supplies TLS material.",
+      "remaining_limitations": "Docker daemon unavailable in Windows sandbox; real OCI build/smoke test for amd64 and aarch64 is blocked.",
+      "dependencies": [],
+      "next_action": "Build and smoke-test both Dockerfiles on Linux CI with INSTALL_OPTIMIZER=0 and INSTALL_OPTIMIZER=1."
+    },
+    {
+      "id": "EHX-AUD-010",
+      "severity": "P1",
+      "verification_status": "verified",
+      "implementation_status": "partially_resolved",
+      "affected_files": ["custom_components/effihavex_ai/ehx_core/polish_market.py"],
+      "regression_tests": ["tests/test_polish_market.py"],
+      "verification_evidence": "Added versioned statutory presets citing Ustawa o OZE (Dz.U. 2015 poz. 478; Dz.U. 2024 poz. 1847; t.j. Dz.U. 2026 poz. 68): poland_rce_2024_pre_amendment (1.00x/20%), poland_rce_2025 (1.23x/30%/15m), poland_rcem_2025 (1.23x/20%), conservative base refund field, plus dynamic_prices.py & Tier B ehx_worker/pse_client.py (DST 23h/25h, negative prices, gap/duplicate tracking, retail adders, cached fallback). Verified in test_polish_market.py and test_dynamic_prices.py.",
+      "remaining_limitations": "Supplier contract refund basis (base vs 1.23x) requires contract check; live PSE endpoint smoke test skipped unless EHX_RUN_LIVE_PSE=1.",
+      "dependencies": [],
+      "next_action": "Run optional EHX_RUN_LIVE_PSE=1 smoke check and confirm contract refund clause."
+    },
+    {
+      "id": "EHX-AUD-011",
+      "severity": "P1",
+      "verification_status": "verified",
+      "implementation_status": "partially_resolved",
+      "affected_files": [
+        "custom_components/effihavex_ai/signatures.py",
+        "custom_components/effihavex_ai/ehx_core/signatures.py"
+      ],
+      "regression_tests": ["tests/test_signatures.py"],
+      "verification_evidence": "Removed self.samples.clear() on transient invalid/unavailable/out-of-order readings in signatures.py:_listen; added invalid_events and gap_markers counters and strict W/kW unit check. Unit test passes.",
+      "remaining_limitations": "In-memory sample ring buffer still resets on HA restart; low-frequency smart meter limits remain documented; no Linux HA listener integration test executed.",
+      "dependencies": [],
+      "next_action": "Add optional bounded persistence and HA state-event glitch integration test on Linux."
+    },
+    {
+      "id": "EHX-AUD-012",
+      "severity": "P1",
+      "verification_status": "verified",
+      "implementation_status": "verified",
+      "affected_files": [
+        "custom_components/effihavex_ai/safety.py",
+        "custom_components/effihavex_ai/simulation.py",
+        "docs/safety/constraints.json"
+      ],
+      "regression_tests": ["tests/test_foundation.py"],
+      "verification_evidence": "Added readback_fault seam in SimulatedActuator, negative tests for EHX-S03 (owner/command_class), EHX-S05 (future/overlong lease), EHX-S06 (dup command_id/idempotency_key), EHX-S10 (readback mismatch), and bounded non-blocking BufferedDecisionStore flushed to OperationalStore. All pass in pytest.",
+      "remaining_limitations": "Runtime simulation persistence wiring uses BufferedDecisionStore contract; physical safety qualification remains pending (disabled in dev build).",
+      "dependencies": [],
+      "next_action": "Keep physical actuation disabled; wire BufferedDecisionStore flush on HA unload/interval if desired."
+    },
+    {
+      "id": "EHX-AUD-013",
+      "severity": "P1",
+      "verification_status": "verified",
+      "implementation_status": "partially_resolved",
+      "affected_files": ["custom_components/effihavex_ai/ehx_core/load_schedule.py"],
+      "regression_tests": ["tests/test_load_schedule.py"],
+      "verification_evidence": "Added remaining-slot feasibility pruning, admissible cost lower-bound pruning, identical-load symmetry breaking (3 loads optimal in 31.44 ms), plus Tier B joint_load_schedule offload in timeline_runtime.py with independent validate_assignment verification and duplicate-cost prevention.",
+      "remaining_limitations": "6 identical flexible loads still fall back in Tier A DFS when worker is unconfigured or offline; live HA worker offload test requires Linux harness.",
+      "dependencies": ["EHX-AUD-001"],
+      "next_action": "Verify timeline_runtime Tier B offload on Linux HA harness with live worker."
+    },
+    {
+      "id": "EHX-AUD-014",
+      "severity": "P2",
+      "verification_status": "verified",
+      "implementation_status": "verified",
+      "affected_files": ["custom_components/effihavex_ai/local_assistant.py"],
+      "regression_tests": ["tests/test_local_assistant.py"],
+      "verification_evidence": "test_local_assistant.py PASSED 1/1 in .venv-ha (HA 2026.12.2, -p no:pytest_homeassistant) using ehx_core normalize_measurement.",
+      "remaining_limitations": "Full pytest-homeassistant harness blocked on Windows (missing POSIX fcntl).",
+      "dependencies": [],
+      "next_action": "Run test_local_assistant.py in Linux CI alongside test_ha_*.py."
+    },
+    {
+      "id": "EHX-AUD-015",
+      "severity": "P2",
+      "verification_status": "verified",
+      "implementation_status": "verified",
+      "affected_files": ["custom_components/effihavex_ai/storage.py"],
+      "regression_tests": ["tests/test_foundation.py"],
+      "verification_evidence": "Enabled WAL, synchronous=NORMAL, busy_timeout=2000, temp_store=MEMORY; skipped redundant SELECT payload when cursor.rowcount == 1; added quarantine_corrupt_database and open_with_recovery. Measured 1,000 batched writes in 48.08 ms vs 4,607.23 ms baseline (~95.8x faster).",
+      "remaining_limitations": "Single-row inserts with per-call WAL pragma take 7,689.03 ms; callers must use record_measurements batching.",
+      "dependencies": [],
+      "next_action": "Keep batched writes standard and measure SQLite growth on N100 eMMC/NVMe."
+    },
+    {
+      "id": "EHX-AUD-016",
+      "severity": "P2",
+      "verification_status": "verified",
+      "implementation_status": "verified",
+      "affected_files": [
+        "custom_components/effihavex_ai/ehx_core/compute_capability.py",
+        "custom_components/effihavex_ai/const.py",
+        "custom_components/effihavex_ai/runtime.py",
+        "custom_components/effihavex_ai/diagnostics.py",
+        "custom_components/effihavex_ai/development.py",
+        "custom_components/effihavex_ai/strings.json",
+        "custom_components/effihavex_ai/translations/en.json",
+        "custom_components/effihavex_ai/translations/pl.json"
+      ],
+      "regression_tests": ["tests/test_compute_capability.py"],
+      "verification_evidence": "Added stdlib sample_host_pressure(), ADAPTIVE profile in const.py and translations, adaptive ResourceManager and observe_host_pressure() in runtime.py, and live pressure reporting in diagnostics/development.",
+      "remaining_limitations": "Periodic HA interval hook for observe_host_pressure requires Linux HA soak validation.",
+      "dependencies": [],
+      "next_action": "Schedule periodic non-blocking pressure sampling on Linux HA / N100."
+    },
+    {
+      "id": "EHX-AUD-017",
+      "severity": "P2",
+      "verification_status": "verified",
+      "implementation_status": "verified",
+      "affected_files": [
+        "custom_components/effihavex_ai/panel/advisory-panel.js",
+        "custom_components/effihavex_ai/panel/signatures.js",
+        "custom_components/effihavex_ai/panel/shadow.js"
+      ],
+      "regression_tests": ["tests/frontend/advisory-panel.test.mjs"],
+      "verification_evidence": "Added extended/adaptive/custom to PROFILE_CHOICES; added WP6/WP7 WS commands to REQUEST_COMMANDS; added signal.aborted guards in signatures.js and shadow.js. Frontend tests pass 8/8.",
+      "remaining_limitations": "Headless browser E2E test blocked in Windows AppContainer sandbox.",
+      "dependencies": [],
+      "next_action": "Run advisory-panel.browser.mjs in Linux CI with Chromium/Playwright."
+    },
+    {
+      "id": "EHX-AUD-018",
+      "severity": "P2",
+      "verification_status": "verified",
+      "implementation_status": "partially_resolved",
+      "affected_files": [
+        "custom_components/effihavex_ai/panel/charts.js",
+        "custom_components/effihavex_ai/panel/wizard.js",
+        "custom_components/effihavex_ai/panel/advisory-panel.js"
+      ],
+      "regression_tests": ["tests/frontend/advisory-panel.test.mjs"],
+      "verification_evidence": "Fixed P1 charge_efficiency missing input crash caught by Chrome E2E, preserved .forecast-plot alongside appended SVG P10-P90 band, updated docs/ui/{NAVIGATION,DESIGN_SPEC}.md for all 5 groups/33 views, expanded Node unit tests to 14/14 PASS (58,324 B gz initial 3 assets), and passed Chrome Headless E2E (desktop + 320 px mobile).",
+      "remaining_limitations": "Planned views remain marked pending until backend/UI implementation.",
+      "dependencies": ["EHX-AUD-017"],
+      "next_action": "Keep browser E2E in CI when adding future panel views."
+    },
+    {
+      "id": "EHX-AUD-019",
+      "severity": "P2",
+      "verification_status": "verified",
+      "implementation_status": "verified",
+      "affected_files": [
+        "tools/benchmark_optimization.py",
+        "tools/check_packages.py",
+        ".github/workflows/tests.yml"
+      ],
+      "regression_tests": ["tools/benchmark_optimization.py"],
+      "verification_evidence": "Fixed NameError on line 59 (len(model.intervals)); benchmark ran cleanly (20 repeats: LP p50 1,286.06 ms, MILP p50 1,257.78 ms, gap 0.006304). Expanded check_packages.py to run all test_ha_*.py and CI workflow to run fast_gate, Node tests, and all optimizer tests.",
+      "remaining_limitations": "GitHub Actions execution not run in local offline sandbox; ruff/pip-audit not installed locally.",
+      "dependencies": [],
+      "next_action": "Verify updated workflow on GitHub Actions upon owner-authorized push."
+    },
+    {
+      "id": "EHX-AUD-020",
+      "severity": "P2",
+      "verification_status": "verified",
+      "implementation_status": "partially_resolved",
+      "affected_files": [
+        "custom_components/effihavex_ai/__init__.py",
+        "custom_components/effihavex_ai/config_flow.py",
+        "custom_components/effihavex_ai/repairs.py",
+        "custom_components/effihavex_ai/strings.json",
+        "custom_components/effihavex_ai/translations/en.json",
+        "custom_components/effihavex_ai/translations/pl.json"
+      ],
+      "regression_tests": ["tests/test_foundation.py"],
+      "verification_evidence": "Added entry-scoped async_remove_entry cleanup, async_step_reconfigure with PL/EN translations, repairs.py issue registry helpers, and corrupt DB quarantine in storage.py.",
+      "remaining_limitations": "Linux HA lifecycle tests for async_remove_entry, async_step_reconfigure, and mid-stream W<->kW switching are blocked on Windows.",
+      "dependencies": [],
+      "next_action": "Execute full HA lifecycle suite on Linux pytest-homeassistant."
+    },
+    {
+      "id": "EHX-AUD-021",
+      "severity": "P2",
+      "verification_status": "verified",
+      "implementation_status": "partially_resolved",
+      "affected_files": ["custom_components/effihavex_ai/ehx_core/battery_health.py"],
+      "regression_tests": ["tests/test_batch_d.py"],
+      "verification_evidence": "Extended battery_health.py with BmsTelemetry & ValueProvenance, added CONF_TELEMETRY_MAP + configure_telemetry WS + UI mapping form in battery-health.js, verified in test_batch_d.py, test_wp8_runtime.py, test_wp9_intelligence.py, and Chrome E2E.",
+      "remaining_limitations": "Temperature exposure history persistence and physical battery validation pending.",
+      "dependencies": ["EHX-AUD-003"],
+      "next_action": "Persist rolling BMS temperature/DOD histogram on Linux HA and validate on real hardware."
+    },
+    {
+      "id": "EHX-AUD-022",
+      "severity": "P2",
+      "verification_status": "verified",
+      "implementation_status": "partially_resolved",
+      "affected_files": ["custom_components/effihavex_ai/ehx_core/meter_intelligence.py"],
+      "regression_tests": ["tests/test_batch_d.py"],
+      "verification_evidence": "Extended meter_intelligence.py with ThreePhaseTelemetry (L1/L2/L3 P/V/I, total_active_kw, imported/exported kWh, apparent power sanity, billing aggregation note), wired CONF_TELEMETRY_MAP + configure_telemetry WS + UI mapping form in meter-intelligence.js. Verified in test_batch_d.py, test_wp8_runtime.py, test_wp9_intelligence.py, and Chrome E2E.",
+      "remaining_limitations": "Linux HA integration test for live 3-phase sensor updates pending.",
+      "dependencies": ["EHX-AUD-020"],
+      "next_action": "Execute Linux HA integration tests for configured 3-phase sensors."
+    },
+    {
+      "id": "EHX-AUD-023",
+      "severity": "P2",
+      "verification_status": "verified",
+      "implementation_status": "partially_resolved",
+      "affected_files": ["custom_components/effihavex_ai/ehx_core/device_profiles.py"],
+      "regression_tests": ["tests/test_batch_d.py"],
+      "verification_evidence": "Created read-only declarative profiles (Generic HA, Deye, Felicity, Chint DTSU666) + Reference Installations A & B, wired profile_hints in advisory_discovery.py, build_device_profiles_report() (hardware_verified_count=0) in intelligence_runtime.py + admin WS intelligence/device_profiles + lazy panel/device-compatibility.js (DEVICE-PROFILES BASELINE). Verified in test_batch_d.py and test_wp8_runtime.py.",
+      "remaining_limitations": "Zero physically verified hardware profiles; external profile library import pending.",
+      "dependencies": [],
+      "next_action": "Validate profiles against real hardware fixtures when owner-authorized."
+    },
+    {
+      "id": "EHX-AUD-024",
+      "severity": "P3",
+      "verification_status": "verified",
+      "implementation_status": "partially_resolved",
+      "affected_files": [
+        "custom_components/effihavex_ai/panel/charts.js",
+        "custom_components/effihavex_ai/panel/wizard.js",
+        "custom_components/effihavex_ai/panel/advisory-panel.js"
+      ],
+      "regression_tests": ["tests/frontend/advisory-panel.test.mjs"],
+      "verification_evidence": "Extracted charts.js and wizard.js as zero-build lazy ESM modules without exceeding bundle budget.",
+      "remaining_limitations": "advisory-panel.js remains large; docs/ui/NAVIGATION.md and DESIGN_SPEC.md not yet rewritten for all 33 views.",
+      "dependencies": ["EHX-AUD-017"],
+      "next_action": "Incrementally extract settings/tariffs/forecasts renderers and refresh docs/ui/NAVIGATION.md."
+    },
+    {
+      "id": "EHX-AUD-025",
+      "severity": "P3",
+      "verification_status": "verified",
+      "implementation_status": "verified",
+      "affected_files": [
+        "docs/CONTEXT.md",
+        "docs/NEXT_TASKS.md",
+        "docs/AUDIT_REMEDIATION_STATUS.json",
+        "tools/fast_gate.py"
+      ],
+      "regression_tests": ["tests/test_fast_gate.py", "tests/test_module_status.py"],
+      "verification_evidence": "Compact CONTEXT.md (<200 lines), machine-readable AUDIT_REMEDIATION_STATUS.json, and automated fast_gate module-registry-sync parity check enforce consistency.",
+      "remaining_limitations": "Historical WP docs kept intact to preserve git history and auditability.",
+      "dependencies": ["EHX-AUD-002"],
+      "next_action": "Keep CONTEXT.md and AUDIT_REMEDIATION_STATUS.json updated at each checkpoint."
+    },
+    {
+      "id": "EHX-AUD-026",
+      "severity": "P3",
+      "verification_status": "verified",
+      "implementation_status": "verified",
+      "affected_files": ["custom_components/effihavex_ai/ehx_core/spatial.py"],
+      "regression_tests": ["tests/test_spatial.py"],
+      "verification_evidence": "Created versioned SpatialScene contract (buildings, floors, rooms, objects, entity mappings, thermal zones) and strict GLB/glTF ModelAssetRef validator (25 MiB cap, no traversal, no external buffers). No 3D engine added.",
+      "remaining_limitations": "Future roadmap module; 3D viewer intentionally out of scope for remediation program.",
+      "dependencies": [],
+      "next_action": "Build lazy 2D/3D viewer plugin only in a future milestone after core HA qualification."
+    },
+    {
+      "id": "EHX-AUD-027",
+      "severity": "P3",
+      "verification_status": "verified",
+      "implementation_status": "partially_resolved",
+      "affected_files": ["custom_components/effihavex_ai/ehx_core/compute_capability.py"],
+      "regression_tests": ["tests/test_compute_capability.py"],
+      "verification_evidence": "Added _classify_gpu_kind() for Intel/AMD/NVIDIA integrated vs discrete GPU classification without blocking driver probes; unit tests pass.",
+      "remaining_limitations": "kernel.errors.txt intentionally preserved until owner confirms safe deletion.",
+      "dependencies": [],
+      "next_action": "Owner decision on removing kernel.errors.txt."
+    },
+    {
+      "id": "EHX-AUD-028",
+      "severity": "P4",
+      "verification_status": "verified",
+      "implementation_status": "partially_resolved",
+      "affected_files": ["custom_components/effihavex_ai/ehx_core/explain.py"],
+      "regression_tests": ["tests/test_explain.py"],
+      "verification_evidence": "Created DecisionExplanation contract and explain_advisory_decision(), wired into advisory_runtime.py recommendation.explanation and rendered safely in panel/advisory-panel.js (using reason_pl/reason_en, applied constraints, non-fabricated uncertainty note). Verified in test_explain.py and frontend checks.",
+      "remaining_limitations": "MILP S1/S2 solver-specific explanations not yet attached to DecisionExplanation; browser visual check pending.",
+      "dependencies": ["EHX-AUD-001", "EHX-AUD-003"],
+      "next_action": "Attach solver binding constraints/shadow prices to DecisionExplanation in WorkerBridge."
+    }
+  ]
+}

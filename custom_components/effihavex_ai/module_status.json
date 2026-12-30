@@ -195,26 +195,29 @@
     },
     {
       "build_id": "dev-0.11.0",
-      "feature_level": "Battery SOC guards exist in advisory",
+      "feature_level": "Read-only battery health, EFC, throughput, SOH provenance and wear-cost model",
       "id": "EHX-205",
-      "implementation_status": "UNAVAILABLE",
+      "implementation_status": "BASELINE",
       "implemented_requirements": [
-        "Battery SOC guards exist in advisory"
+        "Battery SOC guards in advisory",
+        "EFC, throughput, DOD, SOH provenance (BMS/measured/estimated/unavailable), wear cost and economics check",
+        "Read-only Battery Health panel view connected via intelligence/battery_health"
       ],
-      "last_validation": null,
+      "last_validation": "test_wp9_intelligence.py",
       "limitations": [
-        "Dedicated battery degradation and health models"
+        "Live BMS SOH/cycle entity binding and temperature exposure history persistence pending",
+        "Physical battery hardware validation pending"
       ],
       "missing_requirements": [
-        "Dedicated battery degradation and health models"
+        "Live BMS entity mapping for SOH/temperature history and hardware validation"
       ],
       "required_dependencies": [
         "EHX-215"
       ],
       "test_debt": [
-        "Operational validation"
+        "Live BMS telemetry binding and long-term degradation validation"
       ],
-      "validation_status": "NOT TESTED"
+      "validation_status": "UNIT TESTED"
     },
     {
       "build_id": "dev-0.11.0",
@@ -246,9 +249,10 @@
       "implementation_status": "BASELINE",
       "implemented_requirements": [
         "Directional power, counters, reset and rollover detection",
-        "Live split channels, net power and signed flow with explicit source attribution"
+        "Live split channels, net power and signed flow with explicit source attribution",
+        "User-confirmed import, export, net energy and explicitly reconciled AC balance from Recorder"
       ],
-      "last_validation": "test_ha_integration.py",
+      "last_validation": "test_ha_commissioning.py",
       "limitations": [
         "Meter hierarchy and qualified field topologies"
       ],
@@ -265,15 +269,15 @@
     },
     {
       "build_id": "dev-0.11.0",
-      "feature_level": "No operational device signature analysis",
+      "feature_level": "Read-only energy event detector for mapped power sensors with quality flags and gaps",
       "id": "EHX-208",
-      "implementation_status": "UNAVAILABLE",
+      "implementation_status": "BASELINE",
       "implemented_requirements": [
-        "No operational device signature analysis"
+        "Bounded step-event detector and read-only HA panel view for a mapped power sensor"
       ],
-      "last_validation": null,
+      "last_validation": "test_ha_integration.py",
       "limitations": [
-        "Sampling qualification and classifier validation"
+        "Sampling qualification, appliance classification and multi-device disaggregation"
       ],
       "missing_requirements": [
         "Sampling qualification and classifier validation"
@@ -282,24 +286,25 @@
         "EHX-215"
       ],
       "test_debt": [
-        "Operational validation"
+        "Field sampling validation and false-positive profiling"
       ],
-      "validation_status": "NOT TESTED"
+      "validation_status": "UNIT TESTED"
     },
     {
       "build_id": "dev-0.11.0",
-      "feature_level": "Portable model artifact and isolated inference contracts",
+      "feature_level": "Portable model contracts and Recorder laboratory benchmark, selection and rollback",
       "id": "EHX-209",
-      "implementation_status": "STUB",
+      "implementation_status": "BASELINE",
       "implemented_requirements": [
-        "Portable model artifact and isolated inference contracts"
+        "Portable model artifact and isolated inference contracts",
+        "Chronological Recorder laboratory benchmark, selection and emergency rollback"
       ],
-      "last_validation": "test_portable_inference.py",
+      "last_validation": "test_ha_learning.py",
       "limitations": [
-        "Adaptive training, drift and promotion"
+        "Operational planner promotion, calibrated drift thresholds and target benchmarks"
       ],
       "missing_requirements": [
-        "Adaptive training, drift and promotion"
+        "Operational model promotion and calibrated drift thresholds"
       ],
       "required_dependencies": [
         "EHX-214"
@@ -307,22 +312,22 @@
       "test_debt": [
         "Target deployment or advanced scope"
       ],
-      "validation_status": "UNIT TESTED"
+      "validation_status": "INTEGRATION TESTED"
     },
     {
       "build_id": "dev-0.11.0",
-      "feature_level": "Offline scenario building blocks",
+      "feature_level": "Interactive What-If scenario comparison over Recorder and synthetic inputs",
       "id": "EHX-210",
-      "implementation_status": "STUB",
+      "implementation_status": "BASELINE",
       "implemented_requirements": [
-        "Offline scenario building blocks"
+        "Offline scenario building blocks and interactive What-If comparison panel"
       ],
-      "last_validation": null,
+      "last_validation": "test_ha_integration.py",
       "limitations": [
-        "User-configurable What If scenarios and financial reports"
+        "Full billing parity, thermal heat-pump scenarios and multi-year calibration"
       ],
       "missing_requirements": [
-        "User-configurable What If scenarios and financial reports"
+        "Verified invoice parity and qualified long-horizon simulations"
       ],
       "required_dependencies": [
         "EHX-203, EHX-204"
@@ -338,9 +343,10 @@
       "id": "EHX-211",
       "implementation_status": "BASELINE",
       "implemented_requirements": [
-        "Causal S1 replay with deterministic baselines"
+        "Causal S1 replay with deterministic baselines",
+        "Next-local-day three-day mean and persistence benchmark over 30 days of mapped history"
       ],
-      "last_validation": "test_backtest.py",
+      "last_validation": "test_observer_isolation_ha.py",
       "limitations": [
         "S2 and S3 closed-loop replay"
       ],
@@ -353,7 +359,7 @@
       "test_debt": [
         "Target deployment or advanced scope"
       ],
-      "validation_status": "SIMULATION TESTED"
+      "validation_status": "INTEGRATION TESTED"
     },
     {
       "build_id": "dev-0.11.0",
@@ -433,9 +439,10 @@
       "implementation_status": "FUNCTIONAL",
       "implemented_requirements": [
         "Measurement quality, live data gates and scoped Recorder coverage",
-        "Per-role measurement validity and freshness independently of strategy decisions"
+        "Per-role measurement validity and freshness independently of strategy decisions",
+        "Single-source local-day deltas, bounded power estimates, measured temperature and explicit coverage"
       ],
-      "last_validation": "test_ha_integration.py",
+      "last_validation": "test_ha_observer_history.py",
       "limitations": [
         "Qualified history and model evidence"
       ],
@@ -480,9 +487,10 @@
       "id": "TIER-A",
       "implementation_status": "FUNCTIONAL",
       "implemented_requirements": [
-        "Native HA entry, local storage and sidebar"
+        "Native HA entry, local storage and sidebar",
+        "Monitor-only L0 commissioning, readiness, private diagnostic export and reload"
       ],
-      "last_validation": "test_ha_integration.py",
+      "last_validation": "test_ha_commissioning.py",
       "limitations": [
         "Target HA OS and N100 qualification"
       ],
@@ -545,24 +553,27 @@
     },
     {
       "build_id": "dev-0.11.0",
-      "feature_level": "Declarative device capability and discovery contracts",
+      "feature_level": "Declarative read-only capability profiles (Generic, Deye, Felicity, DTSU666) and reference fixtures",
       "id": "DEVICE-PROFILES",
-      "implementation_status": "STUB",
+      "implementation_status": "BASELINE",
       "implemented_requirements": [
-        "Declarative device capability and discovery contracts"
+        "Declarative device capability and discovery contracts",
+        "Read-only built-in profiles and Installations A/B reference fixtures exposed via intelligence/device_profiles",
+        "Discovery profile hints and read-only Device Compatibility panel view"
       ],
-      "last_validation": "test_core_discovery.py",
+      "last_validation": "test_wp9_intelligence.py",
       "limitations": [
-        "Qualified profiles and library import"
+        "Zero physically verified hardware profiles (schema/fixture compatible only)",
+        "External profile library import not implemented"
       ],
       "missing_requirements": [
-        "Qualified profiles and library import"
+        "Physical hardware verification and external profile library import"
       ],
       "required_dependencies": [
         "EHX-215"
       ],
       "test_debt": [
-        "Target deployment or advanced scope"
+        "Physical hardware qualification for Deye/Felicity/DTSU666 and additional vendors"
       ],
       "validation_status": "UNIT TESTED"
     },
@@ -595,9 +606,10 @@
       "id": "SAFETY",
       "implementation_status": "BASELINE",
       "implemented_requirements": [
-        "Virtual-only command gateway and persisted supervisory stop"
+        "Virtual-only command gateway and persisted supervisory stop",
+        "Observer profile caps historical control permissions and exposes diagnostic entities only"
       ],
-      "last_validation": "test_foundation.py",
+      "last_validation": "test_observer_isolation_ha.py",
       "limitations": [
         "Qualification beyond development scope"
       ],
@@ -781,9 +793,10 @@
       "implementation_status": "BASELINE",
       "implemented_requirements": [
         "Persistent settings, discovery and configuration preview",
-        "Rank live HA sensor metadata by advisory role and reject duplicate active assignments"
+        "Rank live HA sensor metadata by advisory role and reject duplicate active assignments",
+        "Persistent registry binding with explicit replacement and private revisioned GLB assets"
       ],
-      "last_validation": "test_ha_integration.py",
+      "last_validation": "test_ha_glb_store.py",
       "limitations": [
         "Profiles library, rollback and guided setup",
         "Names and device class cannot verify physical role or polarity"
@@ -806,9 +819,10 @@
       "implementation_status": "BASELINE",
       "implemented_requirements": [
         "Local telemetry, meter model and data readiness",
-        "Live Energy Flow and Data Quality views for saved grid and battery sensor mappings"
+        "Live Energy Flow and Data Quality views for saved grid and battery sensor mappings",
+        "Observer history, measurement evidence and scoped AC balance via native HA interfaces"
       ],
-      "last_validation": "test_ha_integration.py",
+      "last_validation": "test_ha_commissioning.py",
       "limitations": [
         "Health, notifications and broader topology"
       ],
@@ -897,26 +911,27 @@
     },
     {
       "build_id": "dev-0.11.0",
-      "feature_level": "Typed graph compiler and portable model contracts",
+      "feature_level": "Typed graph studio, What-If lab, Recorder learning lab and read-only device signatures",
       "id": "WP7",
-      "implementation_status": "STUB",
+      "implementation_status": "BASELINE",
       "implemented_requirements": [
-        "Typed graph compiler and portable model contracts"
+        "Typed graph compiler and portable model contracts",
+        "Interactive Block Studio, What-If Lab, model laboratory and read-only event signatures"
       ],
-      "last_validation": "test_foundation.py",
+      "last_validation": "test_ha_block_studio.py",
       "limitations": [
-        "Interactive lab, learning and signature features"
+        "Operational planner promotion, appliance classification and production qualification"
       ],
       "missing_requirements": [
-        "Interactive lab, learning and signature features"
+        "Operational planner promotion and qualified appliance classification"
       ],
       "required_dependencies": [
-        "EHX-208, EHX-209"
+        "EHX-208, EHX-209, EHX-210"
       ],
       "test_debt": [
         "Target deployment or advanced scope"
       ],
-      "validation_status": "UNIT TESTED"
+      "validation_status": "INTEGRATION TESTED"
     },
     {
       "build_id": "dev-0.11.0",
@@ -992,10 +1007,10 @@
       "reason": null
     },
     {
-      "available": false,
+      "available": true,
       "id": "meter-intelligence",
       "module_id": "EHX-207",
-      "reason": "panel_view_pending"
+      "reason": null
     },
     {
       "available": true,
@@ -1016,16 +1031,16 @@
       "reason": null
     },
     {
-      "available": false,
+      "available": true,
       "id": "battery-health",
       "module_id": "EHX-205",
-      "reason": "panel_view_pending"
+      "reason": null
     },
     {
-      "available": false,
+      "available": true,
       "id": "thermal-intelligence",
       "module_id": "EHX-206",
-      "reason": "panel_view_pending"
+      "reason": null
     },
     {
       "available": true,
@@ -1034,88 +1049,88 @@
       "reason": null
     },
     {
-      "available": false,
+      "available": true,
       "id": "digital-twin",
       "module_id": "EHX-203",
-      "reason": "panel_view_pending"
+      "reason": null
     },
     {
-      "available": false,
+      "available": true,
       "id": "ai-learning",
       "module_id": "EHX-209",
-      "reason": "panel_view_pending"
+      "reason": null
     },
     {
-      "available": false,
+      "available": true,
       "id": "model-selection",
       "module_id": "EHX-209",
-      "reason": "panel_view_pending"
+      "reason": null
     },
     {
-      "available": false,
+      "available": true,
       "id": "model-benchmark",
       "module_id": "EHX-214",
-      "reason": "panel_view_pending"
+      "reason": null
     },
     {
-      "available": false,
+      "available": true,
       "id": "device-signatures",
       "module_id": "EHX-208",
-      "reason": "panel_view_pending"
+      "reason": null
     },
     {
-      "available": false,
+      "available": true,
       "id": "predictive-maintenance",
       "module_id": "WP5",
-      "reason": "panel_view_pending"
+      "reason": null
     },
     {
-      "available": false,
+      "available": true,
       "id": "what-if",
       "module_id": "EHX-210",
-      "reason": "panel_view_pending"
+      "reason": null
     },
     {
-      "available": false,
+      "available": true,
       "id": "backtesting",
       "module_id": "EHX-211",
-      "reason": "panel_view_pending"
+      "reason": null
     },
     {
-      "available": false,
+      "available": true,
       "id": "simulation-lab",
       "module_id": "EHX-212",
-      "reason": "panel_view_pending"
+      "reason": null
     },
     {
-      "available": false,
+      "available": true,
       "id": "block-studio",
       "module_id": "WP7",
-      "reason": "panel_view_pending"
+      "reason": null
     },
     {
-      "available": false,
+      "available": true,
       "id": "energy-savings-verification",
       "module_id": "WP4",
-      "reason": "panel_view_pending"
+      "reason": null
     },
     {
-      "available": false,
+      "available": true,
       "id": "device-management",
       "module_id": "WP2",
-      "reason": "panel_view_pending"
+      "reason": null
     },
     {
-      "available": false,
+      "available": true,
       "id": "setup-wizard",
       "module_id": "WP2",
-      "reason": "panel_view_pending"
+      "reason": null
     },
     {
-      "available": false,
+      "available": true,
       "id": "device-compatibility",
       "module_id": "DEVICE-PROFILES",
-      "reason": "panel_view_pending"
+      "reason": null
     },
     {
       "available": true,
@@ -1124,34 +1139,40 @@
       "reason": null
     },
     {
-      "available": false,
+      "available": true,
       "id": "resources-compute",
       "module_id": "WP8",
-      "reason": "panel_view_pending"
+      "reason": null
     },
     {
-      "available": false,
+      "available": true,
       "id": "health-center",
       "module_id": "WP3",
-      "reason": "panel_view_pending"
+      "reason": null
     },
     {
-      "available": false,
+      "available": true,
       "id": "notification-center",
       "module_id": "WP3",
-      "reason": "panel_view_pending"
+      "reason": null
     },
     {
-      "available": false,
+      "available": true,
+      "id": "topology-studio",
+      "module_id": "WP2",
+      "reason": null
+    },
+    {
+      "available": true,
       "id": "update-manager",
       "module_id": "WP8",
-      "reason": "panel_view_pending"
+      "reason": null
     },
     {
-      "available": false,
+      "available": true,
       "id": "export-center",
       "module_id": "WP3",
-      "reason": "panel_view_pending"
+      "reason": null
     },
     {
       "available": true,

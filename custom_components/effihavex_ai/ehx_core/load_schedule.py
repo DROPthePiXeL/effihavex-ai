@@ -350,12 +350,51 @@ def _search(
 
     def visit(assignment: Assignment) -> None:
         budget.visit()
-        if len(assignment) == len(devices):
+        depth = len(assignment)
+        if depth == len(devices):
             if all(provided >= need for provided, need in zip(combined, required, strict=True)):
                 score(assignment)
             return
-        device = devices[len(assignment)]
+        # Admissible remaining-slot feasibility pruning before branching further.
+        for rem_device in devices[depth:]:
+            rem_ok = 0
+            for begin, end in rem_device.allowed or ((rem_device.earliest, rem_device.latest),):
+                for idx in range(max(begin, rem_device.earliest), min(end, rem_device.latest)):
+                    if rem_device.power <= room[idx] and not any(a <= idx < b for a, b in rem_device.forbidden):
+                        rem_ok += 1
+            if rem_ok < rem_device.duration:
+                return
+        # Admissible cost lower-bound pruning when optimizing cost with a known incumbent.
+        if request.objective == "cost" and "cost" in best and gap is None:
+            incumbent_num = best["cost"][0][0]
+            min_add = _ZERO
+            if all(need == 0 for need in required):
+                # Only prune when no negative prices remain in the horizon.
+                if all((w.import_rate or _ZERO) >= 0 and (w.export_rate or _ZERO) >= 0 for w in prices.windows):
+                    current_num = _ZERO
+                    for i, power in enumerate(combined):
+                        if power:
+                            q = price(i, power)
+                            if not isinstance(q, str):
+                                current_num += q.cost_numerator
+                    if current_num >= incumbent_num:
+                        return
+        device = devices[depth]
+        # Symmetry breaking for identical consecutive loads (same constraints & priority).
+        prev_run = None
+        if depth > 0:
+            prev_dev = devices[depth - 1]
+            if (
+                prev_dev.power == device.power and prev_dev.duration == device.duration
+                and prev_dev.earliest == device.earliest and prev_dev.latest == device.latest
+                and prev_dev.allowed == device.allowed and prev_dev.forbidden == device.forbidden
+                and prev_dev.priority == device.priority and prev_dev.interruptible == device.interruptible
+                and prev_dev.min_run == device.min_run and prev_dev.min_down == device.min_down
+            ):
+                prev_run = assignment[-1]
         for run in _options(device, room, budget):
+            if prev_run is not None and run < prev_run:
+                continue
             for index in run:
                 room[index] -= device.power
                 combined[index] += device.power

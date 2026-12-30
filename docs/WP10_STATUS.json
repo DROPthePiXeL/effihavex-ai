@@ -1,0 +1,143 @@
+{
+  "schema_version": 1,
+  "milestone": "WP10 — Product Vision Correction and Full Building Intelligence Platform",
+  "updated_at": "2026-12-24",
+  "product_version": "0.11.0",
+  "engine_version": "0.4.6",
+  "api_version": 1,
+  "wire_schema_version": 1,
+  "staging_release": "dist/staging/0.11.0-alpha.3/",
+  "physical_control_supported": false,
+  "adr": "docs/adr/006-universal-building-management-platform.md",
+  "missing_visual_references": [
+    "Przegląd@2x.png",
+    "Modele i zasoby@2x.png"
+  ],
+  "missing_visual_references_doc": "docs/spec/MISSING.md",
+  "verified_results": {
+    "fast_gate_source_only": "PASS (190 Python files, 18 panel assets 106,712 B gz, module-registry-sync 33 views, safety-isolation-and-worker-api 39 passed / 222 subtests, frontend 16 pass / 0 fail; 4 optional NOT RUN: yaml, typescript, home-assistant, archives)",
+    "pytest_full_venv": "439 passed, 0 failed, 15 skipped, 247 subtests passed (71.90s)",
+    "pytest_wp10_building_model": "9 passed, 0 failed (0.22s)",
+    "pytest_local_assistant_ha_venv": "1 passed, 0 failed (1.70s; -p no:pytest_homeassistant)",
+    "wsl2_openssl_mtls": "10 passed, 0 failed (0.813s; tests/test_remote_worker.py)",
+    "frontend_node_tests": "16 passed, 0 failed, 0 skipped (59,317 B gz initial 3 assets)",
+    "chrome_headless_e2e": "PASS (desktop + 320 px mobile, tests/frontend/advisory-panel.browser.mjs)"
+  },
+  "work_packages": [
+    {
+      "id": "WP10-A",
+      "title": "Real-world Home Assistant defects (lazy asset 404, sidebar overlap, discovery)",
+      "status": "verified_offline_and_chrome_e2e",
+      "files": [
+        "custom_components/effihavex_ai/advisory_panel.py",
+        "custom_components/effihavex_ai/advisory_discovery.py",
+        "custom_components/effihavex_ai/panel/panel.css",
+        "docs/ISSUES_FROM_OWNER.md"
+      ],
+      "evidence": "Dynamic _discover_asset_files() serves all 18 JS/CSS assets; sticky flex-column .rail + scrollable nav + pinned dev banner verified visually with zero overlap in Chrome screenshots; broadened Polish/English/vendor discovery terms verified by test_building_model.py."
+    },
+    {
+      "id": "WP10-B",
+      "title": "Universal Building Model & multi-utility stdlib core",
+      "status": "verified_unit_tests",
+      "files": [
+        "custom_components/effihavex_ai/ehx_core/engineering.py",
+        "custom_components/effihavex_ai/ehx_core/building_model.py",
+        "custom_components/effihavex_ai/ehx_core/multi_utility.py"
+      ],
+      "evidence": "Pure Python stdlib-only core (core-imports PASS); 14 typed relations; Water, Gas/Fuel, Comfort, Lighting, Anomalies, Unified Recommendations, L0-L3 Dry-Run (physical_execution_allowed=False), Dynamic Module Registry, Multi-Domain What-If, migrate_legacy_advisory, to_spatial_scene()."
+    },
+    {
+      "id": "WP10-C",
+      "title": "Home Assistant runtime, registry discovery & WebSocket API wiring",
+      "status": "verified_syntax_and_contracts",
+      "files": [
+        "custom_components/effihavex_ai/const.py",
+        "custom_components/effihavex_ai/building_discovery.py",
+        "custom_components/effihavex_ai/building_runtime.py",
+        "custom_components/effihavex_ai/building_ws.py",
+        "custom_components/effihavex_ai/runtime.py",
+        "custom_components/effihavex_ai/__init__.py"
+      ],
+      "evidence": "Wired runtime.building = BuildingController(hass, entry) and async_register_building_commands(hass) with probatio.Required/Optional schemas matching advisory_ws.py. Live HA execution awaits Linux pytest-homeassistant."
+    },
+    {
+      "id": "WP10-D",
+      "title": "SVG visual language extensions (Relationship Graph, Gauges, Comparison Bars)",
+      "status": "verified_unit_and_chrome_e2e",
+      "files": [
+        "custom_components/effihavex_ai/panel/charts.js",
+        "custom_components/effihavex_ai/panel/panel.css"
+      ],
+      "evidence": "Zero raw hex colors in panel.css; ARIA-labeled inline SVGs verified visually in wp10-relationships-pl.png and wp10-resources-pl.png."
+    },
+    {
+      "id": "WP10-E",
+      "title": "6-stage resumable Building Setup Wizard",
+      "status": "verified_unit_and_chrome_e2e",
+      "files": [
+        "custom_components/effihavex_ai/panel/wizard.js"
+      ],
+      "evidence": "Exact canonical enums (BuildingObjectivePreset, InstallationCategory, detached_house, thermal, floor_area_m2, relation/rel_id); visually verified in wp10-wizard-pl.png."
+    },
+    {
+      "id": "WP10-F",
+      "title": "Adaptive multi-utility Building Overview & collapsed expert settings",
+      "status": "verified_unit_and_chrome_e2e",
+      "files": [
+        "custom_components/effihavex_ai/panel/building-overview.js",
+        "custom_components/effihavex_ai/panel/advisory-panel.js"
+      ],
+      "evidence": "Hides unconfigured domains; keeps legacy #overview-measurements/#overview-readiness/#overview-recorder; moves margin_kw/max_age_seconds into <details id='advanced-settings'>. Visually verified in wp10-overview-pl.png and wp10-dark-pl.png."
+    },
+    {
+      "id": "WP10-G",
+      "title": "Relationship Explorer, Device Manager & Room Comfort Editor",
+      "status": "verified_unit_and_chrome_e2e",
+      "files": [
+        "custom_components/effihavex_ai/panel/relationships.js"
+      ],
+      "evidence": "Operational for device-management and digital-twin routes; visually verified in wp10-relationships-pl.png."
+    },
+    {
+      "id": "WP10-H",
+      "title": "Resources & Compute view + Model Change Preview",
+      "status": "verified_unit_and_chrome_e2e",
+      "files": [
+        "custom_components/effihavex_ai/panel/resources.js",
+        "custom_components/effihavex_ai/panel/learning.js"
+      ],
+      "evidence": "Bound to real development/diagnostics payload (resources.pressure, ram_target_mb, compute_threads, reduced); honest '—' fallback; visually verified in wp10-resources-pl.png."
+    },
+    {
+      "id": "WP10-I",
+      "title": "Health Center, Multi-Domain What-If & L0-L3 Dry-Run Validator",
+      "status": "verified_unit_and_chrome_e2e",
+      "files": [
+        "custom_components/effihavex_ai/panel/health-center.js",
+        "custom_components/effihavex_ai/panel/shadow.js"
+      ],
+      "evidence": "Exact AutonomyLevel enum (l0_monitoring..l3_automatic_locked [locked]), dry-run returns physical_execution_allowed=false; health-center uses flexible_devices_count and exact BuildingWhatIfRequest fields."
+    },
+    {
+      "id": "WP10-J",
+      "title": "Tests, real Chrome screenshots, alpha.3 staging & ledgers",
+      "status": "complete_with_env_blockers",
+      "files": [
+        "tests/test_building_model.py",
+        "tests/frontend/advisory-panel.test.mjs",
+        "tests/frontend/advisory-panel.browser.mjs",
+        "tools/stage_alpha3.py",
+        "dist/staging/0.11.0-alpha.3/",
+        "docs/ui/screenshots/"
+      ],
+      "evidence": "All 6 executable suites green; 6 WP10 screenshots captured & inspected; isolated 0.11.0-alpha.3 staging built with 3 config examples (non-PV, PV-only, Deye+Felicity+DTSU666)."
+    }
+  ],
+  "environment_blockers": [
+    "Linux pytest-homeassistant harness (Windows lacks POSIX fcntl; 6 test_ha_*.py modules)",
+    "Docker/OCI image build & smoke test (amd64 & aarch64; Docker Desktop stopped)",
+    "Intel N100 4C/12GB 168-hour coexistence soak with Frigate",
+    "Physical hardware qualification (Deye/Felicity/DTSU666/water/gas/comfort sensors)"
+  ]
+}

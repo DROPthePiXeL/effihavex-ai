@@ -24,11 +24,13 @@ _LIMITS = {
     "max_soc": (0, 100, "%"),
     "max_charge_kw": (0, 10_000, "kW"),
     "max_discharge_kw": (0, 10_000, "kW"),
+    "charge_efficiency": (0, 1, None),
     "discharge_efficiency": (0, 1, None),
 }
 _BATTERY_ONLY = {
     "battery_power_entity_id", "battery_positive_discharge", "battery_soc_entity_id",
-    "battery_capacity_kwh", "min_soc", "max_soc", "max_charge_kw", "max_discharge_kw", "discharge_efficiency",
+    "battery_capacity_kwh", "min_soc", "max_soc", "max_charge_kw", "max_discharge_kw",
+    "charge_efficiency", "discharge_efficiency",
 }
 _CHOICES = {"strategy": _STRATEGIES, "grid_source_type": _GRID_SOURCE_TYPES}
 _GRID_DEPENDENCIES = {
@@ -55,6 +57,7 @@ class AdvisorySettings:
     max_soc: float = 90.0
     max_charge_kw: float = 0.0
     max_discharge_kw: float = 0.0
+    charge_efficiency: float = 0.9
     discharge_efficiency: float = 0.9
     grid_source_type: str = "signed"
     grid_import_entity_id: str = ""
@@ -82,6 +85,8 @@ class AdvisorySettings:
                 object.__setattr__(self, field, float(value))
         if self.min_soc >= self.max_soc:
             raise ValueError("minimum battery SOC must be below maximum SOC")
+        if not 0 < self.charge_efficiency <= 1:
+            raise ValueError("charge efficiency must be greater than zero and at most one")
         if not 0 < self.discharge_efficiency <= 1:
             raise ValueError("discharge efficiency must be greater than zero and at most one")
 

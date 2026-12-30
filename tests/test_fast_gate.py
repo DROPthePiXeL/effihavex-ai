@@ -63,3 +63,19 @@ def test_runtime_network_validation_allows_documentation_links(tmp_path, monkeyp
     module.write_text('const resource = `<script src="https://example.test/widget.js"></script>`;', encoding="utf-8")
     with pytest.raises(ValueError, match="external module or asset"):
         fast_gate._verify_runtime_network_boundaries()
+
+
+def test_module_registry_sync_detects_drift(tmp_path, monkeypatch):
+    docs = tmp_path / "docs"
+    integration = tmp_path / "custom_components/effihavex_ai"
+    docs.mkdir(parents=True)
+    integration.mkdir(parents=True)
+    monkeypatch.setattr(fast_gate, "ROOT", tmp_path)
+    monkeypatch.setattr(fast_gate, "INTEGRATION", integration)
+    payload = '{"views": [{"id": "overview", "available": true}]}'
+    (docs / "MODULE_STATUS.json").write_text(payload, encoding="utf-8")
+    (integration / "module_status.json").write_text(payload, encoding="utf-8")
+    assert "1 views" in fast_gate._validate_module_registry_sync()
+    (integration / "module_status.json").write_text('{"views": []}', encoding="utf-8")
+    with pytest.raises(ValueError, match="differ"):
+        fast_gate._validate_module_registry_sync()

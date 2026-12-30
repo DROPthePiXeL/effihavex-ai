@@ -1,5 +1,9 @@
 # Project status
 
+## 26.12.2026 · Alpha.10
+
+[GO-L0 dla nadzorowanego odczytu](../START_HAOS_PL.md). [Weryfikacja](haos/OCENA_PL.md) obejmuje ZIP, oddzielny Core, historię, pauzę i brak wywołań usług. Nie uruchomiono wdrożenia na HAOS. Poniżej zachowano wcześniejsze punkty projektu.
+
 Development release **0.11.0**. [Compact context](CONTEXT.md) and
 [module status](MODULE_STATUS.json) carry the accelerated work package
 and validation states. E00 has a verified initial baseline from the

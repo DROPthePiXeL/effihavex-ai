@@ -27,6 +27,7 @@ from .ehx_core import (
 )
 from .ehx_core.advisory import evaluate_battery, evaluate_flexible_load
 from .ehx_core.engineering import DirectedMagnitudes
+from .ehx_core.explain import explain_advisory_decision
 from .ehx_core.readiness import (
     GridPower, ReadinessReport, SplitGridPower, assess_advisory_readiness, assess_split_grid_power,
 )
@@ -126,7 +127,7 @@ class AdvisoryController:
 
     @property
     def enabled(self) -> bool:
-        return (not self._runtime.closed and self._policy.enabled
+        return (not self._runtime.closed and not self._runtime.observer.paused and self._policy.enabled
                 and self._runtime.modes.mode is OperatingMode.ADVISORY)
 
     @property
@@ -261,7 +262,9 @@ class AdvisoryController:
     async def async_dashboard(self) -> dict:
         self._require_active()
         try:
-            events = await self._hass.async_add_executor_job(_read_events, self._path)
+            events = () if self._runtime.observer.paused else await self._hass.async_add_executor_job(
+                _read_events, self._path,
+            )
         except (OSError, sqlite3.Error, ValueError):
             events = ()
             self._storage_error = True
@@ -295,12 +298,19 @@ class AdvisoryController:
             "schema_version": AdvisorySettings.schema_version,
             "settings_schema": AdvisorySettings.schema(),
             "configuration_revision": policy.revision, "stopped": self._stopped,
-            "integration_version": self._integration_version, "worker": {"status": "not_configured"},
+            "integration_version": self._integration_version,
+            "worker": (
+                self._runtime.worker_bridge.status()
+                if self._runtime.worker_bridge is not None
+                else {"status": "not_configured", "circuit_open": False, "capabilities": []}
+            ),
         }
 
     async def async_history(self) -> AdvisoryHistory:
         """Check saved source coverage on demand without blocking live decisions."""
         self._require_active()
+        if self._runtime.observer.paused:
+            raise AdvisoryUnavailable("observer paused")
         policy = self._policy
         revision = policy.revision
         cached = self._history_cache
@@ -319,7 +329,7 @@ class AdvisoryController:
                 self._hass, sources, configuration_revision=revision, now=dt_util.utcnow(),
             )
             self._require_active()
-            if self._policy.revision != revision:
+            if self._runtime.observer.paused or self._policy.revision != revision:
                 raise AdvisoryUnavailable("the selected sources changed during the history check")
             if report["status"] in ("checked", "query_failed"):
                 self._history_cache = (revision, monotonic() + _HISTORY_CACHE_SECONDS, report)
@@ -352,6 +362,8 @@ class AdvisoryController:
     async def async_configure(self, preview_id: str, actor: str) -> None:
         async with self._lock:
             self._require_active()
+            if self._runtime.observer.paused:
+                raise AdvisoryUnavailable("observer paused")
             preview = self._previews.get(preview_id)
             if preview is None or preview.actor != actor:
                 raise ValueError("preview is missing or expired")
@@ -475,6 +487,7 @@ class AdvisoryController:
                 grid, battery, soc, capacity_kwh=policy.battery_capacity_kwh,
                 minimum_soc_percent=policy.min_soc, maximum_soc_percent=policy.max_soc,
                 maximum_charge_kw=policy.max_charge_kw, maximum_discharge_kw=policy.max_discharge_kw,
+                charge_efficiency=policy.charge_efficiency,
                 discharge_efficiency=policy.discharge_efficiency,
                 battery_polarity=Polarity.POSITIVE_OUTBOUND if policy.battery_positive_discharge
                 else Polarity.POSITIVE_INBOUND, **common,
@@ -508,6 +521,7 @@ class AdvisoryController:
                 "expires_at": expires.isoformat() if expires else None,
                 "status": status, "reason": reason, "action": action,
                 "proposed_kw": power, "readings": inputs, "mode_generation": mode_generation,
+                "explanation": explain_advisory_decision(decision).to_dict(),
             }
 
     @staticmethod

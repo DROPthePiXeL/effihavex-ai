@@ -282,6 +282,28 @@ def _proc_fields(blob: str) -> dict[str, str]:
     return fields
 
 
+def _classify_gpu_kind(vendor: str, model: str, memory_bytes: int | None = None) -> AcceleratorKind:
+    """Classify detected GPUs using vendor/model strings without blocking driver probes."""
+    v = vendor.lower()
+    m = model.lower()
+    if "intel" in v:
+        if any(token in m for token in ("arc", "dg1", "dg2", "flex", "max ")):
+            return AcceleratorKind.DISCRETE_GPU
+        if any(token in m for token in ("uhd", "iris", "hd graphics", "graphics", "xe", "alder lake", "n100", "n200", "n95")):
+            return AcceleratorKind.INTEGRATED_GPU
+    if "amd" in v:
+        if any(token in m for token in ("radeon graphics", "vega", "cezanne", "renoir", "phoenix", "raphael", "apu")):
+            return AcceleratorKind.INTEGRATED_GPU
+        if any(token in m for token in ("rx ", "radeon pro", "instinct", "firepro")):
+            return AcceleratorKind.DISCRETE_GPU
+    if "nvidia" in v:
+        if any(token in m for token in ("geforce", "rtx", "gtx", "quadro", "tesla", "a100", "h100", "l4", "l40")):
+            return AcceleratorKind.DISCRETE_GPU
+    if memory_bytes is not None and memory_bytes >= 2 * GIB:
+        return AcceleratorKind.DISCRETE_GPU
+    return AcceleratorKind.UNKNOWN_GPU
+
+
 def _linux_accelerators() -> Iterator[AcceleratorDevice]:
     vendors = {"0x8086": "Intel", "0x10de": "NVIDIA", "0x1002": "AMD"}
     drm = Path("/sys/class/drm")
@@ -296,8 +318,12 @@ def _linux_accelerators() -> Iterator[AcceleratorDevice]:
             driver = (device / "driver").readlink().name
         except OSError:
             driver = ""
+        vendor_name = vendors.get(vendor, vendor)
+        vram = _integer(_read(device / "mem_info_vram_total"), minimum=1)
         yield AcceleratorDevice(
-            vendors.get(vendor, vendor), model, memory_bytes=_integer(_read(device / "mem_info_vram_total"), minimum=1),
+            vendor_name, model,
+            kind=_classify_gpu_kind(vendor_name, f"{model} {driver}", vram),
+            memory_bytes=vram,
             driver_version=_read(Path("/sys/module") / driver / "version") or None if driver else None,
             source="linux_drm", verified=True,
         )
@@ -365,8 +391,12 @@ def _windows_accelerators() -> Iterator[AcceleratorDevice]:
             continue
         seen.add(identity)
         identifier = pci_vendor.group(1).upper()
-        yield AcceleratorDevice(vendors.get(identifier, identifier), adapter.model,
-                                source="windows_display_inventory", verified=True)
+        vendor_name = vendors.get(identifier, identifier)
+        yield AcceleratorDevice(
+            vendor_name, adapter.model,
+            kind=_classify_gpu_kind(vendor_name, adapter.model),
+            source="windows_display_inventory", verified=True,
+        )
 
 
 def _available_threads(system: str) -> int | None:
@@ -428,3 +458,39 @@ def detect_compute_capabilities(
         if available is not None or scoped_available is not None else None,
         storage_total_bytes=storage_total, storage_free_bytes=storage_free, accelerators=devices,
     )
+
+
+def sample_host_pressure() -> dict[str, float | None]:
+    """Sample non-blocking OS CPU/memory pressure estimates (0-100%) using stdlib only."""
+    cpu_pct: float | None = None
+    mem_pct: float | None = None
+    system = platform.system()
+    try:
+        if system == "Linux":
+            load_tokens = _read(Path("/proc/loadavg")).split()
+            cores = max(1, os.cpu_count() or 1)
+            if load_tokens:
+                load1 = float(load_tokens[0])
+                if isfinite(load1) and load1 >= 0:
+                    cpu_pct = min(100.0, (load1 / cores) * 100.0)
+            meminfo = _proc_fields(_read(Path("/proc/meminfo")))
+            total = _integer(meminfo.get("MemTotal", "0").removesuffix(" kB").strip(), minimum=1)
+            available = _integer(meminfo.get("MemAvailable", "").removesuffix(" kB").strip())
+            if total and available is not None:
+                mem_pct = max(0.0, min(100.0, (1.0 - available / total) * 100.0))
+        elif system == "Windows":
+            import ctypes
+
+            class MemoryStatus(ctypes.Structure):
+                _fields_ = [("length", ctypes.c_uint32), ("load", ctypes.c_uint32)] + [
+                    (field, ctypes.c_uint64) for field in ("total", "available", "page", "freepage",
+                                                          "virtual", "freevirtual", "extended")
+                ]
+
+            info = MemoryStatus(length=ctypes.sizeof(MemoryStatus))
+            if ctypes.WinDLL("kernel32", use_last_error=True).GlobalMemoryStatusEx(ctypes.byref(info)):
+                if info.total > 0:
+                    mem_pct = max(0.0, min(100.0, float(info.load)))
+    except (OSError, ValueError):
+        pass
+    return {"cpu_percent": cpu_pct, "memory_percent": mem_pct}

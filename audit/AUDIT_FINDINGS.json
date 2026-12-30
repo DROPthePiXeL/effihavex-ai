@@ -1,0 +1,582 @@
+{
+  "audit_metadata": {
+    "project": "EffiHavex AI",
+    "domain": "effihavex_ai",
+    "audit_date": "2026-12-24",
+    "verified_version": "0.11.0",
+    "engine_version": "0.4.6",
+    "api_version": 1,
+    "schema_version": 1,
+    "git_branch": "main",
+    "head_commit": "85ab7716c78c1c71fe04860900ba7dc16e7b9b28",
+    "working_tree_dirty_before_audit": true,
+    "pre_existing_modified_count": 8,
+    "pre_existing_untracked_count": 18,
+    "benchmark_host": "Windows 11, Intel Core i9-13980HX (24C/32T, 34 GB RAM, HC3, NOT Intel N100)",
+    "n100_hardware_verified": false,
+    "physical_hardware_verified": false,
+    "p0_escalation_note": "0 active P0 findings only because physical actuation is disabled in this development build. EHX-AUD-001, EHX-AUD-009, and EHX-AUD-012 escalate to P0 if physical control or remote production deployment is enabled before remediation.",
+    "severity_counts": {
+      "P0": 0,
+      "P1": 13,
+      "P2": 10,
+      "P3": 4,
+      "P4": 1,
+      "total": 28
+    },
+    "scores": {
+      "software_architecture": 72,
+      "code_quality": 74,
+      "home_assistant_integration": 66,
+      "forecasting": 42,
+      "optimization": 56,
+      "mathematical_correctness": 68,
+      "battery_management": 35,
+      "thermal_intelligence": 34,
+      "digital_twin": 45,
+      "cybersecurity": 71,
+      "operational_safety": 78,
+      "test_quality": 62,
+      "performance": 48,
+      "performance_n100_status": "UNVERIFIED",
+      "user_interface": 58,
+      "documentation": 64,
+      "maintainability": 63,
+      "hardware_compatibility": 30,
+      "hardware_compatibility_physical_status": "UNVERIFIED",
+      "commercial_readiness": 24
+    }
+  },
+  "findings": [
+    {
+      "id": "EHX-AUD-001",
+      "severity": "P1",
+      "confidence": "High",
+      "module": "Tier A / Tier B",
+      "title": "Complete Tier A to Tier B runtime disconnect and unexposed MILP/thermal/MPC HTTP API",
+      "affected_files": [
+        "custom_components/effihavex_ai/worker_client.py",
+        "custom_components/effihavex_ai/runtime.py",
+        "custom_components/effihavex_ai/diagnostics.py",
+        "custom_components/effihavex_ai/advisory_runtime.py",
+        "custom_components/effihavex_ai/development.py",
+        "ehx_worker/protocol.py"
+      ],
+      "symbols_or_lines": [
+        "WorkerClient",
+        "diagnostics.py:25",
+        "advisory_runtime.py:319",
+        "development.py:96",
+        "ehx_worker/protocol.py:19-21"
+      ],
+      "evidence": "Zero runtime imports of WorkerClient outside worker_client.py; status endpoints hardcode worker_configured=False; HTTP protocol only exposes series_summary, dataset_summary, and baseline_forecast.",
+      "recommended_action": "Add optional Tier B endpoint config (loopback/mTLS), supervise WorkerClient in runtime.py with circuit breaker and Tier A fallback, and expose optimize_s1, optimize_s2, thermal_calibrate, and mpc_backtest HTTP capabilities.",
+      "dependencies": ["EHX-AUD-005", "EHX-AUD-009"],
+      "verification_status": "open",
+      "acceptance_criteria": "Tier A submits S1/S2 jobs over loopback/mTLS to Tier B, reports live worker health in diagnostics, and degrades cleanly when worker is offline.",
+      "work_package": "WP-FIX-05"
+    },
+    {
+      "id": "EHX-AUD-002",
+      "severity": "P1",
+      "confidence": "High",
+      "module": "Repository / Status Registry",
+      "title": "Uncommitted mid-WP7 working tree drift and contradictory status registries",
+      "affected_files": [
+        "docs/MODULE_STATUS.json",
+        "custom_components/effihavex_ai/module_status.json",
+        "docs/CONTEXT.md",
+        "custom_components/effihavex_ai/panel/advisory-panel.js"
+      ],
+      "symbols_or_lines": ["LAZY_VIEWS", "block-studio", "ai-learning", "model-selection", "model-benchmark", "device-signatures", "what-if"],
+      "evidence": "Binary .git/index audit vs HEAD 85ab7716 shows 8 modified tracked files and 18 untracked files (17 WP7 source/test + kernel.errors.txt), while registries and dist/0.11.0 still report WP7 as STUB/panel_view_pending.",
+      "recommended_action": "Commit/branch WP7 cleanly, consolidate to one authoritative module_status.json synced during packaging, update CONTEXT.md, rebuild dist/, and remove kernel.errors.txt.",
+      "dependencies": ["EHX-AUD-014"],
+      "verification_status": "open",
+      "acceptance_criteria": "Clean git working tree with matching manifest, module_status.json, CONTEXT.md, and LAZY_VIEWS.",
+      "work_package": "WP-FIX-01"
+    },
+    {
+      "id": "EHX-AUD-003",
+      "severity": "P1",
+      "confidence": "High",
+      "module": "ehx_core/advisory.py",
+      "title": "Battery advisory direction-change deadlock (>1 W) and missing charging efficiency",
+      "affected_files": ["custom_components/effihavex_ai/ehx_core/advisory.py"],
+      "symbols_or_lines": ["evaluate_battery", "advisory.py:251-271"],
+      "evidence": "Reproduced: grid=+7.5 kW, bat=-3.0 kW, soc=60% -> standby/battery_direction_change; grid=+4.0 kW, bat=-0.005 kW (5 W noise) -> standby/battery_direction_change. At soc=99%, cap=16 kWh, eta=0.92, 15m -> returns 0.64 kW (15.9872 kWh stored) vs electrical.py 0.695652 kW AC (16.0 kWh).",
+      "recommended_action": "Add configurable opposing-current deadband (50-100 W) and stop/reverse action; accept optional charge_efficiency and divide headroom by charge_efficiency.",
+      "dependencies": [],
+      "verification_status": "open",
+      "acceptance_criteria": "No deadlock on 5 W noise or heavy opposing import; charging headroom matches ehx_core/electrical.py within 1e-6.",
+      "work_package": "WP-FIX-02"
+    },
+    {
+      "id": "EHX-AUD-004",
+      "severity": "P1",
+      "confidence": "High",
+      "module": "Forecasting",
+      "title": "SEASONAL_EWMA nighttime PV bias (2.0551 kW), 0% P10-P90 coverage, and missing weather/quantiles in HA",
+      "affected_files": [
+        "custom_components/effihavex_ai/ehx_core/forecast_baseline.py",
+        "custom_components/effihavex_ai/forecast_runtime.py"
+      ],
+      "symbols_or_lines": ["_recent_bias (forecast_baseline.py:211-225)", "issue_forecast (forecast_baseline.py:260-277)"],
+      "evidence": "Reproduced on 10-day PV bell curve with +2.5 kW sunny afternoon: SEASONAL_EWMA predicts 2.0551 kW for every hour 22:00-03:00 UTC (vs 0.00 kW for SEASONAL). benchmark_forecast reports SEASONAL P10-P90 coverage = 0.0%.",
+      "recommended_action": "Mask PV residual bias to daylight/nonzero baseline hours; align residual granularity with selected weekly/daily profile; calibrate P10-P90 intervals and add optional weather/irradiance adapter plus scheduled runs.",
+      "dependencies": [],
+      "verification_status": "open",
+      "acceptance_criteria": "SEASONAL_EWMA predicts 0.0 kW during zero-baseline night hours; rolling-origin P10-P90 coverage calibrated near 75-85%.",
+      "work_package": "WP-FIX-02"
+    },
+    {
+      "id": "EHX-AUD-005",
+      "severity": "P1",
+      "confidence": "High",
+      "module": "Thermal / S2 MILP",
+      "title": "S2 heat pump MILP fails 10s/1% gap (5.39% @ 11.03 s on i9), constant COP, ON/OFF only, 1R1C thermal",
+      "affected_files": [
+        "ehx_worker/scenario_s2.py",
+        "ehx_worker/optimization_s2.py",
+        "ehx_worker/thermal.py",
+        "tools/benchmark_s2.py"
+      ],
+      "symbols_or_lines": ["HeatPumpModel (scenario_s2.py:32-48)", "_rolling_dwell (optimization_s2.py)"],
+      "evidence": "tools.benchmark_s2 --repeats 1 exited 1 with limit_reached and MIP gap 0.053931 (5.39%); with --accepted-gap 0.10 took 11,027.10 ms on i9-13980HX.",
+      "recommended_action": "Reformulate dwell constraints with tighter start-up/shut-down indicators and 24h rolling MPC default; add COP(T_out, T_flow), inverter modulation [P_min, P_max], and optional 2R2C slab+air thermal model.",
+      "dependencies": [],
+      "verification_status": "open",
+      "acceptance_criteria": "benchmark_s2 achieves <=1% gap within target budget; warm daytime heating preferred over freezing night at equal prices; 2R2C conserves energy.",
+      "work_package": "WP-FIX-05"
+    },
+    {
+      "id": "EHX-AUD-006",
+      "severity": "P1",
+      "confidence": "High",
+      "module": "Shadow Mode",
+      "title": "Zero-tolerance exact Decimal equality rejects real smart meters (0.1% variance -> benefit=None)",
+      "affected_files": [
+        "custom_components/effihavex_ai/shadow_metrics.py",
+        "custom_components/effihavex_ai/shadow_runtime.py"
+      ],
+      "symbols_or_lines": ["evaluate_shadow (shadow_metrics.py:78-103, line 96)"],
+      "evidence": "Reproduced: 2.000 kWh -> evaluated/benefit=1.6 PLN; 1.998 kWh (0.1% variance) -> unequal_energy/benefit=None. decompose_base_load is unwired.",
+      "recommended_action": "Add explicit configurable energy equivalence tolerance (e.g., max(0.01 kWh, 2%)), disclose exact delta, and warn on undecomposed base_load double-counting.",
+      "dependencies": [],
+      "verification_status": "open",
+      "acceptance_criteria": "0.1%-1.5% realistic meter jitter evaluates cleanly with disclosed delta; large mismatch (>5%) still blocks savings claim.",
+      "work_package": "WP-FIX-02"
+    },
+    {
+      "id": "EHX-AUD-007",
+      "severity": "P1",
+      "confidence": "High",
+      "module": "Adaptive Learning",
+      "title": "Emergency rollback blocked in auto/immediate challenger modes, non-diurnal PV challengers, disconnected from planner",
+      "affected_files": [
+        "custom_components/effihavex_ai/ehx_core/learning.py",
+        "custom_components/effihavex_ai/learning.py"
+      ],
+      "symbols_or_lines": ["_fit/_estimate (ehx_core/learning.py:34-64)", "promote (ehx_core/learning.py:150-157)", "learning.py:1,88-94"],
+      "evidence": "Reproduced: promote(..., rollback=True) raises ValueError in both auto and immediate challenger modes; PV midnight preview_kw is 0.321 kW (ewma) and 1.0127 kW (linear).",
+      "recommended_action": "Allow immediate admin rollback to previous validated model regardless of mode or current-hour MAE (pinning to pinned with audit entry); mask non-diurnal PV challengers; document shadow-only status until wired to ForecastController.",
+      "dependencies": ["EHX-AUD-004"],
+      "verification_status": "open",
+      "acceptance_criteria": "Immediate admin rollback succeeds in auto/pinned/challenger modes and records audit event; PV challengers predict 0 at night.",
+      "work_package": "WP-FIX-02"
+    },
+    {
+      "id": "EHX-AUD-008",
+      "severity": "P1",
+      "confidence": "High",
+      "module": "What-If Analysis",
+      "title": "Zero tests, 1/8760 gap aborts annual run, 4x4.64s exceeds 20s deadline, no grid arbitrage, circular UTC shift",
+      "affected_files": [
+        "custom_components/effihavex_ai/ehx_core/what_if.py",
+        "custom_components/effihavex_ai/what_if.py"
+      ],
+      "symbols_or_lines": ["_replay (ehx_core/what_if.py:137-189)", "compare (ehx_core/what_if.py:192-229)", "_run (what_if.py:63-112)"],
+      "evidence": "Zero tests found. Reproduced: G12 no-PV battery -> savings=0 PLN; efficiency_pct=90 -> 81% round-trip (1.90 kWh loss on 10 kWh); 10 kWh at 21:00 UTC shifted +4h wraps to 01:00 UTC same day (+8 PLN fake savings). 8,760h single scenario took 4,640.04 ms and 10.73 MB peak traced RAM on i9.",
+      "recommended_action": "Add full unit/HA tests, causal local-timezone shifting, round-trip efficiency clarity, bounded gap tolerance, tariff-aware battery arbitrage option, and optimize annual replay performance.",
+      "dependencies": ["EHX-AUD-010"],
+      "verification_status": "open",
+      "acceptance_criteria": "Unit and HA tests pass; causal shift never wraps backwards; G12 arbitrage yields >0 savings; 4 annual scenarios stay under deadline budget.",
+      "work_package": "WP-FIX-04"
+    },
+    {
+      "id": "EHX-AUD-009",
+      "severity": "P1",
+      "confidence": "High",
+      "module": "HA OS App / Packaging",
+      "title": "HA OS Engine container runs as root (UID 0), omits scipy/numpy, amd64 only, breaks loopback/env",
+      "affected_files": [
+        "deploy/home-assistant/effihavex_engine/Dockerfile",
+        "deploy/home-assistant/effihavex_engine/config.template.json",
+        "deploy/home-assistant/effihavex_engine/run.py",
+        "Dockerfile"
+      ],
+      "symbols_or_lines": ["missing USER 65532:65532", "arch: [amd64]", "enable_private_tls: false", "run.py:21 os.execve"],
+      "evidence": "Direct inspection confirmed missing USER directive, no scipy/numpy installation, amd64-only arch, isolated loopback binding by default, and 2-var os.execve stripping PATH/TZ/SSL_CERT_FILE.",
+      "recommended_action": "Add USER 65532:65532, optimizer image layer with scipy/numpy, aarch64 support, safe bind/TLS defaults, and minimal preserved env in run.py.",
+      "dependencies": [],
+      "verification_status": "open",
+      "acceptance_criteria": "Container runs as UID 65532, imports scipy.optimize.milp, preserves TZ/SSL_CERT_FILE, and exposes reachable /v1/health.",
+      "work_package": "WP-FIX-03"
+    },
+    {
+      "id": "EHX-AUD-010",
+      "severity": "P1",
+      "confidence": "High",
+      "module": "Market & Tariff Intelligence",
+      "title": "Missing Polish net-billing accounting, fees/VAT, holidays, and entity-sourced dynamic future schedules",
+      "affected_files": [
+        "custom_components/effihavex_ai/ehx_core/tariffs.py",
+        "custom_components/effihavex_ai/ehx_core/tariff_forecast.py",
+        "custom_components/effihavex_ai/ehx_core/tariff_calendar.py"
+      ],
+      "symbols_or_lines": ["_future_rate (tariff_forecast.py:114-120)", "SettlementRule", "TariffCalendar"],
+      "evidence": "Code review confirmed no net-billing deposit ledger (1.23x, 12m FIFO, 20%/30% cap, negative RCE zero floor), no distribution/capacity/VAT separation, no Polish holidays, and _future_rate returns None for all entity prices.",
+      "recommended_action": "Add Polish net-billing deposit model, separate active energy vs distribution/capacity/VAT fees, add Polish public holiday table (G12w/G13), and add future schedule-provider adapter for dynamic HA price sensors.",
+      "dependencies": [],
+      "verification_status": "open",
+      "acceptance_criteria": "Hand-calculated Polish net-billing ledger passes across positive/negative RCE and 12m expiry; G12w honors Polish holidays; valid future entity schedules feed Strategy Studio.",
+      "work_package": "WP-FIX-06"
+    },
+    {
+      "id": "EHX-AUD-011",
+      "severity": "P1",
+      "confidence": "High",
+      "module": "NILM / Device Signatures",
+      "title": "Single unavailable/flicker wipes all 1,800 RAM samples, lost on restart, zero tests",
+      "affected_files": [
+        "custom_components/effihavex_ai/signatures.py",
+        "custom_components/effihavex_ai/ehx_core/signatures.py"
+      ],
+      "symbols_or_lines": ["changed callback (signatures.py:57-76)", "self.samples.clear()"],
+      "evidence": "Lines 62, 67, 70, and 74 execute self.samples.clear() on any single unavailable/unknown/negative/equal-timestamp event; zero test files cover signatures.",
+      "recommended_action": "Record a gap marker instead of clearing self.samples on transient glitches; strictly validate W/kW units; document sampling limits; add unit and HA tests.",
+      "dependencies": [],
+      "verification_status": "open",
+      "acceptance_criteria": "Single unavailable or negative reading preserves prior valid samples with a gap marker; unit and HA tests pass.",
+      "work_package": "WP-FIX-04"
+    },
+    {
+      "id": "EHX-AUD-012",
+      "severity": "P1",
+      "confidence": "High",
+      "module": "Safety / Audit",
+      "title": "Four missing safety-gate negative tests (EHX-S03/S05/S06/S10) and SimulationRuntime lacks audit store",
+      "affected_files": [
+        "docs/safety/constraints.json",
+        "custom_components/effihavex_ai/safety.py",
+        "custom_components/effihavex_ai/runtime.py"
+      ],
+      "symbols_or_lines": ["EHX-S03", "EHX-S05", "EHX-S06", "EHX-S10", "runtime.py:105 SimulationRuntime"],
+      "evidence": "constraints.json acknowledges missing negative tests for owner/class mismatch, future/overlong lease, command_id vs idempotency_key replay, and readback mismatch; runtime.py:105 omits store argument.",
+      "recommended_action": "Add negative unit tests for EHX-S03/S05/S06/S10 and wire bounded OperationalStore logging into SimulationRuntime.",
+      "dependencies": [],
+      "verification_status": "open",
+      "acceptance_criteria": "All 4 negative safety tests pass fail-closed and simulation decisions persist to SQLite command_decisions.",
+      "work_package": "WP-FIX-02"
+    },
+    {
+      "id": "EHX-AUD-013",
+      "severity": "P1",
+      "confidence": "High",
+      "module": "Strategy Studio / load_schedule",
+      "title": "DFS hits _MAX_NODES=30,000 search limit (fallback, non-optimal) at only 3 flexible loads",
+      "affected_files": ["custom_components/effihavex_ai/ehx_core/load_schedule.py"],
+      "symbols_or_lines": ["_MAX_NODES=30_000", "_MAX_SECONDS=0.2", "_search (load_schedule.py:29-30, 315-375)"],
+      "evidence": "Measured on i9-13980HX (24h/60m, 2h loads): 1 load=0.83 ms optimal; 2 loads=7.89 ms optimal; 3 loads=132.91 ms, 9,564 states, fallback/optimal=False/search_limit; 4-6 loads all hit search_limit.",
+      "recommended_action": "Add branch-and-bound pruning + symmetry breaking + greedy warm start, and offload >2 loads / 15m steps to Tier B HiGHS MILP.",
+      "dependencies": ["EHX-AUD-001"],
+      "verification_status": "open",
+      "acceptance_criteria": "3-6 flexible loads solve optimally without search_limit fallback on 24h/60m benchmark.",
+      "work_package": "WP-FIX-05"
+    },
+    {
+      "id": "EHX-AUD-014",
+      "severity": "P2",
+      "confidence": "High",
+      "module": "Local Assistant",
+      "title": "Unwired dead local_assistant.py with uncaught KeyError and bad unit conversion",
+      "affected_files": [
+        "custom_components/effihavex_ai/local_assistant.py",
+        "custom_components/effihavex_ai/__init__.py"
+      ],
+      "symbols_or_lines": ["async_register_assistant_commands", "LocalEvidence.answer (local_assistant.py:55)"],
+      "evidence": "Never imported/called in __init__.py; zero tests; line 55 accesses state.attributes['unit_of_measurement'] without .get() and treats non-W units (MW, kWh) as kW.",
+      "recommended_action": "Reuse normalize_measurement for safe W/kW/MW handling and rejection of energy units, catch missing attributes cleanly, add tests, and decide whether to register or keep isolated.",
+      "dependencies": [],
+      "verification_status": "open",
+      "acceptance_criteria": "Missing unit_of_measurement never raises KeyError; kWh rejected; unit tests cover all 8 Topic values.",
+      "work_package": "WP-FIX-01"
+    },
+    {
+      "id": "EHX-AUD-015",
+      "severity": "P2",
+      "confidence": "High",
+      "module": "Storage / SQLite",
+      "title": "Per-row SQLite connection and commit in OperationalStore.record_measurement",
+      "affected_files": ["custom_components/effihavex_ai/storage.py"],
+      "symbols_or_lines": ["OperationalStore.record_measurement (storage.py:92-125)"],
+      "evidence": "Measured on i9-13980HX NVMe: 1,000 sequential record_measurement calls took 4,607.23 ms (4.61 ms/row), DB size 999,424 B (~1.0 KB/row).",
+      "recommended_action": "Implement transactional batched record_measurements (single connection, executemany, single commit), WAL mode with busy_timeout, and documented retention compaction.",
+      "dependencies": [],
+      "verification_status": "open",
+      "acceptance_criteria": "1,000 batched writes achieve >=10x throughput improvement vs 4.61 s baseline with atomic rollback on error.",
+      "work_package": "WP-FIX-03"
+    },
+    {
+      "id": "EHX-AUD-016",
+      "severity": "P2",
+      "confidence": "High",
+      "module": "Resource Management",
+      "title": "ResourceManager runs adaptive=False with observe_pressure never called; missing ADAPTIVE/CUSTOM profiles",
+      "affected_files": [
+        "custom_components/effihavex_ai/const.py",
+        "custom_components/effihavex_ai/runtime.py",
+        "custom_components/effihavex_ai/resource.py"
+      ],
+      "symbols_or_lines": ["RESOURCE_PROFILES (const.py:22-28)", "ResourceManager (runtime.py:148)", "observe_pressure"],
+      "evidence": "Zero callers of observe_pressure in runtime; const.py omits ADAPTIVE and CUSTOM.",
+      "recommended_action": "Wire periodic non-blocking memory/load sampling into observe_pressure, defer optional jobs under high pressure, and reconcile RESOURCE_PROFILES.",
+      "dependencies": [],
+      "verification_status": "open",
+      "acceptance_criteria": "Simulated high host pressure defers optional background jobs while keeping monitoring/safety active.",
+      "work_package": "WP-FIX-03"
+    },
+    {
+      "id": "EHX-AUD-017",
+      "severity": "P2",
+      "confidence": "High",
+      "module": "Frontend JS",
+      "title": "PROFILE_CHOICES omits extended, missing signal.aborted guards, incomplete REQUEST_COMMANDS",
+      "affected_files": [
+        "custom_components/effihavex_ai/panel/advisory-panel.js",
+        "custom_components/effihavex_ai/panel/signatures.js",
+        "custom_components/effihavex_ai/panel/shadow.js"
+      ],
+      "symbols_or_lines": ["REQUEST_COMMANDS (advisory-panel.js:71-78)", "PROFILE_CHOICES (advisory-panel.js:94)", "signatures.js:24,67", "shadow.js:15,59"],
+      "evidence": "Verified directly in JS source: 'extended' missing from PROFILE_CHOICES; no signal.aborted check after await call(...) in signatures.js/shadow.js; WP6/WP7 WS commands missing from REQUEST_COMMANDS.",
+      "recommended_action": "Add extended/adaptive/custom to PROFILE_CHOICES; add signal.aborted guards after awaits; add WP6/WP7 WS commands to REQUEST_COMMANDS.",
+      "dependencies": [],
+      "verification_status": "open",
+      "acceptance_criteria": "Diagnostics displays extended cleanly; tab switches mid-request never overwrite DOM; WP6/WP7 WS timings appear in Diagnostics.",
+      "work_package": "WP-FIX-08"
+    },
+    {
+      "id": "EHX-AUD-018",
+      "severity": "P2",
+      "confidence": "High",
+      "module": "UI / Onboarding",
+      "title": "18 dead-end sidebar routes, missing Setup Wizard, weak discovery, no SVG Energy Flow, CSS forecast chart, raw UTC offsets",
+      "affected_files": [
+        "custom_components/effihavex_ai/panel/advisory-panel.js",
+        "custom_components/effihavex_ai/sources.py",
+        "custom_components/effihavex_ai/advisory_runtime.py"
+      ],
+      "symbols_or_lines": ["sidebar routes", "discover_sources", "Strategy Studio window inputs"],
+      "evidence": "Source review and inspected screenshots (advisory-panel-pl.png, wp6-ui-check.png) confirmed ~18 unimplemented routes mixed with working views, CSS border-block-start forecast bars, no SVG flow diagram, keyword-only power/% discovery, and raw UTC minute-offset inputs.",
+      "recommended_action": "Group/badge pending views, build 4-step Setup Wizard with Device/Area discovery, add SVG Energy Flow & Forecast chart (axes/tooltips/bands), and use local HH:MM windows in Strategy Studio.",
+      "dependencies": ["EHX-AUD-017", "EHX-AUD-024"],
+      "verification_status": "open",
+      "acceptance_criteria": "Zero dead links in primary navigation; local HH:MM inputs across DST; accessible SVG Energy Flow & Forecast charts.",
+      "work_package": "WP-FIX-08"
+    },
+    {
+      "id": "EHX-AUD-019",
+      "severity": "P2",
+      "confidence": "High",
+      "module": "Benchmarks / CI",
+      "title": "Broken benchmark_optimization.py (NameError) and major CI coverage blind spots",
+      "affected_files": [
+        "tools/benchmark_optimization.py",
+        "tools/check_packages.py",
+        ".github/workflows/tests.yml"
+      ],
+      "symbols_or_lines": ["tools/benchmark_optimization.py:59", "tools/check_packages.py:81-94"],
+      "evidence": "Running benchmark_optimization.py raised NameError: name 'intervals' is not defined at line 59. CI HA job runs only test_ha_integration.py (skipping 5 HA suites); optimizer job skips 3 S2/dispatch suites; CI lacks Node, browser, fast_gate, and ruff/mypy.",
+      "recommended_action": "Fix line 59 (len(model.intervals)); run all 6 HA test modules, all optimizer suites, node --test, fast_gate.py, ruff, and dependency audit in CI.",
+      "dependencies": ["EHX-AUD-002"],
+      "verification_status": "open",
+      "acceptance_criteria": "benchmark_optimization.py exits 0 with valid JSON; CI executes 100% of Python and JS test suites.",
+      "work_package": "WP-FIX-01"
+    },
+    {
+      "id": "EHX-AUD-020",
+      "severity": "P2",
+      "confidence": "High",
+      "module": "HA Lifecycle",
+      "title": "Missing async_remove_entry cleanup, repairs/reconfigure flows, DataUpdateCoordinator, and corrupt DB/unit-switch tests",
+      "affected_files": [
+        "custom_components/effihavex_ai/__init__.py",
+        "custom_components/effihavex_ai/config_flow.py",
+        "custom_components/effihavex_ai/storage.py",
+        "custom_components/effihavex_ai/runtime.py"
+      ],
+      "symbols_or_lines": ["async_remove_entry (absent)", "async_step_reconfigure (absent)", "issue_registry (absent)"],
+      "evidence": "Repository search returned 0 matches for async_remove_entry, async_step_reconfigure, issue_registry, and DataUpdateCoordinator; no tests for corrupt SQLite or mid-stream W<->kW switch.",
+      "recommended_action": "Implement async_remove_entry cleanup, corrupt SQLite quarantine + HA Repair issue, async_step_reconfigure, and add regression tests for unit switching.",
+      "dependencies": [],
+      "verification_status": "open",
+      "acceptance_criteria": "Linux HA tests verify entry removal cleans SQLite files, corrupt DB quarantines with repair issue, and W<->kW switches normalize cleanly.",
+      "work_package": "WP-FIX-03"
+    },
+    {
+      "id": "EHX-AUD-021",
+      "severity": "P2",
+      "confidence": "High",
+      "module": "Battery Health",
+      "title": "EHX-205 Battery Health unimplemented; no SOH, EFC, DOD/temperature degradation or cost in HA/What-If",
+      "affected_files": [
+        "docs/MODULE_STATUS.json",
+        "custom_components/effihavex_ai/ehx_core/advisory.py",
+        "custom_components/effihavex_ai/ehx_core/what_if.py"
+      ],
+      "symbols_or_lines": ["EHX-205"],
+      "evidence": "MODULE_STATUS.json lists EHX-205 unavailable; only offline S1/S2/backtest accept scalar throughput_cost_per_kwh.",
+      "recommended_action": "Create ehx_core/battery_health.py (EFC, DOD bands, LFP/NMC wear cost, cold-temp warnings) and pass wear cost into advisory, Strategy Studio, and What-If.",
+      "dependencies": ["EHX-AUD-003"],
+      "verification_status": "open",
+      "acceptance_criteria": "Synthetic cycling tracks EFC/DOD accurately and suppresses unprofitable cycling below wear+loss break-even.",
+      "work_package": "WP-FIX-07"
+    },
+    {
+      "id": "EHX-AUD-022",
+      "severity": "P2",
+      "confidence": "High",
+      "module": "Meter Intelligence",
+      "title": "No 3-phase (L1/L2/L3) accounting for DTSU666; analyze_counter and node_balance unwired in HA runtime",
+      "affected_files": [
+        "custom_components/effihavex_ai/runtime.py",
+        "custom_components/effihavex_ai/advisory_runtime.py",
+        "custom_components/effihavex_ai/ehx_core/counters.py",
+        "custom_components/effihavex_ai/ehx_core/topology.py"
+      ],
+      "symbols_or_lines": ["analyze_counter", "node_balance"],
+      "evidence": "Zero runtime callers of analyze_counter or node_balance inside custom_components/effihavex_ai/*.py; no per-phase L1/L2/L3 schema.",
+      "recommended_action": "Wire analyze_counter for cumulative kWh sensors and node_balance for whole-building reconciliation; add optional L1/L2/L3 phase roles and imbalance warnings.",
+      "dependencies": ["EHX-AUD-020"],
+      "verification_status": "open",
+      "acceptance_criteria": "Meter resets detected in HA runtime and 3-phase sum mismatches surfaced in Data Quality.",
+      "work_package": "WP-FIX-07"
+    },
+    {
+      "id": "EHX-AUD-023",
+      "severity": "P2",
+      "confidence": "High",
+      "module": "Hardware Compatibility",
+      "title": "No vendor-neutral capability-based device adapter layer for inverters, batteries, heat pumps, or EVSE",
+      "affected_files": [
+        "custom_components/effihavex_ai/ehx_core/devices.py",
+        "custom_components/effihavex_ai/sources.py",
+        "custom_components/effihavex_ai/advisory_runtime.py"
+      ],
+      "symbols_or_lines": ["LimitRange"],
+      "evidence": "Only generic HA power/% sensors supported; zero profile adapters for Deye, Huawei, Fronius, SMA, GoodWe, Victron, Solis, Modbus, MQTT, or ESPHome.",
+      "recommended_action": "Define versioned read-only capability profiles (ehx_core/device_profiles.py) starting with generic and Deye/DTSU666 templates clearly labeled unverified on hardware.",
+      "dependencies": ["EHX-AUD-018"],
+      "verification_status": "open",
+      "acceptance_criteria": "Profile schema validated and synthetic Installation A/B map cleanly via capability profiles.",
+      "work_package": "WP-FIX-07"
+    },
+    {
+      "id": "EHX-AUD-024",
+      "severity": "P3",
+      "confidence": "High",
+      "module": "Frontend / Documentation",
+      "title": "Monolithic 3,611-line advisory-panel.js and stale 4-view UI docs",
+      "affected_files": [
+        "custom_components/effihavex_ai/panel/advisory-panel.js",
+        "docs/ui/NAVIGATION.md",
+        "docs/ui/DESIGN_SPEC.md"
+      ],
+      "symbols_or_lines": ["advisory-panel.js (3,611 lines)", "NAVIGATION.md:1-12"],
+      "evidence": "Line count and direct read of NAVIGATION.md confirming only Monitor, Optimize, Tariffs, Settings are documented.",
+      "recommended_action": "Incrementally split advisory-panel.js into zero-build native ESM modules and update NAVIGATION.md/DESIGN_SPEC.md.",
+      "dependencies": ["EHX-AUD-017"],
+      "verification_status": "open",
+      "acceptance_criteria": "Modular ESM panel passes all Node/browser tests under 300 KB gz; UI docs reflect actual views.",
+      "work_package": "WP-FIX-08"
+    },
+    {
+      "id": "EHX-AUD-025",
+      "severity": "P3",
+      "confidence": "High",
+      "module": "AI Collaboration / Docs",
+      "title": "Context fragmentation, duplicate module_status.json files, and no automated drift check",
+      "affected_files": [
+        "AGENTS.md",
+        "docs/CONTEXT.md",
+        "docs/MODULE_STATUS.json",
+        "custom_components/effihavex_ai/module_status.json",
+        "tools/fast_gate.py"
+      ],
+      "symbols_or_lines": ["module_status.json"],
+      "evidence": "30+ overlapping docs and two unsynchronized module_status.json files with no automated fast_gate.py parity enforcement.",
+      "recommended_action": "Single authoritative status JSON, <200-line CONTEXT.md, archive stale WP notes under docs/archive/, and add parity check to fast_gate.py.",
+      "dependencies": ["EHX-AUD-002"],
+      "verification_status": "open",
+      "acceptance_criteria": "fast_gate.py fails deliberately if registries diverge from active views or version.",
+      "work_package": "WP-FIX-01"
+    },
+    {
+      "id": "EHX-AUD-026",
+      "severity": "P3",
+      "confidence": "High",
+      "module": "Future Spatial Twin",
+      "title": "Architectural blockers for future 2D/3D Floor Plan & Digital Twin module (roadmap, not release blocker)",
+      "affected_files": [
+        "custom_components/effihavex_ai/ehx_core/topology.py",
+        "ehx_worker/thermal.py",
+        "custom_components/effihavex_ai/advisory_panel.py"
+      ],
+      "symbols_or_lines": ["EnergyTopology", "ThermalModel", "static asset allowlist"],
+      "evidence": "No floor/room/HA-area schema, single-zone thermal model, and static JS/CSS-only asset route without .glb/.gltf limits.",
+      "recommended_action": "Design a decoupled spatial_scene JSON schema linked to HA area_id and thermal zone_id, keeping any future 3D viewer strictly lazy-loaded.",
+      "dependencies": [],
+      "verification_status": "open",
+      "acceptance_criteria": "Versioned spatial_scene schema validates safely without path traversal and keeps core UI bundle untouched.",
+      "work_package": "WP-FIX-08"
+    },
+    {
+      "id": "EHX-AUD-027",
+      "severity": "P3",
+      "confidence": "High",
+      "module": "Compute / Repo Root",
+      "title": "Windows GPUs classified as unknown_gpu with null VRAM/driver; untracked kernel.errors.txt crash log",
+      "affected_files": [
+        "custom_components/effihavex_ai/ehx_core/compute_capability.py",
+        "kernel.errors.txt"
+      ],
+      "symbols_or_lines": ["detect_compute_capabilities"],
+      "evidence": "Audit host output reported Intel UHD Graphics and NVIDIA RTX 4060 Laptop GPU as kind=unknown_gpu with memory_bytes=null and driver_version=null; kernel.errors.txt sits in repo root.",
+      "recommended_action": "Classify known GPU vendors cleanly (keeping Tier A subprocess-free) and remove/ignore kernel.errors.txt.",
+      "dependencies": [],
+      "verification_status": "open",
+      "acceptance_criteria": "Mocked Windows display inventory classifies Intel/NVIDIA GPU kinds accurately; repo root clean of kernel.errors.txt.",
+      "work_package": "WP-FIX-01"
+    },
+    {
+      "id": "EHX-AUD-028",
+      "severity": "P4",
+      "confidence": "High",
+      "module": "Explainable AI (XAI)",
+      "title": "Missing homeowner-friendly structured DecisionExplanation objects across advisory and MILP engines",
+      "affected_files": [
+        "custom_components/effihavex_ai/ehx_core/advisory.py",
+        "custom_components/effihavex_ai/ehx_core/load_schedule.py",
+        "ehx_worker/optimization.py",
+        "ehx_worker/optimization_s2.py"
+      ],
+      "symbols_or_lines": ["AdvisoryDecision", "solve_s1", "solve_s2"],
+      "evidence": "Current outputs emit brief reason codes and summary tables without unified binding constraints, confidence, or rejected-alternative explanations.",
+      "recommended_action": "Add versioned DecisionExplanation schema rendering plain PL/EN homeowner summaries plus expandable technical evidence without leaking entity IDs.",
+      "dependencies": ["EHX-AUD-001", "EHX-AUD-003"],
+      "verification_status": "open",
+      "acceptance_criteria": "Advisory and planner emit validated DecisionExplanation objects rendered cleanly in PL/EN.",
+      "work_package": "WP-FIX-08"
+    }
+  ]
+}

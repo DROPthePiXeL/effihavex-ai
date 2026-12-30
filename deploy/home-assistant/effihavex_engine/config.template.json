@@ -2,7 +2,7 @@
   "name": "EffiHavex AI Engine",
   "slug": "effihavex_engine",
   "description": "Private development compute engine for EffiHavex AI",
-  "arch": ["amd64"],
+  "arch": ["amd64", "aarch64"],
   "stage": "experimental",
   "init": false,
   "startup": "services",

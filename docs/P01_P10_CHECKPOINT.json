@@ -1,0 +1,69 @@
+{
+  "schema_version": 2,
+  "checkpoint": "Alpha.9 (0.11.0-alpha.9 — Honest Partial Milestone)",
+  "timestamp": "2026-12-25T21:25:00Z",
+  "product_version": "0.11.0",
+  "worker_version": "0.4.6",
+  "sqlite_schema_version": 4,
+  "physical_control_supported": false,
+  "hardware_qualified": false,
+  "views_available": 34,
+  "views_total": 34,
+  "mockups_reconciled": 36,
+  "screenshots_captured": 53,
+  "visual_score_alpha8": 71.1,
+  "visual_score_alpha9": 73.7,
+  "discrepancies_alpha9": {"critical": 0, "major": 25, "moderate": 73, "minor": 72},
+  "new_or_major_panel_chunks_alpha9": [
+    "twin-glb-loader.js",
+    "twin-geometry-mesh.js",
+    "twin-3d-engine.js",
+    "digital-twin-hub.js",
+    "floor-plan-studio.js",
+    "notification-center.js",
+    "data-quality-panel.js",
+    "decision-inspector.js",
+    "backtesting.js",
+    "system-versions.js",
+    "topology-studio.js"
+  ],
+  "verification": {
+    "fast_gate": "PASS (225 py, 21 json, 35 assets 180,561 B gz, 34 views synced, 39/262 subtests, frontend 23/23)",
+    "pytest_full_venv": "502 passed, 0 failed, 15 skipped, 310 subtests passed (63.16s)",
+    "venv_ha_local_assistant": "1 passed, 0 failed (1.08s)",
+    "wsl2_ubuntu_combined": "56 passed, 0 failed, 0 skipped (0.607s: 10 mTLS + 15 WP13 + 8 P01-P03 + 6 P05-P09 + 6 Alpha.8 + 5 Audit + 6 Alpha.9)",
+    "chrome_headless_e2e": "PASS (desktop + 320px mobile + 53 PNG captures incl. all 34 routes)",
+    "s2_milp_benchmark": "limit_reached, MIP gap 0.048740998599226225 (4.78%–4.87% range), 0 violations vs strict 1.0% target (unweakened)"
+  },
+  "dev_host_benchmarks": {
+    "disclaimer": "Development workstation Windows-11, NOT Intel N100 hardware.",
+    "initial_3_assets_gz_bytes": 62514,
+    "lazy_3d_and_editor_chunks_gz_bytes": 29545,
+    "alpha9_feature_chunks_gz_bytes": 12696,
+    "all_panel_assets_gz_bytes": 180561,
+    "extrude_2d_to_3d_concave_2f_openings_ms": 0.599,
+    "coordinate_actions_10_plus_pareto_ms": 1.117,
+    "cross_domain_learning_48h_ms": 1.368,
+    "sqlite_v4_25_decisions_10_notifications_integrity_backup_ms": 223.136
+  },
+  "staging_bundle": {
+    "dir": "dist/staging/0.11.0-alpha.9/",
+    "ha_integration_sha256": "e67f47a8f36f05864b9adf9e4c0c18f04617470050fa90e4b63ac8ba4ec083d9",
+    "haos_worker_app_sha256": "2e516eee713561ba0b3db5612ed6d00fe86862fb5c74100fa1cc7e39d8aca0f1",
+    "lan_worker_source_sha256": "5ccd19ce81d4fb861b7d8367a8d505779a82d782784fde7f6604a73e1ab97a17"
+  },
+  "review_package": {
+    "path": "EffiHavex_AI_Alpha9_Review_Package.zip",
+    "bytes": 38285470,
+    "sha256": "7e6835ce33e94a9749ed64f5c491bb9119863baad56a918ce232af828fe97a20",
+    "members": 145,
+    "validation": "PASS (144/144 SHA-256, 193/193 offline gallery links)"
+  },
+  "environment_blocked": [
+    "Linux pytest-homeassistant harness (Windows lacks POSIX fcntl; WSL2 lacks python3-pip/python3-venv)",
+    "Docker/OCI amd64/aarch64 build & smoke test (Docker Desktop stopped)",
+    "Intel N100 12 GB RAM 168-hour coexistence soak",
+    "Physical hardware qualification"
+  ],
+  "next_checkpoint": "Authorize sudo apt install -y python3-venv python3-pip in WSL2 Ubuntu to run the 6 skipped test_ha_*.py suites; start Docker for amd64/aarch64 worker builds; tune S2 MILP gap toward <=1.0%; persist uploaded GLB assets in HA storage; run 168-hour Intel N100 soak."
+}

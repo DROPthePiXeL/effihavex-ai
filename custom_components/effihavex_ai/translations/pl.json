@@ -3,7 +3,16 @@
     "step": {
       "user": {
         "title": "Skonfiguruj EffiHavex AI",
-        "description": "Rozpocznij od monitorowania lub wybierz tryb symulacji, aby wypróbować wirtualne obciążenie. Czas symulacji przesuwa się po naciśnięciu przycisku.",
+        "description": "Do próby L0 wybierz monitorowanie. Następnie w panelu EffiHavex AI przypisz jeden licznik lub czujnik temperatury. Silnik zewnętrzny jest odłączony. Krok symulacji nie wpływa na odczyt.",
+        "data": {
+          "operating_mode": "Tryb pracy",
+          "resource_profile": "Profil zasobów",
+          "simulation_step_minutes": "Krok symulacji (minuty)"
+        }
+      },
+      "reconfigure": {
+        "title": "Zmień konfigurację EffiHavex AI",
+        "description": "Zaktualizuj tryb pracy, profil zasobów i krok symulacji bez usuwania zapisanych danych.",
         "data": {
           "operating_mode": "Tryb pracy",
           "resource_profile": "Profil zasobów",
@@ -18,19 +27,41 @@
     "step": {
       "init": {
         "title": "Ustawienia EffiHavex AI",
-        "description": "Zapis przeładowuje integrację i rozpoczyna scenariusz wirtualny od nowa. Tryb monitorowania zapisuje tylko wybrane źródła. Gdy integracja jest załadowana, EffiHavex co godzinę sprawdza, czy lokalne próbki są starsze niż siedem dni.",
+        "description": "Zapis przeładowuje integrację. Dla próby L0 pozostaw monitorowanie. Pierwsze źródło i historię wybierz w panelu EffiHavex AI. Dodatkowe źródła lokalnego próbkowania poniżej są opcjonalne.",
         "data": {
           "operating_mode": "Tryb pracy",
           "resource_profile": "Profil zasobów",
           "simulation_step_minutes": "Krok symulacji (minuty)",
-          "monitor_sources": "Źródła monitorowania tylko do odczytu"
+          "monitor_sources": "Źródła monitorowania tylko do odczytu",
+          "worker_trial": "Skonfiguruj jednorazowe próby workera w monitorowaniu",
+          "worker_url": "Opcjonalny URL workera Tier B (HTTP loopback lub prywatny HTTPS)",
+          "worker_token": "Opcjonalny token Bearer workera Tier B",
+          "worker_tls_ca": "Opcjonalna ścieżka pliku CA mTLS",
+          "worker_tls_cert": "Opcjonalna ścieżka certyfikatu klienta mTLS",
+          "worker_tls_key": "Opcjonalna ścieżka klucza klienta mTLS"
         },
         "data_description": {
+          "worker_trial": "Po zaznaczeniu przejdziesz do ustawień połączenia. Odznacz, aby usunąć dane połączenia próby. Zadania wymagają potwierdzenia w panelu.",
           "monitor_sources": "Wybierz do 16 czujników. Każda sugestia pokazuje funkcję, jednostkę bazową i pewność wynikającą z klasy urządzenia i jednostki. Kierunek przepływu energii wymaga potwierdzenia."
+        }
+      },
+      "worker_trial": {
+        "title": "Worker do prób w trybie L0",
+        "description": "Dla komputera w sieci domowej podaj adres HTTPS z prywatnym IPv4 i portem oraz trzy pełne ścieżki w Home Assistant. HTTP działa tylko na adresie zwrotnym. Zapis nie uruchamia połączenia.",
+        "data": {
+          "worker_url": "Adres workera",
+          "worker_token": "Token workera z pliku worker.token",
+          "worker_tls_ca": "Ścieżka do ca.pem",
+          "worker_tls_cert": "Ścieżka do client.pem",
+          "worker_tls_key": "Ścieżka do client.key"
+        },
+        "data_description": {
+          "worker_token": "Przy pierwszej konfiguracji i zmianie adresu lub ścieżek wpisz nowy token. Przy niezmienionych danych puste pole zachowa zapisany token."
         }
       }
     },
     "error": {
+      "invalid_worker_trial": "Sprawdź adres, token workera i trzy różne ścieżki plików mTLS dla HTTPS.",
       "invalid_settings": "Sprawdź ustawienia i wprowadź pełną liczbę minut.",
       "too_many_sources": "Wybierz maksymalnie 16 źródeł monitorowania.",
       "source_changed": "Wybrany czujnik nie jest już dostępny jako źródło monitorowania."
@@ -38,7 +69,7 @@
   },
   "selector": {
     "operating_mode": {"options": {"monitor": "Monitorowanie", "advisory": "Doradczy", "simulation": "Symulacja", "disabled": "Wyłączony"}},
-    "resource_profile": {"options": {"ultra_low": "Bardzo niski", "low": "Niski", "balanced": "Zrównoważony", "performance": "Wydajny", "extended": "Rozszerzony"}}
+    "resource_profile": {"options": {"ultra_low": "Bardzo niski", "low": "Niski", "balanced": "Zrównoważony", "performance": "Wydajny", "extended": "Rozszerzony", "adaptive": "Adaptacyjny"}}
   },
   "device": {"virtual_load": {"name": "Wirtualne obciążenie EffiHavex"}},
   "entity": {
@@ -58,7 +89,7 @@
       },
       "resource_profile": {
         "name": "Profil zasobów",
-        "state": {"ultra_low": "Bardzo niski", "low": "Niski", "balanced": "Zrównoważony", "performance": "Wydajny", "extended": "Rozszerzony"}
+        "state": {"ultra_low": "Bardzo niski", "low": "Niski", "balanced": "Zrównoważony", "performance": "Wydajny", "extended": "Rozszerzony", "adaptive": "Adaptacyjny"}
       }
     },
     "number": {"simulation_step_minutes": {"name": "Krok symulacji"}},

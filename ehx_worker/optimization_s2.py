@@ -127,6 +127,8 @@ class OptimizationResultS2:
     objective: Decimal | None = None
     mip_gap: float | None = None
     violations: tuple[ScheduleViolation, ...] = ()
+    termination_reason: str | None = None
+    absolute_gap: Decimal | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -165,7 +167,7 @@ def _heat_pump_columns(
         may_start = available and (remaining >= model.minimum_runtime or known_outage)
         may_stop = not available or remaining >= model.minimum_downtime
         columns.append(_HeatPumpColumns(
-            on=program.column(upper=available),
+            on=program.column(upper=available, integer=True),
             space=program.column(upper=available, integer=True),
             hot_water=program.column(upper=available, integer=True),
             starts=program.column(upper=int(may_start)),
@@ -298,7 +300,10 @@ def _compressor_constraints(
 
 def _formulate_s2(
     problem: S2Problem,
-    *, program: LinearProgram | None = None, flexible_demand: tuple[dict[int, float], ...] | None = None,
+    *,
+    program: LinearProgram | None = None,
+    flexible_demand: tuple[dict[int, float], ...] | None = None,
+    eliminate_dominated_battery_pairs: bool = False,
 ) -> tuple[LinearProgram, tuple[ElectricalColumns, ...], tuple[_HeatPumpColumns, ...]]:
     if program is None:
         program = LinearProgram()
@@ -317,6 +322,7 @@ def _formulate_s2(
         problem.electrical_problem, SolveMode.MILP, program=program, additional_demand=load,
         flexible_demand=flexible_demand,
         eliminate_dominated_grid_pairs=True,
+        eliminate_dominated_battery_pairs=eliminate_dominated_battery_pairs,
     )
     return program, electrical, thermal
 
@@ -341,17 +347,23 @@ def solve_s2(
     """Solve S2 and return a proposal only if independent electrical and thermal checks pass."""
     from .validation_s2 import validate_s2_schedule
 
-    program, electrical, thermal = _formulate_s2(problem)
+    program, electrical, thermal = _formulate_s2(
+        problem, eliminate_dominated_battery_pairs=False,
+    )
     output = _solve_columns(program, SolveMode.MILP, settings, solver)
     if output.values is None:
-        return OptimizationResultS2(output.status, mip_gap=output.mip_gap)
+        return OptimizationResultS2(
+            output.status, mip_gap=output.mip_gap, termination_reason=output.status.value,
+        )
     electrical_plan = _decode_electrical(problem.electrical_problem, electrical, output.values)
     schedule = []
     for index, (step, columns) in enumerate(zip(electrical_plan, thermal, strict=True)):
         mode = _chosen_mode(output.values, columns)
         if mode is None:
             return OptimizationResultS2(
-                SolveStatus.INVALID_SOLUTION, violations=(ScheduleViolation(index, "heat_pump_mode_columns"),),
+                SolveStatus.INVALID_SOLUTION,
+                violations=(ScheduleViolation(index, "heat_pump_mode_columns"),),
+                termination_reason="invalid_mode_columns",
             )
         schedule.append(ScheduledIntervalS2(
             step, mode, output.values[columns.indoor], output.values[columns.tank],
@@ -359,12 +371,117 @@ def solve_s2(
     proposal = tuple(schedule)
     violations = validate_s2_schedule(problem, proposal)
     if violations:
-        return OptimizationResultS2(SolveStatus.INVALID_SOLUTION, violations=violations)
+        return OptimizationResultS2(
+            SolveStatus.INVALID_SOLUTION, violations=violations, termination_reason="validation_failed",
+        )
     reported = _reported_objective(output)
     assert reported is not None
     verified = _verified_objective(problem.electrical_problem, electrical_plan, reported)
     if verified is None:
         return OptimizationResultS2(
-            SolveStatus.INVALID_SOLUTION, violations=(ScheduleViolation(None, "objective_mismatch"),),
+            SolveStatus.INVALID_SOLUTION,
+            violations=(ScheduleViolation(None, "objective_mismatch"),),
+            termination_reason="objective_mismatch",
         )
-    return OptimizationResultS2(output.status, proposal, *verified, mip_gap=output.mip_gap)
+    objective = verified[2]
+    abs_gap = (objective * Decimal(str(output.mip_gap))) if (objective is not None and output.mip_gap is not None) else None
+    return OptimizationResultS2(
+        output.status, proposal, *verified,
+        mip_gap=output.mip_gap,
+        termination_reason=output.status.value,
+        absolute_gap=abs_gap,
+    )
+
+
+def solve_s2_mpc(
+    problem: S2Problem,
+    *,
+    window_intervals: int = 96,
+    settings: SolverSettings = SolverSettings(),
+    solver: Solver | None = None,
+) -> OptimizationResultS2:
+    """Solve long S2 horizons using a rolling MPC window (default 24 h at 15-min steps)."""
+    if type(window_intervals) is not int or window_intervals < 1:
+        raise ValueError("window_intervals must be a positive integer")
+    if len(problem.intervals) <= window_intervals:
+        return solve_s2(problem, settings=settings, solver=solver)
+
+    executed: list[ScheduledIntervalS2] = []
+    state = problem.initial
+    cursor = 0
+    max_gap: float | None = None
+    last_status = SolveStatus.OPTIMAL
+    while cursor < len(problem.intervals):
+        end = min(len(problem.intervals), cursor + window_intervals)
+        sub_intervals = problem.intervals[cursor:end]
+        sub_timeline = tuple(item.electrical.interval for item in sub_intervals)
+        sub_pricing = CostProjection(
+            intervals=sub_timeline,
+            energy_coefficients=problem.pricing.energy_coefficients[cursor:end],
+            demand_rate=problem.pricing.demand_rate,
+            fixed_charge=Decimal(0),
+            peak_floor_kw=problem.pricing.peak_floor_kw,
+        )
+        is_final = end == len(problem.intervals)
+        sub_problem = S2Problem(
+            system=problem.system,
+            initial=state,
+            intervals=sub_intervals,
+            pricing=sub_pricing,
+            terminal_min_kwh=problem.terminal_min_kwh if is_final else problem.system.battery.reserve_kwh,
+            throughput_cost_per_kwh=problem.throughput_cost_per_kwh,
+            terminal_indoor_band=problem.terminal_indoor_band if is_final else None,
+            terminal_tank_band=problem.terminal_tank_band if is_final else None,
+        )
+        sub_result = solve_s2(sub_problem, settings=settings, solver=solver)
+        if not sub_result.schedule or sub_result.status not in (SolveStatus.OPTIMAL, SolveStatus.FEASIBLE_LIMIT):
+            return sub_result
+        commit_count = len(sub_result.schedule) if is_final else max(1, window_intervals // 2)
+        for step in sub_result.schedule[:commit_count]:
+            executed.append(step)
+            same_state = (step.mode is HeatPumpMode.OFF) == (state.heat_pump_mode is HeatPumpMode.OFF)
+            duration = step.electrical.interval.duration + (state.compressor_state_duration if same_state else timedelta())
+            state = S2State(
+                at=step.electrical.interval.end,
+                stored_kwh=step.electrical.stored_kwh,
+                indoor_temperature_c=step.indoor_temperature_c,
+                tank_temperature_c=step.tank_temperature_c,
+                heat_pump_mode=step.mode,
+                compressor_state_duration=duration,
+            )
+        if sub_result.mip_gap is not None:
+            max_gap = sub_result.mip_gap if max_gap is None else max(max_gap, sub_result.mip_gap)
+        if sub_result.status is SolveStatus.FEASIBLE_LIMIT:
+            last_status = SolveStatus.FEASIBLE_LIMIT
+        cursor += commit_count
+
+    proposal = tuple(executed)
+    from .validation_s2 import validate_s2_schedule
+
+    violations = validate_s2_schedule(problem, proposal)
+    if violations:
+        return OptimizationResultS2(SolveStatus.INVALID_SOLUTION, violations=violations)
+    total_tariff = sum(
+        (
+            Decimal(str(step.electrical.import_kwh)) * imp_r
+            + Decimal(str(step.electrical.export_kwh)) * exp_c
+            for step, (imp_r, exp_c) in zip(proposal, problem.pricing.energy_coefficients, strict=True)
+        ),
+        Decimal(0),
+    ) + problem.pricing.fixed_charge
+    total_throughput = sum(
+        (
+            (Decimal(str(step.electrical.charge_kwh)) + Decimal(str(step.electrical.discharge_kwh)))
+            * problem.throughput_cost_per_kwh
+            for step in proposal
+        ),
+        Decimal(0),
+    )
+    peak_kw = max(
+        [problem.pricing.peak_floor_kw]
+        + [Decimal(str(step.electrical.import_kwh)) / step.electrical.interval.duration_hours for step in proposal]
+    )
+    total_tariff += peak_kw * problem.pricing.demand_rate
+    return OptimizationResultS2(
+        last_status, proposal, total_tariff, total_throughput, total_tariff + total_throughput, mip_gap=max_gap,
+    )

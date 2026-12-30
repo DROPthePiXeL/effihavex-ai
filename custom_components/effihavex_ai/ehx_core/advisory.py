@@ -20,6 +20,8 @@ from .temporal import TimeInterval, as_utc
 DEFAULT_MAX_AGE = timedelta(seconds=30)
 DEFAULT_BATTERY_HORIZON = timedelta(minutes=5)
 DEFAULT_GUARD_MARGIN_KW = Decimal("0.2")
+DEFAULT_DIRECTION_DEADBAND_KW = Decimal("0.05")
+DEFAULT_REVERSAL_HYSTERESIS_KW = Decimal("0.05")
 _POWER_TOLERANCE_KW = Decimal("0.001")
 _READING_FIELDS = (
     "grid_import_kw", "grid_export_kw", "guard_margin_kw", "required_kw", "battery_power_kw", "soc_percent",
@@ -37,6 +39,7 @@ class AdvisoryAction(StrEnum):
     ENABLE_FLEXIBLE_LOAD = "enable_flexible_load"
     CHARGE_BATTERY = "charge_battery"
     DISCHARGE_BATTERY = "discharge_battery"
+    STOP_BATTERY = "stop_battery"
 
 
 class AdvisoryReason(StrEnum):
@@ -98,10 +101,13 @@ class AdvisoryDecision:
         if status is AdvisoryStatus.PROPOSED:
             if self.action is None or self.proposed_kw is None or self.valid_until is None:
                 raise ValueError("a proposal requires an action, power target and expiry")
+            action = AdvisoryAction(self.action)
             target, valid_until = finite_decimal(self.proposed_kw), as_utc(self.valid_until)
-            if target <= 0 or valid_until <= evaluated_at:
-                raise ValueError("a proposal requires positive power and future expiry")
-            object.__setattr__(self, "action", AdvisoryAction(self.action))
+            zero_allowed = action is AdvisoryAction.STOP_BATTERY
+            if (target < 0 or (target == 0 and not zero_allowed) or (target > 0 and zero_allowed)
+                    or valid_until <= evaluated_at):
+                raise ValueError("a proposal requires valid power and future expiry")
+            object.__setattr__(self, "action", action)
             object.__setattr__(self, "proposed_kw", target)
             object.__setattr__(self, "valid_until", valid_until)
         elif any(value is not None for value in (self.action, self.proposed_kw, self.valid_until)):
@@ -198,26 +204,33 @@ def evaluate_battery(
     max_input_skew: timedelta = DEFAULT_MAX_INPUT_SKEW, grid_polarity: Polarity = Polarity.POSITIVE_INBOUND,
     battery_polarity: Polarity = Polarity.POSITIVE_OUTBOUND,
     guard_margin_kw: Number = DEFAULT_GUARD_MARGIN_KW, horizon: timedelta = DEFAULT_BATTERY_HORIZON,
+    charge_efficiency: Number = 1,
+    direction_deadband_kw: Number = DEFAULT_DIRECTION_DEADBAND_KW,
+    reversal_hysteresis_kw: Number = DEFAULT_REVERSAL_HYSTERESIS_KW,
     enabled: bool = True,
 ) -> AdvisoryDecision:
     """Recommend a bounded battery AC setpoint on the declared common grid boundary.
 
     The horizon is a constant-power energy check using configured usable capacity.
-    Charging assumes unity efficiency for the headroom bound. Discharging uses the
-    configured efficiency. Current battery output is credited before targeting net
-    import or export. A single-snapshot decision abstains on direction reversal.
+    Charging divides stored headroom by charge efficiency (default 1.0 for backwards
+    compatibility). Discharging multiplies usable stored energy by discharge
+    efficiency. Current battery output within ``direction_deadband_kw`` is treated
+    as idle noise. Significant opposing current proposes a safe ``stop_battery``
+    transition (0 kW) once net surplus/deficit exceeds ``reversal_hysteresis_kw``.
     """
     decision = _initial_decision(now, configuration_revision, enabled, max_age)
     if not enabled:
         return decision
-    capacity, minimum, maximum, charge_limit, discharge_limit, efficiency = map(finite_decimal, (
+    capacity, minimum, maximum, charge_limit, discharge_limit, efficiency, chg_eff = map(finite_decimal, (
         capacity_kwh, minimum_soc_percent, maximum_soc_percent, maximum_charge_kw,
-        maximum_discharge_kw, discharge_efficiency,
+        maximum_discharge_kw, discharge_efficiency, charge_efficiency,
     ))
-    if (not all(map(isfinite, (capacity, charge_limit, discharge_limit))) or capacity <= 0
-            or not 0 <= minimum < maximum <= 100 or min(charge_limit, discharge_limit) < 0):
-        raise ValueError("battery capacity, SOC bounds or power limits are invalid")
-    if not 0 < efficiency <= 1 or horizon <= timedelta() or max_input_skew < timedelta():
+    deadband = finite_decimal(direction_deadband_kw)
+    hysteresis = finite_decimal(reversal_hysteresis_kw)
+    if (not all(map(isfinite, (capacity, charge_limit, discharge_limit, deadband, hysteresis))) or capacity <= 0
+            or not 0 <= minimum < maximum <= 100 or min(charge_limit, discharge_limit, deadband, hysteresis) < 0):
+        raise ValueError("battery capacity, SOC bounds, deadband or power limits are invalid")
+    if not (0 < efficiency <= 1 and 0 < chg_eff <= 1) or horizon <= timedelta() or max_input_skew < timedelta():
         raise ValueError("battery efficiency, horizon or input skew is invalid")
     guard = _guard_margin(guard_margin_kw)
     decision = replace(decision, guard_margin_kw=guard)
@@ -254,7 +267,7 @@ def evaluate_battery(
     hours = TimeInterval(decision.evaluated_at, planning_end).duration_hours
     if net_kw < 0:
         action, reason = AdvisoryAction.CHARGE_BATTERY, AdvisoryReason.EXPORT_SURPLUS
-        available_energy = capacity * (maximum - soc_percent) / 100
+        available_energy = capacity * (maximum - soc_percent) / 100 / chg_eff
         power_limit, direction = charge_limit, -1
     else:
         action, reason = AdvisoryAction.DISCHARGE_BATTERY, AdvisoryReason.IMPORT_DEFICIT
@@ -269,9 +282,16 @@ def evaluate_battery(
     if power_target <= _POWER_TOLERANCE_KW:
         return replace(decision, reason=AdvisoryReason.WITHIN_GUARD_MARGIN)
     signed_target = power_target * direction
+    effective_battery_kw = Decimal(0) if abs(battery_kw) <= deadband else battery_kw
     if abs(signed_target - battery_kw) <= _POWER_TOLERANCE_KW:
         return replace(decision, reason=AdvisoryReason.BATTERY_AT_TARGET)
-    if signed_target * battery_kw < 0 and abs(battery_kw) > _POWER_TOLERANCE_KW:
+    valid_until = min(min(stamps) + max_age, planning_end)
+    if signed_target * effective_battery_kw < 0:
+        if abs(net_kw) - guard > hysteresis:
+            return replace(
+                decision, status=AdvisoryStatus.PROPOSED, reason=AdvisoryReason.BATTERY_DIRECTION_CHANGE,
+                action=AdvisoryAction.STOP_BATTERY, proposed_kw=Decimal(0), valid_until=valid_until,
+            )
         return replace(decision, reason=AdvisoryReason.BATTERY_DIRECTION_CHANGE)
     return replace(decision, status=AdvisoryStatus.PROPOSED, reason=reason, action=action,
-                   proposed_kw=power_target, valid_until=min(min(stamps) + max_age, planning_end))
+                   proposed_kw=power_target, valid_until=valid_until)

@@ -24,18 +24,24 @@ from .const import (
     SIMULATION_STEP_MIN,
 )
 from .ehx_core import OperatingMode, Unit
-from .ehx_core.compute_capability import ComputeCapabilityReport
-from .resource import ResourceManager, ResourceProfile, requires_worker, resolve_profile, suggest_profile
+from .ehx_core.compute_capability import ComputeCapabilityReport, sample_host_pressure
+from .ehx_core.n100_diagnostics import RuntimeTelemetryCounters
+from .resource import ResourceBudget, ResourceManager, ResourceProfile, requires_worker, resolve_profile, suggest_profile
 from .safety import CommandDecision, ModeStateMachine
 from .simulation import SimulationClock, SimulationRuntime
 
 if TYPE_CHECKING:
     from .advisory_runtime import AdvisoryController
+    from .building_runtime import BuildingController
     from .forecast_runtime import ForecastController
     from .sources import Acquisition
     from .shadow_runtime import ShadowController
+    from .signatures import SignatureController
     from .tariff_runtime import TariffController
     from .timeline_runtime import TimelineController
+    from .intelligence_runtime import IntelligenceController
+    from .worker_bridge import WorkerBridge
+    from .worker_client import WorkerClient
 
 SIMULATION_START = datetime(2026, 1, 1, tzinfo=UTC)
 
@@ -77,7 +83,13 @@ class EntrySettings:
     @classmethod
     def from_entry(cls, entry: EffiHavexConfigEntry) -> EntrySettings:
         """Resolve user options over defaults established during setup."""
-        return cls.from_mapping({**entry.data, **entry.options})
+        stored = {**entry.data, **entry.options}
+        if stored.get(CONF_OPERATING_MODE) in (
+            OperatingMode.ASSISTED_CONTROL, OperatingMode.AUTONOMOUS_CONTROL,
+        ):
+            # Cap historical requests without rewriting the owner's retained policy.
+            stored[CONF_OPERATING_MODE] = OperatingMode.MONITOR
+        return cls.from_mapping(stored)
 
     def as_dict(self) -> dict[str, str | int]:
         """Return JSON-ready settings without runtime state or credentials."""
@@ -108,6 +120,13 @@ class Runtime:
         self.tariffs: TariffController | None = None
         self.timeline: TimelineController | None = None
         self.shadow: ShadowController | None = None
+        self.signatures: SignatureController | None = None
+        self.worker_bridge: WorkerBridge | None = None
+        self.trial_client: WorkerClient | None = None
+        self.trial_remote = False
+        self.intelligence: IntelligenceController | None = None
+        self.building: BuildingController | None = None
+        self.telemetry = RuntimeTelemetryCounters()
         self._listeners: set[Callable[[], None]] = set()
         self.closed = False
 
@@ -143,7 +162,29 @@ class Runtime:
             profile = self.recommended_profile
             budget = resolve_profile(profile, capabilities=self.capabilities)
         self.effective_profile = profile
-        self.resources = ResourceManager(budget)
+        self.resources = ResourceManager(budget, adaptive=profile is ResourceProfile.ADAPTIVE)
+        self.effective_budget: ResourceBudget = budget
+        self.last_pressure: dict[str, float | None] = {"cpu_percent": None, "memory_percent": None}
+
+    @callback
+    def observe_host_pressure(
+        self, *, cpu_percent: float | None = None, memory_percent: float | None = None,
+    ) -> ResourceBudget:
+        """Apply non-blocking pressure telemetry to defer optional workloads when stressed."""
+        if cpu_percent is None and memory_percent is None:
+            sample = sample_host_pressure()
+            cpu_percent = sample["cpu_percent"]
+            memory_percent = sample["memory_percent"]
+        self.last_pressure = {"cpu_percent": cpu_percent, "memory_percent": memory_percent}
+        if cpu_percent is not None or memory_percent is not None:
+            previous = self.effective_budget
+            self.effective_budget = self.resources.observe_pressure(
+                cpu_percent=cpu_percent if cpu_percent is not None else 0.0,
+                memory_percent=memory_percent if memory_percent is not None else 0.0,
+            )
+            if self.effective_budget != previous and self.effective_budget != self.resources.budget:
+                self.telemetry.pressure_events += 1
+        return self.effective_budget
 
     @callback
     def advance(self) -> None:

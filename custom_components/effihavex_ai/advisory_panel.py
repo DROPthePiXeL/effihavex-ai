@@ -25,10 +25,23 @@ if TYPE_CHECKING:
 PANEL_PATH = "effihavex-ai"
 PANEL_ELEMENT = "effihavex-advisory-panel"
 _ASSET_PREFIX = "/api/effihavex_ai/panel"
-_ASSET_FILES = ("advisory-panel.js", "panel.css", "tokens.css", "shadow.js")
 _ASSET_DIRECTORY = Path(__file__).parent / "panel"
-PANEL_ASSET_PATH = f"{_ASSET_PREFIX}/{_ASSET_FILES[0]}"
+_ALLOWED_ASSET_SUFFIXES = {".js", ".css"}
+PANEL_ASSET_PATH = f"{_ASSET_PREFIX}/advisory-panel.js"
 _LOGGER = logging.getLogger(__name__)
+
+
+def _discover_asset_files() -> tuple[str, ...]:
+    """Return every bundled JS/CSS panel asset deterministically (entry module first)."""
+    discovered = sorted(
+        path.name
+        for path in _ASSET_DIRECTORY.iterdir()
+        if path.is_file() and path.suffix in _ALLOWED_ASSET_SUFFIXES and not path.name.startswith(".")
+    )
+    if "advisory-panel.js" in discovered:
+        discovered.remove("advisory-panel.js")
+        discovered.insert(0, "advisory-panel.js")
+    return tuple(discovered)
 
 
 @dataclass(slots=True)
@@ -44,8 +57,9 @@ _STATE = HassKey[_PanelState](f"{DOMAIN}.advisory_panel")
 
 def _asset_version() -> str:
     digest = sha256()
-    for filename in _ASSET_FILES:
+    for filename in _discover_asset_files():
         content = (_ASSET_DIRECTORY / filename).read_bytes()
+        digest.update(filename.encode("utf-8"))
         digest.update(sha256(content).digest())
     return digest.hexdigest()[:12]
 
@@ -78,12 +92,13 @@ async def _async_register_advisory_panel(hass: HomeAssistant, entry: EffiHavexCo
             return
         try:
             if state.asset_version is None:
+                asset_files = await hass.async_add_executor_job(_discover_asset_files)
                 digest = await hass.async_add_executor_job(_asset_version)
                 await hass.http.async_register_static_paths([
                     StaticPathConfig(
                         f"{_ASSET_PREFIX}/{filename}", str(_ASSET_DIRECTORY / filename), cache_headers=False,
                     )
-                    for filename in _ASSET_FILES
+                    for filename in asset_files
                 ])
                 state.asset_version = digest
             if entry.state not in (ConfigEntryState.SETUP_IN_PROGRESS, ConfigEntryState.LOADED):

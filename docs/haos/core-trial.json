@@ -1,0 +1,229 @@
+{
+  "schema_version": 1,
+  "sha256": "1a6ffda823557ee7ee9659316a4eb9f80a0fec6f993de67cce84e42eab9ec2a7",
+  "at": "2026-12-26T22:31:38.509070+00:00",
+  "command": "python -B tools/observer_core_trial.py dist/staging/0.11.0-alpha.10/effihavex-ai-0.11.0-alpha.10-ha-integration.zip --browser-wsl",
+  "exit": 0,
+  "scope": "Dwa osobne procesy HA Core, katalog tymczasowy bez ścieżki źródeł, SQLite Recorder. Chrome w dwóch pustych profilach z adapterem callWS. Próbki testowe. Pomiar wszystkich wywołań ServiceRegistry.async_call od startu do rozładowania. Nie jest to pomiar sprzętu.",
+  "core_errors": 0,
+  "blocking_io_warnings": 0,
+  "warnings": [
+    "skip_pip",
+    "custom_integration",
+    "zlib_fallback"
+  ],
+  "runs": [
+    {
+      "core": "2026.12.2",
+      "python": "3.14.4",
+      "restart": false,
+      "core_start_ms": 1776.3,
+      "setup_ms": 211.6,
+      "version": "0.11.0-alpha.10",
+      "glb": true,
+      "browser": {
+        "width": 1440,
+        "locale": "pl",
+        "chart_kwh": 9,
+        "glb": true
+      },
+      "assets": 36,
+      "assets_ms": 28.4,
+      "loop_10ms": {
+        "samples": 5,
+        "max_interval_ms": 11.254
+      },
+      "daily_kwh": 9,
+      "cold_ms": [
+        2.39,
+        2.26,
+        2.22,
+        2.38
+      ],
+      "warm_ms": [
+        0.11,
+        0.1,
+        0.12,
+        0.13
+      ],
+      "listeners": [
+        1,
+        1,
+        1,
+        1
+      ],
+      "export": {
+        "schema_version": 1,
+        "core_version": "2026.12.2",
+        "version": "0.11.0-alpha.10",
+        "paused": false,
+        "enabled": true,
+        "worker": "disconnected",
+        "pending": 0,
+        "last_error": null,
+        "balance": null,
+        "modules": [
+          "overview",
+          "setup-wizard",
+          "device-management",
+          "data-quality",
+          "diagnostics",
+          "export-center",
+          "energy-flow"
+        ],
+        "effective_autonomy": "l0",
+        "hardware_qualified": false,
+        "physical_control_supported": false,
+        "build": "caf35a68b209",
+        "mode": "monitor",
+        "safety": {
+          "physical_control_supported": false,
+          "hardware_qualified": false,
+          "effective_autonomy": "l0",
+          "scope": "safe_control_gateway",
+          "observation_seconds": 0.003,
+          "physical_dispatches": 0,
+          "blocked_dispatches": 0
+        },
+        "binding": {
+          "metric": "import",
+          "unit": "kWh",
+          "issue": null
+        },
+        "timings": {
+          "history_ms": 2.16,
+          "queries": 1,
+          "cache_hits": 1,
+          "listeners": 1,
+          "retries": 0
+        },
+        "history": {
+          "status": "checked",
+          "reason": null,
+          "queried_at": "2026-12-26T22:31:44.058724+00:00",
+          "interval": "[start,end)",
+          "metric": "import",
+          "boundary": "site",
+          "days": [
+            {
+              "date": "2026-12-25",
+              "value": 9,
+              "unit": "kWh",
+              "coverage": 1,
+              "reason": null,
+              "quality_flags": [
+                "sparse_distribution"
+              ],
+              "source_type": "history",
+              "provenance": "calculated",
+              "estimation_method": "counter_delta"
+            }
+          ]
+        }
+      },
+      "service_calls": 0,
+      "unloaded": true
+    },
+    {
+      "core": "2026.12.2",
+      "python": "3.14.4",
+      "restart": true,
+      "core_start_ms": 1543.5,
+      "version": "0.11.0-alpha.10",
+      "glb": true,
+      "browser": {
+        "width": 390,
+        "locale": "en",
+        "chart_kwh": 9,
+        "glb": true
+      },
+      "assets": 36,
+      "assets_ms": 36.7,
+      "loop_10ms": {
+        "samples": 3,
+        "max_interval_ms": 10.325
+      },
+      "daily_kwh": 9,
+      "cold_ms": [
+        2.72
+      ],
+      "warm_ms": [
+        0.14
+      ],
+      "listeners": [
+        1
+      ],
+      "export": {
+        "schema_version": 1,
+        "core_version": "2026.12.2",
+        "version": "0.11.0-alpha.10",
+        "paused": false,
+        "enabled": true,
+        "worker": "disconnected",
+        "pending": 0,
+        "last_error": null,
+        "balance": null,
+        "modules": [
+          "overview",
+          "setup-wizard",
+          "device-management",
+          "data-quality",
+          "diagnostics",
+          "export-center",
+          "energy-flow"
+        ],
+        "effective_autonomy": "l0",
+        "hardware_qualified": false,
+        "physical_control_supported": false,
+        "build": "caf35a68b209",
+        "mode": "monitor",
+        "safety": {
+          "physical_control_supported": false,
+          "hardware_qualified": false,
+          "effective_autonomy": "l0",
+          "scope": "safe_control_gateway",
+          "observation_seconds": 0.042,
+          "physical_dispatches": 0,
+          "blocked_dispatches": 0
+        },
+        "binding": {
+          "metric": "import",
+          "unit": "kWh",
+          "issue": null
+        },
+        "timings": {
+          "history_ms": 2.41,
+          "queries": 1,
+          "cache_hits": 1,
+          "listeners": 1,
+          "retries": 0
+        },
+        "history": {
+          "status": "checked",
+          "reason": null,
+          "queried_at": "2026-12-26T22:31:49.400130+00:00",
+          "interval": "[start,end)",
+          "metric": "import",
+          "boundary": "site",
+          "days": [
+            {
+              "date": "2026-12-25",
+              "value": 9,
+              "unit": "kWh",
+              "coverage": 1,
+              "reason": null,
+              "quality_flags": [
+                "sparse_distribution"
+              ],
+              "source_type": "history",
+              "provenance": "calculated",
+              "estimation_method": "counter_delta"
+            }
+          ]
+        }
+      },
+      "service_calls": 0,
+      "unloaded": true
+    }
+  ]
+}

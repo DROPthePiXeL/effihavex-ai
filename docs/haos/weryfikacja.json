@@ -1,0 +1,139 @@
+{
+  "schema_version": 1,
+  "verdict": "GO-L0",
+  "scope": "Nadzorowana próba odczytu. Brak testu HAOS i sprzętu.",
+  "artifact": {
+    "version": "0.11.0-alpha.10",
+    "path": "dist/staging/0.11.0-alpha.10/effihavex-ai-0.11.0-alpha.10-ha-integration.zip",
+    "sha256": "1a6ffda823557ee7ee9659316a4eb9f80a0fec6f993de67cce84e42eab9ec2a7",
+    "bytes": 589733,
+    "files": 160,
+    "panel_assets": 36
+  },
+  "git": {
+    "head": "85ab7716c78c1c71fe04860900ba7dc16e7b9b28",
+    "branch": "main",
+    "dirty": true,
+    "scope": [
+      "custom_components",
+      "ehx_worker",
+      "tests",
+      "tools",
+      ".github",
+      "requirements-ha.txt",
+      "requirements-dev.txt",
+      "pyproject.toml"
+    ],
+    "tracked_diff_binary_sha256": "368971212b5b3bde688f97b3e4d9499e9994f9ba2681be0e7f4ab55b34f2761f",
+    "untracked_paths": 144,
+    "untracked_content_sha256": "92ab407fa30ca50bb75456e09fcfc532e26a7c8c2a06b49ee588cfdf73f10808"
+  },
+  "initial": {
+    "branch": "main",
+    "porcelain_lines": 266,
+    "tracked_diff_sha256_early": "11e986defc0166f81b93aefd1136e629b868a35494ff02a055b122a8f10bb7c2",
+    "alpha9_review_sha256": "7e6835ce33e94a9749ed64f5c491bb9119863baad56a918ce232af828fe97a20",
+    "alpha9_zip_member_count": 156,
+    "alpha9_members_different": 0,
+    "reference_images": 36,
+    "alpha9_png": 53,
+    "routes": 34,
+    "windows": {
+      "command": "./.venv/Scripts/python.exe -B -m pytest -q -rs -p no:cacheprovider --tb=short",
+      "exit": 0,
+      "summary": "502 passed, 15 skipped, 310 subtests passed in 64.02s (0:01:04)"
+    },
+    "fast_gate": {
+      "command": "python -B tools/fast_gate.py --source-only",
+      "exit": 0,
+      "summary": [
+        "[PASS] python-syntax: 228 Python files compiled without writing bytecode\r",
+        "[PASS] frontend: Native panel JavaScript, localized keys, design tokens and bundle budget. pass 23, fail 0, skipped 0\r",
+        "Fast Gate: PASS"
+      ]
+    },
+    "linux": {
+      "command": "python -B -m pytest -p no:cacheprovider -p no:respx -o asyncio_mode=auto -o asyncio_default_fixture_loop_scope=function -q --tb=short --show-capture=no --disable-warnings tests/test_advisory_history.py tests/test_forecast_history.py tests/test_ha_block_studio.py tests/test_ha_integration.py tests/test_ha_learning.py tests/test_ha_shadow.py tests/test_local_assistant.py -rf",
+      "exit": 1,
+      "failures": [
+        "FAILED tests/test_ha_integration.py::test_live_advisory_uses_current_state_and_keeps_user_report_local",
+        "FAILED tests/test_ha_integration.py::test_advisory_discovery_role_hints_and_mapping_conflicts",
+        "FAILED tests/test_ha_integration.py::test_live_monitoring_is_bounded_and_independent_of_advisory_or_recorder",
+        "FAILED tests/test_ha_integration.py::test_power_forecast_access_revision_and_recorder_fallback",
+        "FAILED tests/test_ha_integration.py::test_power_forecast_rejects_overlapping_requests_and_changed_sensor",
+        "FAILED tests/test_ha_integration.py::test_power_forecast_hourly_medians_gaps_and_published_vintages",
+        "FAILED tests/test_ha_integration.py::test_flexible_timeline_recorder_shift_and_unpublished_export_price",
+        "FAILED tests/test_ha_integration.py::test_development_diagnostics_has_all_engine_records_and_no_sensor_data",
+        "FAILED tests/test_ha_integration.py::test_opt_in_discovery_and_local_monitor_acquisition",
+        "FAILED tests/test_ha_shadow.py::test_shadow_recorder_metered_outcome_and_publication",
+        "FAILED tests/test_ha_shadow.py::test_shadow_stale_record_cannot_read_new_mapping",
+        "FAILED tests/test_ha_shadow.py::test_shadow_stop_during_store_rolls_back - As..."
+      ],
+      "summary": "12 failed, 33 passed, 44 warnings in 30.54s"
+    }
+  },
+  "regression": {
+    "windows": {
+      "command": "./.venv/Scripts/python.exe -B -m pytest -q -rs -p no:cacheprovider --tb=short",
+      "python": "3.12.14",
+      "exit": 0,
+      "summary": "518 passed, 19 skipped, 316 subtests passed in 48.40s",
+      "skips": [
+        "SKIPPED [1] tests\\test_advisory_history.py:8: requires the Home Assistant test environment",
+        "SKIPPED [1] tests\\test_forecast_history.py:9: requires the Home Assistant test environment",
+        "SKIPPED [1] tests\\test_ha_block_studio.py:7: requires the Home Assistant test environment",
+        "SKIPPED [1] tests\\test_ha_commissioning.py:9: requires the Home Assistant test environment",
+        "SKIPPED [1] tests\\test_ha_glb_store.py:12: requires the Home Assistant test environment",
+        "SKIPPED [1] tests\\test_ha_integration.py:12: requires the Home Assistant test environment",
+        "SKIPPED [1] tests\\test_ha_learning.py:8: requires the Home Assistant test environment",
+        "SKIPPED [1] tests\\test_ha_observer_history.py:8: requires the Home Assistant test environment",
+        "SKIPPED [1] tests\\test_ha_shadow.py:9: requires the Home Assistant test environment",
+        "SKIPPED [1] tests\\test_local_assistant.py:8: requires Home Assistant core package",
+        "SKIPPED [1] tests\\test_observer_isolation_ha.py:11: requires the Home Assistant test environment",
+        "SKIPPED [1] tests\\test_dynamic_prices.py:176: Live PSE API test disabled (set EHX_RUN_LIVE_PSE=1)",
+        "SKIPPED [1] tests\\test_remote_worker.py:202: requires openssl CLI to generate ephemeral mutual TLS fixtures",
+        "SKIPPED [1] tests\\test_remote_worker.py:171: requires openssl CLI to generate ephemeral mutual TLS fixtures",
+        "SKIPPED [1] tests\\test_remote_worker.py:279: requires openssl CLI to generate ephemeral mutual TLS fixtures",
+        "SKIPPED [1] tests\\test_remote_worker.py:221: requires openssl CLI to generate ephemeral mutual TLS fixtures",
+        "SKIPPED [1] tests\\test_remote_worker.py:259: requires openssl CLI to generate ephemeral mutual TLS fixtures",
+        "SKIPPED [1] tests\\test_remote_worker.py:235: requires openssl CLI to generate ephemeral mutual TLS fixtures",
+        "SKIPPED [1] tests\\test_remote_worker.py:246: requires openssl CLI to generate ephemeral mutual TLS fixtures"
+      ]
+    },
+    "linux": {
+      "command": "wsl -d Ubuntu --exec python3 -B -m unittest -q tests.test_remote_worker tests.test_wp13_acceptance tests.test_p01_p03_foundation tests.test_p05_p09_engines tests.test_alpha8_verification tests.test_alpha8_acceptance_audit tests.test_alpha9_suite",
+      "exit": 0,
+      "summary": "----------------------------------------------------------------------\nRan 56 tests in 0.741s\n\nOK"
+    },
+    "browser_mock_zip": {
+      "command": "node --preserve-symlinks-main tests/frontend/advisory-panel.browser.mjs CHROME_EXE",
+      "environment": "EFFIHAVEX_PANEL_DIR=<extracted>/custom_components/effihavex_ai/panel",
+      "exit": 0,
+      "summary": "Chromium mock WS panel workflows passed at 1440, 320 and 390 CSS px"
+    },
+    "workflow": {
+      "native": "native.json",
+      "zip_native": "native-zip.json",
+      "real_core": "core-trial.json",
+      "ui": "../../dist/evidence/alpha10-ui/UI_MOCK_EVIDENCE.json",
+      "fast_gate": "fast-gate-source.json",
+      "linux_gate": "fast-gate-ha.json",
+      "solver": "optional-s2.json"
+    },
+    "zip_check": {
+      "command": "python -B tools/stage_observer.py --check",
+      "exit": 0,
+      "omitted_source_files": 0,
+      "verified_panel_sha256": 36,
+      "verified_png_sha256": 19
+    }
+  },
+  "unverified": [
+    "HAOS",
+    "N100 + Frigate",
+    "168 h",
+    "physical devices",
+    "OCI builds",
+    "live external prices"
+  ]
+}

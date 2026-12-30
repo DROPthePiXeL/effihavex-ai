@@ -1,0 +1,181 @@
+{
+  "schema_version": "1.0.0",
+  "requirements": [
+    {
+      "req_id": "REQ-INV-01",
+      "package": "P01",
+      "module": "canonical_home_model",
+      "description": "No hardcoded reference home; versioned draft/validate/approve/publish/rollback",
+      "status": "software_tested",
+      "verification": "tests/test_p01_p03_foundation.py::test_config_lifecycle_and_immutability + tests/test_alpha9_suite.py (13 universal fixtures, Windows + WSL2 PASS)"
+    },
+    {
+      "req_id": "REQ-F01-01",
+      "package": "P02",
+      "module": "onboarding",
+      "description": "Native HA auth first; new devices default to L0; optional geometry/3D",
+      "status": "software_tested",
+      "verification": "tests/test_p01_p03_foundation.py::test_all_12_synthetic_fixtures_isolated_and_l0 + BuildingController L0 default"
+    },
+    {
+      "req_id": "REQ-F02-01",
+      "package": "P02",
+      "module": "entity_mapping",
+      "description": "Separate mapping confidence, data quality, read/write capabilities, HW qualification, and autonomy",
+      "status": "software_tested",
+      "verification": "ehx_core/canonical_model.py + tests/test_p01_p03_foundation.py::test_epistemic_separation_and_event_driven_freshness"
+    },
+    {
+      "req_id": "REQ-F03-01",
+      "package": "P02",
+      "module": "topology_studio",
+      "description": "Dedicated Topology Studio route separated from notifications; typed resource ports & physical conservation checks",
+      "status": "software_tested",
+      "verification": "panel/topology-studio.js + tests/test_p01_p03_foundation.py + docs/ui/screenshots/alpha9/alpha9-topology-1440.png (34 views synced)"
+    },
+    {
+      "req_id": "REQ-F04-01",
+      "package": "P03",
+      "module": "data_quality",
+      "description": "Periodic and event-driven sensors; unchanged != stale; no PM2.5/VOC inferred from CO2; availability heatmap & drift scatter",
+      "status": "software_tested",
+      "verification": "panel/data-quality-panel.js + panel/meter-intelligence.js (renderThreePhaseSvg) + docs/ui/screenshots/alpha9/alpha9-data-quality-1440.png"
+    },
+    {
+      "req_id": "REQ-F05-01",
+      "package": "P10",
+      "module": "system_health",
+      "description": "SW vs HW watchdog distinction; local Intel N100 resource governor; guarded update manager & DB backup check",
+      "status": "partial",
+      "verification": "panel/system-versions.js + docs/ALPHA9_PERFORMANCE_BENCHMARK.json (dev workstation only; N100 soak environment_blocked; Docker stopped)"
+    },
+    {
+      "req_id": "REQ-SAF-01",
+      "package": "P08",
+      "module": "safety_gateway",
+      "description": "Centralized Safety & Control Gateway; simulation/backtest/shadow write-lock; physical_control_supported=false",
+      "status": "software_tested",
+      "verification": "tests/test_p01_p03_foundation.py::test_safety_gateway_l0_default_and_non_live_write_lock + tests/test_p05_p09_engines.py::test_visual_automation_write_locked"
+    },
+    {
+      "req_id": "REQ-FIN-01",
+      "package": "P09",
+      "module": "roi_planner",
+      "description": "Versioned cash-flow solver validated against EUR 14,500 / 2,180/yr / 15 yr / 5% fixture",
+      "status": "software_tested",
+      "verification": "tests/test_p05_p09_engines.py NPV 8127.654523 and IRR 12.44706435% displayed 12.45%, whole years 7 and 9"
+    },
+    {
+      "req_id": "REQ-DT-01",
+      "package": "P06",
+      "module": "digital_twin_3d_and_floor_plan",
+      "description": "Zero-fetch local WebGL2 PBR 3D Digital Twin (real GLB 2.0 triangle meshes, concave ear-clipping, door/window cutouts, roof, ortho/perspective, section cut, raycast picking, 13 overlays, concave 2D fallback) & full 2D Floor Plan Studio",
+      "status": "software_tested",
+      "verification": "tests/test_ha_glb_store.py + docs/haos/core-trial.json (GLB survived a fresh process and browser profile)"
+    },
+    {
+      "req_id": "REQ-UI-01",
+      "package": "P04",
+      "module": "global_shell_and_modes",
+      "description": "Global Basic/Expert toggle, 34 routes synced, inline SVG icons, honest 34-route visual review package",
+      "status": "software_tested",
+      "verification": "Node 23/23 PASS + Chrome E2E PASS + 53 screenshots + EffiHavex_AI_Alpha9_Review_Package.zip (73.7/100, 0 critical, 25 major)"
+    },
+    {
+      "req_id": "REQ-NOTIF-01",
+      "package": "P08",
+      "module": "notification_center",
+      "description": "Persistent deduplicated Notification Center separated from Topology Studio (SQLite v4 additive table)",
+      "status": "software_tested",
+      "verification": "ehx_core/notifications.py + storage.py + panel/notification-center.js + tests/test_alpha9_suite.py + alpha9-notifications-1440.png"
+    },
+    {
+      "req_id": "HAOS-L0-00",
+      "package": "P00",
+      "module": "observer_trial",
+      "description": "Verify existing evidence and source delta",
+      "status": "software_tested",
+      "verification": "docs/haos/weryfikacja.json"
+    },
+    {
+      "req_id": "HAOS-L0-01",
+      "package": "P01",
+      "module": "observer_trial",
+      "description": "SQLite rollback, refusal and approved binding preservation",
+      "status": "software_tested",
+      "verification": "tests/test_observer_migration.py"
+    },
+    {
+      "req_id": "HAOS-L0-02",
+      "package": "P02",
+      "module": "observer_trial",
+      "description": "Single-meter commissioning and identity through reload",
+      "status": "software_tested",
+      "verification": "tests/test_ha_commissioning.py"
+    },
+    {
+      "req_id": "HAOS-L0-03",
+      "package": "P03",
+      "module": "observer_trial",
+      "description": "Daily UTC and local periods, DST, no zero fill, evidence and fallback",
+      "status": "software_tested",
+      "verification": "tests/test_ha_observer_history.py + tests/test_observer_series.py"
+    },
+    {
+      "req_id": "HAOS-L0-04",
+      "package": "P04",
+      "module": "observer_trial",
+      "description": "Desktop and mobile PL/EN with basic and expert access",
+      "status": "software_tested",
+      "verification": "dist/evidence/alpha10-ui/UI_MOCK_EVIDENCE.json"
+    },
+    {
+      "req_id": "HAOS-L0-05",
+      "package": "P05",
+      "module": "observer_trial",
+      "description": "Disjoint AC meters and residual",
+      "status": "software_tested",
+      "verification": "tests/test_ha_commissioning.py::test_ac_bus_uses_one_day_per_meter_and_redacts"
+    },
+    {
+      "req_id": "HAOS-L0-06",
+      "package": "P06",
+      "module": "observer_trial",
+      "description": "Private versioned GLB with rollback",
+      "status": "software_tested",
+      "verification": "tests/test_ha_glb_store.py + docs/haos/core-trial.json"
+    },
+    {
+      "req_id": "HAOS-L0-07",
+      "package": "P07",
+      "module": "observer_trial",
+      "description": "Original S2 1% target and 10s deadline",
+      "status": "failed_optional",
+      "verification": "docs/haos/optional-s2.json"
+    },
+    {
+      "req_id": "HAOS-L0-08",
+      "package": "P08",
+      "module": "observer_trial",
+      "description": "L0 cap, service boundary spies and pause",
+      "status": "software_tested",
+      "verification": "tests/test_observer_isolation_ha.py"
+    },
+    {
+      "req_id": "HAOS-L0-09",
+      "package": "P09",
+      "module": "observer_trial",
+      "description": "Recorder reconstruction with baseline and precision cash flow",
+      "status": "software_tested",
+      "verification": "tests/test_p05_p09_engines.py + tests/test_observer_isolation_ha.py"
+    },
+    {
+      "req_id": "HAOS-L0-10",
+      "package": "P10",
+      "module": "observer_trial",
+      "description": "Isolated native integration archive, WebSocket, restart and cleanup",
+      "status": "software_tested",
+      "verification": "docs/haos/native-zip.json + docs/haos/core-trial.json"
+    }
+  ]
+}

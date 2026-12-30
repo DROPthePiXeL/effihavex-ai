@@ -29,6 +29,25 @@ from .ehx_core.forecast_wire import (
     decode_baseline_result,
 )
 from .ehx_core.forecasts import ForecastSnapshot
+from .ehx_core.optimization_wire import (
+    JOINT_LOAD_CAPABILITY,
+    MPC_BACKTEST_CAPABILITY,
+    S1_CAPABILITY,
+    S1_MAX_RESPONSE_BYTES,
+    S2_CAPABILITY,
+    S2_MAX_RESPONSE_BYTES,
+    THERMAL_CAL_CAPABILITY,
+    JointLoadWireRequest,
+    JointLoadWireResult,
+    MpcBacktestResult,
+    S1WireRequest,
+    S1WireResult,
+    S2WireRequest,
+    S2WireResult,
+    ThermalCalibrationResult,
+    verify_s1_wire_result,
+    verify_s2_wire_result,
+)
 from .ehx_core.worker_wire import API_VERSION as _API_VERSION, SCHEMA_VERSION as _SCHEMA_VERSION
 
 _CAPABILITY = "series_summary"
@@ -157,6 +176,9 @@ class JobTicket:
     input_revision: Callable[[], str] | None = field(default=None, repr=False, compare=False)
     dataset_snapshot_id: str | None = None
     wire_config_revision: str | None = field(default=None, repr=False)
+    s1_request: S1WireRequest | None = field(default=None, repr=False, compare=False)
+    s2_request: S2WireRequest | None = field(default=None, repr=False, compare=False)
+    capability: str = _CAPABILITY
 
 
 @dataclass(frozen=True, slots=True)
@@ -170,7 +192,7 @@ class SeriesSummary:
 @dataclass(frozen=True, slots=True)
 class JobReport:
     state: str
-    result: SeriesSummary | ForecastSnapshot | None = None
+    result: SeriesSummary | ForecastSnapshot | S1WireResult | S2WireResult | ThermalCalibrationResult | MpcBacktestResult | JointLoadWireResult | None = None
     received_at: datetime | None = field(default=None, compare=False)
 
 
@@ -384,6 +406,111 @@ class WorkerClient:
             forecast=ForecastExpectation.for_input(forecast), input_revision=current_input_revision,
         )
 
+    async def submit_s1_optimization(
+        self,
+        s1_request: S1WireRequest,
+        *,
+        current_revision: Callable[[], str],
+        lifetime: float = 15.0,
+        priority: str = "current",
+    ) -> JobTicket:
+        """Submit minimized S1 advisory optimization; verify worker output before use."""
+        if self._remote_tls is not None:
+            raise WorkerIncompatible("Remote worker scope does not include S1 optimization.")
+        if not isinstance(s1_request, S1WireRequest):
+            raise TypeError("A validated S1WireRequest is required.")
+        revision = current_revision()
+        if not isinstance(revision, str) or not _IDENTIFIER.fullmatch(revision):
+            raise ValueError("Invalid configuration revision.")
+        if not 0 < lifetime <= 300 or priority not in ("current", "background"):
+            raise ValueError("Invalid worker lifetime or priority.")
+        return await self._submit(
+            S1_CAPABILITY, s1_request.to_wire(), revision, current_revision, lifetime, priority,
+            s1_request=s1_request,
+        )
+
+    async def submit_s2_optimization(
+        self,
+        s2_request: S2WireRequest,
+        *,
+        current_revision: Callable[[], str],
+        lifetime: float = 20.0,
+        priority: str = "current",
+    ) -> JobTicket:
+        """Submit minimized S2 thermal+battery MILP; verify worker output before use."""
+        if self._remote_tls is not None:
+            raise WorkerIncompatible("Remote worker scope does not include S2 optimization.")
+        if not isinstance(s2_request, S2WireRequest):
+            raise TypeError("A validated S2WireRequest is required.")
+        revision = current_revision()
+        if not isinstance(revision, str) or not _IDENTIFIER.fullmatch(revision):
+            raise ValueError("Invalid configuration revision.")
+        if not 0 < lifetime <= 300 or priority not in ("current", "background"):
+            raise ValueError("Invalid worker lifetime or priority.")
+        return await self._submit(
+            S2_CAPABILITY, s2_request.to_wire(), revision, current_revision, lifetime, priority,
+            s2_request=s2_request,
+        )
+
+    async def submit_thermal_calibration(
+        self,
+        samples: Iterable[tuple[float, float, float, float]],
+        *,
+        current_revision: Callable[[], str],
+        lifetime: float = 15.0,
+        priority: str = "background",
+    ) -> JobTicket:
+        if self._remote_tls is not None:
+            raise WorkerIncompatible("Remote worker scope does not include thermal calibration.")
+        rows = [[float(a), float(b), float(c), float(d)] for a, b, c, d in samples]
+        if not 3 <= len(rows) <= 2016:
+            raise ValueError("Thermal calibration requires 3 to 2016 samples.")
+        revision = current_revision()
+        if not isinstance(revision, str) or not _IDENTIFIER.fullmatch(revision):
+            raise ValueError("Invalid configuration revision.")
+        return await self._submit(
+            THERMAL_CAL_CAPABILITY, {"samples": rows}, revision, current_revision, lifetime, priority,
+        )
+
+    async def submit_mpc_backtest(
+        self,
+        s1_request: S1WireRequest,
+        *,
+        current_revision: Callable[[], str],
+        lifetime: float = 20.0,
+        priority: str = "background",
+    ) -> JobTicket:
+        if self._remote_tls is not None:
+            raise WorkerIncompatible("Remote worker scope does not include MPC backtesting.")
+        if not isinstance(s1_request, S1WireRequest):
+            raise TypeError("A validated S1WireRequest is required.")
+        revision = current_revision()
+        if not isinstance(revision, str) or not _IDENTIFIER.fullmatch(revision):
+            raise ValueError("Invalid configuration revision.")
+        return await self._submit(
+            MPC_BACKTEST_CAPABILITY, s1_request.to_wire(), revision, current_revision, lifetime, priority,
+            s1_request=s1_request,
+        )
+
+    async def submit_joint_load_schedule(
+        self,
+        joint_request: JointLoadWireRequest,
+        *,
+        current_revision: Callable[[], str],
+        lifetime: float = 20.0,
+        priority: str = "current",
+    ) -> JobTicket:
+        if self._remote_tls is not None:
+            raise WorkerIncompatible("Remote worker scope does not include joint load scheduling.")
+        if not isinstance(joint_request, JointLoadWireRequest):
+            raise TypeError("A validated JointLoadWireRequest is required.")
+        revision = current_revision()
+        if not isinstance(revision, str) or not _IDENTIFIER.fullmatch(revision):
+            raise ValueError("Invalid configuration revision.")
+        return await self._submit(
+            JOINT_LOAD_CAPABILITY, joint_request.to_wire(), revision, current_revision, lifetime, priority,
+        )
+
     async def _submit(
         self,
         capability: str,
@@ -398,6 +525,8 @@ class WorkerClient:
         input_revision: Callable[[], str] | None = None,
         dataset_snapshot_id: str | None = None,
         wire_config_revision: str | None = None,
+        s1_request: S1WireRequest | None = None,
+        s2_request: S2WireRequest | None = None,
     ) -> JobTicket:
         created_at = _utc_now()
         deadline = asyncio.get_running_loop().time() + lifetime
@@ -407,6 +536,7 @@ class WorkerClient:
         ticket = JobTicket(
             uuid4(), health.worker_instance, revision, created_at + timedelta(seconds=lifetime),
             deadline, value_count, forecast, input_revision, dataset_snapshot_id, wire_config_revision,
+            s1_request, s2_request, capability,
         )
         self._require_current(ticket, current_revision)
         response = await self._call(
@@ -440,7 +570,12 @@ class WorkerClient:
         self._require_current(ticket, current_revision)
         response = await self._call(
             method, f"/v1/jobs/{ticket.request_id}",
-            max_response_bytes=FORECAST_MAX_RESPONSE_BYTES if ticket.forecast else _MAX_RESPONSE_BYTES,
+            max_response_bytes=(
+                S2_MAX_RESPONSE_BYTES if ticket.s2_request is not None
+                else S1_MAX_RESPONSE_BYTES if ticket.s1_request is not None
+                else FORECAST_MAX_RESPONSE_BYTES if ticket.forecast
+                else _MAX_RESPONSE_BYTES
+            ),
         )
         return self._parse_report(response, ticket, current_revision)
 
@@ -482,6 +617,22 @@ class WorkerClient:
                 raise WorkerStale("The worker job has expired.")
             result = response.get("result")
             if state == "succeeded":
+                if ticket.capability == MPC_BACKTEST_CAPABILITY:
+                    parsed_mpc = MpcBacktestResult.from_wire(result)
+                    return JobReport(state, parsed_mpc, self._require_current(ticket, current_revision))
+                if ticket.capability == THERMAL_CAL_CAPABILITY:
+                    parsed_cal = ThermalCalibrationResult.from_wire(result)
+                    return JobReport(state, parsed_cal, self._require_current(ticket, current_revision))
+                if ticket.capability == JOINT_LOAD_CAPABILITY:
+                    parsed_joint = JointLoadWireResult.from_wire(result)
+                    return JobReport(state, parsed_joint, self._require_current(ticket, current_revision))
+                if ticket.s2_request is not None:
+                    verified_s2 = verify_s2_wire_result(result, ticket.s2_request)
+                    return JobReport(state, verified_s2, self._require_current(ticket, current_revision))
+                if ticket.s1_request is not None:
+                    verified = verify_s1_wire_result(result, ticket.s1_request)
+                    received_at = self._require_current(ticket, current_revision)
+                    return JobReport(state, verified, received_at)
                 if ticket.forecast is None:
                     return JobReport(state, self._parse_summary(result, ticket.value_count))
                 snapshot = decode_baseline_result(result, ticket.forecast, ticket.config_revision)
@@ -617,7 +768,7 @@ class WorkerClient:
         length = headers.get(b"content-length", b"")
         if (
             b"transfer-encoding" in headers or headers.get(b"content-type") != b"application/json"
-            or not re.fullmatch(rb"[0-9]{1,5}", length) or not 1 <= int(length) <= max_response_bytes
+            or not re.fullmatch(rb"[0-9]{1,6}", length) or not 1 <= int(length) <= max_response_bytes
         ):
             raise ValueError("Invalid HTTP response content.")
         raw_body = await reader.readexactly(int(length))

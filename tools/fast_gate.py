@@ -124,6 +124,21 @@ def _validate_translation_files() -> str:
     return "Integration strings, English, and Polish use the same keys"
 
 
+def _validate_module_registry_sync() -> str:
+    docs_path = ROOT / "docs" / "MODULE_STATUS.json"
+    runtime_path = INTEGRATION / "module_status.json"
+    docs_bytes = docs_path.read_bytes()
+    runtime_bytes = runtime_path.read_bytes()
+    if docs_bytes != runtime_bytes:
+        raise ValueError(
+            "docs/MODULE_STATUS.json and custom_components/effihavex_ai/module_status.json differ"
+        )
+    data = _read_json(runtime_path)
+    if not isinstance(data, dict) or not isinstance(data.get("views"), list):
+        raise ValueError("module_status.json has invalid structure")
+    return f"Authoritative and runtime module registries match ({len(data['views'])} views)"
+
+
 def _validate_yaml() -> str:
     import yaml
 
@@ -301,6 +316,7 @@ def run_gate(*, source_only: bool, require_home_assistant: bool, ha_only: bool =
         _local_check("integration-manifest", _validate_integration_manifest),
         _local_check("non-actuating-build", _validate_development_flag),
         _local_check("translations", _validate_translation_files),
+        _local_check("module-registry-sync", _validate_module_registry_sync),
         _local_check("runtime-network-boundaries", _verify_runtime_network_boundaries),
         _local_check("optional-runtime-inventory", _optional_runtime_inventory),
         _local_check("frontend-assets", _frontend_assets),
@@ -334,7 +350,8 @@ def run_gate(*, source_only: bool, require_home_assistant: bool, ha_only: bool =
     checks.append(
         _run(
             "frontend",
-            [node, "--preserve-symlinks-main", "--test", "tests/frontend/advisory-panel.test.mjs"],
+            [node, "--preserve-symlinks-main", "--test", "tests/frontend/advisory-panel.test.mjs",
+             "tests/frontend/relationship-layout.test.mjs"],
             "Native panel JavaScript, localized keys, design tokens and bundle budget",
         )
         if node is not None

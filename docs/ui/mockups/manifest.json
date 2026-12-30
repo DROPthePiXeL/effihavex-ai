@@ -1,0 +1,367 @@
+{
+  "schema_version": 1,
+  "asset_count": 36,
+  "note": "Uploaded reference images; not a verified one-to-one mapping to existing repository manifest. Demo content is illustrative only.",
+  "assets": [
+    {
+      "id": "water-intelligence-v1",
+      "category": "resources",
+      "path": "docs/ui/mockups/resources/water-intelligence-v1.jpg",
+      "original_filename": "1000009910.jpg",
+      "sha256": "ee8e7b108a6c48478ee58e6960306680e60c4a542f60a2ab33fcd6d44a1e9a18",
+      "width": 1536,
+      "height": 864,
+      "role": "earlier_variant"
+    },
+    {
+      "id": "home-overview-v1",
+      "category": "overview",
+      "path": "docs/ui/mockups/overview/home-overview-v1.jpg",
+      "original_filename": "1000009911.jpg",
+      "sha256": "93098888724a858e38e62111b46fc82d16543f43d8c3ce14580c5b156a72f8bf",
+      "width": 1536,
+      "height": 864,
+      "role": "earlier_variant"
+    },
+    {
+      "id": "energy-intelligence-v1",
+      "category": "resources",
+      "path": "docs/ui/mockups/resources/energy-intelligence-v1.jpg",
+      "original_filename": "1000009912.jpg",
+      "sha256": "0d84d9ed0538aefb4eb41ee1421ac365be9b5c4109bda73da14d0be7a56a93ef",
+      "width": 1536,
+      "height": 864,
+      "role": "earlier_variant"
+    },
+    {
+      "id": "thermal-intelligence-v1",
+      "category": "resources",
+      "path": "docs/ui/mockups/resources/thermal-intelligence-v1.jpg",
+      "original_filename": "1000009913.jpg",
+      "sha256": "5b02bb06b5d9ef8e197b75502c5ef63a8e2220e3801a9119c173fe940b368bcd",
+      "width": 1536,
+      "height": 864,
+      "role": "earlier_variant"
+    },
+    {
+      "id": "home-overview",
+      "category": "overview",
+      "path": "docs/ui/mockups/overview/home-overview.jpg",
+      "original_filename": "1000009914.jpg",
+      "sha256": "3da673089354371308d30f1d5bade3bb80b9d3dc545cd7409b89d071a0334f1e",
+      "width": 1536,
+      "height": 864,
+      "role": "screen_reference"
+    },
+    {
+      "id": "energy-intelligence",
+      "category": "resources",
+      "path": "docs/ui/mockups/resources/energy-intelligence.jpg",
+      "original_filename": "1000009915.jpg",
+      "sha256": "1ade2185024f6c948d2eb2fb9bb46a1f2f0a70ef3699461450e3b3cc94aee5bb",
+      "width": 1536,
+      "height": 864,
+      "role": "screen_reference"
+    },
+    {
+      "id": "thermal-intelligence",
+      "category": "resources",
+      "path": "docs/ui/mockups/resources/thermal-intelligence.jpg",
+      "original_filename": "1000009916.jpg",
+      "sha256": "71f81c9b636141618ef75b8545d3075af6f60b721ace8511085adf109f073d08",
+      "width": 1536,
+      "height": 864,
+      "role": "screen_reference"
+    },
+    {
+      "id": "water-intelligence",
+      "category": "resources",
+      "path": "docs/ui/mockups/resources/water-intelligence.jpg",
+      "original_filename": "1000009917.jpg",
+      "sha256": "6bc986509240263cc11b97501d8369cda7f31bc579f78b548d0d31a2f6c5a8cf",
+      "width": 1536,
+      "height": 864,
+      "role": "screen_reference"
+    },
+    {
+      "id": "decision-inspector",
+      "category": "ai",
+      "path": "docs/ui/mockups/ai/decision-inspector.jpg",
+      "original_filename": "1000009918.jpg",
+      "sha256": "de212caa040fe2d44f4ed4c80080e3794f2cc3477082e5c1564d822cc2739538",
+      "width": 1536,
+      "height": 864,
+      "role": "screen_reference"
+    },
+    {
+      "id": "global-design-system",
+      "category": "design",
+      "path": "docs/ui/mockups/design/global-design-system.jpg",
+      "original_filename": "1000009919.jpg",
+      "sha256": "25544be8f5f1b70aa8b9a152ebcab76240de61c3fb3124bad79c8334a158efe7",
+      "width": 1536,
+      "height": 864,
+      "role": "design_reference"
+    },
+    {
+      "id": "what-if-laboratory",
+      "category": "simulation",
+      "path": "docs/ui/mockups/simulation/what-if-laboratory.jpeg",
+      "original_filename": "D.jpeg",
+      "sha256": "c44fefd5b5e1388e83a812287a0b2768fad7dc772a7e18cb8acd16367d158236",
+      "width": 2048,
+      "height": 1152,
+      "role": "screen_reference"
+    },
+    {
+      "id": "investment-roi-planner",
+      "category": "simulation",
+      "path": "docs/ui/mockups/simulation/investment-roi-planner.png",
+      "original_filename": "DD.png",
+      "sha256": "436e846c42f85d25d12b36e2c5a77f39f08a5484f3099a493ae4adde7894ae77",
+      "width": 2048,
+      "height": 1152,
+      "role": "screen_reference"
+    },
+    {
+      "id": "history-savings-analysis",
+      "category": "reports",
+      "path": "docs/ui/mockups/reports/history-savings-analysis.jpeg",
+      "original_filename": "F.jpeg",
+      "sha256": "733179dcbd25b456ae4b5d88dd824259c69ba2e2f03725df0d487076d040a884",
+      "width": 2048,
+      "height": 1152,
+      "role": "screen_reference"
+    },
+    {
+      "id": "market-tariff-intelligence",
+      "category": "resources",
+      "path": "docs/ui/mockups/resources/market-tariff-intelligence.jpeg",
+      "original_filename": "FF.jpeg",
+      "sha256": "26b75783a2fd409f17f461cd29f6b5bb391625cfbda06824e8a9dcf1d83be364",
+      "width": 2048,
+      "height": 1152,
+      "role": "screen_reference"
+    },
+    {
+      "id": "engineering-backtesting",
+      "category": "simulation",
+      "path": "docs/ui/mockups/simulation/engineering-backtesting.jpeg",
+      "original_filename": "FFF.jpeg",
+      "sha256": "df27a25ce056af1d5e7f1a107d65523876133938314bfc30cc55bfb955146d32",
+      "width": 2048,
+      "height": 1152,
+      "role": "screen_reference"
+    },
+    {
+      "id": "system-setup-onboarding",
+      "category": "configuration",
+      "path": "docs/ui/mockups/configuration/system-setup-onboarding.jpeg",
+      "original_filename": "G.jpeg",
+      "sha256": "93d7cee5072a1c02ea97e6bb31ed1c3de9a7477aead3ad524776011cd373f953",
+      "width": 2048,
+      "height": 1152,
+      "role": "screen_reference"
+    },
+    {
+      "id": "device-entity-mapping",
+      "category": "configuration",
+      "path": "docs/ui/mockups/configuration/device-entity-mapping.jpeg",
+      "original_filename": "GG.jpeg",
+      "sha256": "defce5fd916b101ee11500aed41e5eddc2842a100aa82fbe8465ac23509c7e07",
+      "width": 2048,
+      "height": 1152,
+      "role": "screen_reference"
+    },
+    {
+      "id": "installation-topology-studio",
+      "category": "configuration",
+      "path": "docs/ui/mockups/configuration/installation-topology-studio.jpeg",
+      "original_filename": "GGG.jpeg",
+      "sha256": "506a450993892e4842ef1d729de2ae439d58bc39dfe660140ff0fd4d66b3a2d5",
+      "width": 2048,
+      "height": 1152,
+      "role": "screen_reference"
+    },
+    {
+      "id": "data-quality-sensor-intelligence",
+      "category": "health",
+      "path": "docs/ui/mockups/health/data-quality-sensor-intelligence.jpeg",
+      "original_filename": "GGGG.jpeg",
+      "sha256": "3fdb6e61943042b62f66f63a062003137ae783f45f7495bd23992df255d08add",
+      "width": 2048,
+      "height": 1152,
+      "role": "screen_reference"
+    },
+    {
+      "id": "system-health-diagnostics",
+      "category": "health",
+      "path": "docs/ui/mockups/health/system-health-diagnostics.jpeg",
+      "original_filename": "GGGGG.jpeg",
+      "sha256": "a784e1c00540ec6fe4c723880b9791518a74d4aa37a85c763a401475948120d6",
+      "width": 2048,
+      "height": 1152,
+      "role": "screen_reference"
+    },
+    {
+      "id": "gas-fuel-intelligence",
+      "category": "resources",
+      "path": "docs/ui/mockups/resources/gas-fuel-intelligence.jpeg",
+      "original_filename": "Gemini_Generated_Image_9abcaf38ddf64512.jpeg",
+      "sha256": "17bbc8b50b7b7bc9ba01a0c4fe5d8840907d3b95e7461b1f9654bb66e4e6e364",
+      "width": 2048,
+      "height": 1152,
+      "role": "screen_reference"
+    },
+    {
+      "id": "device-intelligence",
+      "category": "devices",
+      "path": "docs/ui/mockups/devices/device-intelligence.jpeg",
+      "original_filename": "a.jpeg",
+      "sha256": "a45b981f4ae4be4a1aff8b7e9a83c3efb1d2e10d23febe0a6d437348ad0b65fc",
+      "width": 2048,
+      "height": 1152,
+      "role": "screen_reference"
+    },
+    {
+      "id": "battery-intelligence",
+      "category": "devices",
+      "path": "docs/ui/mockups/devices/battery-intelligence.jpeg",
+      "original_filename": "aa.jpeg",
+      "sha256": "9538febd6f9ed1da7e3a02c13f0febdecfce75f4f5b74b4e5c9a3af0b9b413e7",
+      "width": 2048,
+      "height": 1152,
+      "role": "screen_reference"
+    },
+    {
+      "id": "ev-intelligence",
+      "category": "devices",
+      "path": "docs/ui/mockups/devices/ev-intelligence.jpeg",
+      "original_filename": "aaa.jpeg",
+      "sha256": "8557ad36ffa3d8d96c72f66318466b3c09aceefbad0485128ec76af34a367fb7",
+      "width": 2048,
+      "height": 1152,
+      "role": "screen_reference"
+    },
+    {
+      "id": "building-intelligence",
+      "category": "devices",
+      "path": "docs/ui/mockups/devices/building-intelligence.jpeg",
+      "original_filename": "aaaa.jpeg",
+      "sha256": "cabf416c1b2f4bff7d52ee6f6360b5ea00bc69bd33081314ee0fe004dc81b2f8",
+      "width": 2048,
+      "height": 1152,
+      "role": "screen_reference"
+    },
+    {
+      "id": "optimization-engine",
+      "category": "ai",
+      "path": "docs/ui/mockups/ai/optimization-engine.jpeg",
+      "original_filename": "b.jpeg",
+      "sha256": "4870728cdac1a6f5ea782888936e2b10423743f24659c03d9e202729f6de75b0",
+      "width": 2048,
+      "height": 1152,
+      "role": "screen_reference"
+    },
+    {
+      "id": "adaptive-learning",
+      "category": "ai",
+      "path": "docs/ui/mockups/ai/adaptive-learning.jpeg",
+      "original_filename": "bb.jpeg",
+      "sha256": "35d156dc4bb967dc514e115adf4b9ed34f3d852966ea30799256b1233996de0c",
+      "width": 2048,
+      "height": 1152,
+      "role": "screen_reference"
+    },
+    {
+      "id": "global-forecast-center",
+      "category": "ai",
+      "path": "docs/ui/mockups/ai/global-forecast-center.jpeg",
+      "original_filename": "bbb.jpeg",
+      "sha256": "c0a233d83a2e6fa234d6313ba4bae638ef0bc0071de3a569081e39881c7e9ee1",
+      "width": 2048,
+      "height": 1152,
+      "role": "screen_reference"
+    },
+    {
+      "id": "global-relationship-graph",
+      "category": "ai",
+      "path": "docs/ui/mockups/ai/global-relationship-graph.jpeg",
+      "original_filename": "bbbb.jpeg",
+      "sha256": "96ef419a17a3beb5ed60a4e1aec9b6d088ff9f8fbc4b408d2e35e55330408ba0",
+      "width": 2048,
+      "height": 1152,
+      "role": "screen_reference"
+    },
+    {
+      "id": "3d-digital-twin",
+      "category": "my-home",
+      "path": "docs/ui/mockups/my-home/3d-digital-twin.jpeg",
+      "original_filename": "c.jpeg",
+      "sha256": "6b2cbb64eefec75f038c68ff32a62a03df0d1493ca07200d2318dba3b6394f72",
+      "width": 2048,
+      "height": 1152,
+      "role": "screen_reference"
+    },
+    {
+      "id": "floor-plan-studio",
+      "category": "my-home",
+      "path": "docs/ui/mockups/my-home/floor-plan-studio.jpeg",
+      "original_filename": "cc.jpeg",
+      "sha256": "d49314e6825f75a3c8beb16cba67b53abe6e11fb4ca04e2fb409fd7d2be4ce3e",
+      "width": 2048,
+      "height": 1152,
+      "role": "screen_reference"
+    },
+    {
+      "id": "room-intelligence",
+      "category": "my-home",
+      "path": "docs/ui/mockups/my-home/room-intelligence.jpeg",
+      "original_filename": "ccc.jpeg",
+      "sha256": "1e257eaa29f6d8f105b64f3a3bc63bfd83f0632e675d916eb40cf1e5afe6d334",
+      "width": 2048,
+      "height": 1152,
+      "role": "screen_reference"
+    },
+    {
+      "id": "visual-automation-studio",
+      "category": "automation",
+      "path": "docs/ui/mockups/automation/visual-automation-studio.jpeg",
+      "original_filename": "cccc.jpeg",
+      "sha256": "7bd068eb534f876c13714344148858187d77df11f63441d36ab9a75ab95b03de",
+      "width": 2048,
+      "height": 1152,
+      "role": "screen_reference"
+    },
+    {
+      "id": "comfort-intelligence",
+      "category": "comfort",
+      "path": "docs/ui/mockups/comfort/comfort-intelligence.jpeg",
+      "original_filename": "fd.jpeg",
+      "sha256": "f05d83361ca627c2c24be54066b0476d2e92ef2f8824facdba29f2bf24b61737",
+      "width": 2048,
+      "height": 1152,
+      "role": "screen_reference"
+    },
+    {
+      "id": "lighting-intelligence",
+      "category": "comfort",
+      "path": "docs/ui/mockups/comfort/lighting-intelligence.jpeg",
+      "original_filename": "gfdg.jpeg",
+      "sha256": "9f6b52f737a7b859c174fd307c0c12983af9c9e98f2d566e39e9e340dc944907",
+      "width": 2048,
+      "height": 1152,
+      "role": "screen_reference"
+    },
+    {
+      "id": "hvac-intelligence",
+      "category": "comfort",
+      "path": "docs/ui/mockups/comfort/hvac-intelligence.jpeg",
+      "original_filename": "rew.jpeg",
+      "sha256": "b50ce70d211ea0a1b03a7e3aa5ed6fd84ebe478d078962ca3f3236760c82de48",
+      "width": 2048,
+      "height": 1152,
+      "role": "screen_reference"
+    }
+  ]
+}

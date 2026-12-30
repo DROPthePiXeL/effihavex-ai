@@ -1,0 +1,230 @@
+{
+  "project": "EffiHavex AI",
+  "phase": "alpha10_supervised_L0_trial",
+  "production_ready": false,
+  "hardware_qualified": false,
+  "source_code_modified": true,
+  "sqlite_schema_version": 4,
+  "views_available": 34,
+  "views_total": 34,
+  "staging_version": "0.11.0-alpha.10",
+  "packages": [
+    {
+      "id": "P00",
+      "name": "Consolidation & Repository Audit",
+      "status": "completed",
+      "depends_on": [],
+      "evidence": [
+        "docs/REPOSITORY_AUDIT.md",
+        "docs/ui/mockups/manifest.json (36 assets reconciled)",
+        "docs/haos/weryfikacja.json"
+      ]
+    },
+    {
+      "id": "P01",
+      "name": "Canonical Home Model",
+      "status": "software_tested",
+      "depends_on": [
+        "P00"
+      ],
+      "evidence": [
+        "ehx_core/canonical_model.py",
+        "storage.py (SQLite v4 + additive notifications table)",
+        "tests/test_p01_p03_foundation.py",
+        "tests/test_alpha9_suite.py (13 universal fixtures)",
+        "WSL2 56/56 OK",
+        "tests/test_observer_migration.py"
+      ]
+    },
+    {
+      "id": "P02",
+      "name": "Discovery, Onboarding, Mapping & Topology",
+      "status": "software_tested",
+      "depends_on": [
+        "P01"
+      ],
+      "evidence": [
+        "ehx_core/topology.py (Q=m_dot*c_p*dT, conservation)",
+        "ehx_core/synthetic_fixtures.py (12 fixtures)",
+        "tests/test_alpha9_suite.py (13 isolated configs)",
+        "panel/topology-studio.js (dedicated topology-studio route separated from notification-center)",
+        "docs/ui/screenshots/alpha9/alpha9-topology-1440.png",
+        "tests/test_ha_commissioning.py"
+      ]
+    },
+    {
+      "id": "P03",
+      "name": "Telemetry, Normalization, History & Data Quality",
+      "status": "software_tested",
+      "depends_on": [
+        "P01",
+        "P02"
+      ],
+      "evidence": [
+        "ehx_core/telemetry_quality.py",
+        "panel/data-quality-panel.js (availability heatmap, virtual-vs-physical IAQ, drift scatter)",
+        "panel/meter-intelligence.js (renderThreePhaseSvg)",
+        "docs/ui/screenshots/alpha9/alpha9-data-quality-1440.png",
+        "tests/test_p01_p03_foundation.py",
+        "tests/test_ha_observer_history.py + tests/test_observer_series.py"
+      ]
+    },
+    {
+      "id": "P04",
+      "name": "Shared Frontend Design System",
+      "status": "software_tested",
+      "depends_on": [
+        "P00"
+      ],
+      "evidence": [
+        "panel/tokens.css (frozen Warm Sand & Indigo, zero raw hex in panel.css)",
+        "panel/advisory-panel.js (34 views, Basic/Expert toggle, search, notifications bell, abort-safe inline slots)",
+        "panel/charts.js (renderConfidenceRibbonSvg, renderThreePhaseSvg, renderInteractiveGraphSvg)",
+        "docs/ui/VISUAL_TRACEABILITY_MATRIX.json (34 routes, avg 73.7/100, 0 critical)",
+        "docs/ui/screenshots/alpha9/ (53 PNGs)",
+        "Node 23/23 PASS",
+        "Chrome E2E PASS",
+        "dist/evidence/alpha10-ui/UI_MOCK_EVIDENCE.json"
+      ],
+      "gaps": [
+        "Honest visual score 73.7/100 (up from 71.1/100) still below 90/100 final bar",
+        "Water/Gas/Comfort/Lighting/EV remain consolidated"
+      ]
+    },
+    {
+      "id": "P05",
+      "name": "Multi-Resource Intelligence & Tariffs",
+      "status": "software_tested",
+      "depends_on": [
+        "P01",
+        "P03"
+      ],
+      "evidence": [
+        "ehx_core/multi_resource_engines.py",
+        "tests/test_p05_p09_engines.py",
+        "tests/test_ha_commissioning.py::test_ac_bus_uses_one_day_per_meter_and_redacts"
+      ]
+    },
+    {
+      "id": "P06",
+      "name": "Digital Twin, Floor Plans & Relationship Graph",
+      "status": "software_tested",
+      "depends_on": [
+        "P01",
+        "P02",
+        "P04"
+      ],
+      "evidence": [
+        "ehx_core/digital_twin_geometry.py (ear-clipping concave triangulation, self-intersection/overlap/opening/elevation/binding validation, schema v2 extrusion)",
+        "panel/twin-glb-loader.js (binary GLB 2.0 / embedded glTF 2.0 PBR meshes & textures, zero fetch/CDN)",
+        "panel/twin-geometry-mesh.js (concave polygons + door/window cutouts + gable/hip/flat roof)",
+        "panel/twin-3d-engine.js (WebGL2/WebGL1 PBR, ortho/perspective, section cut, transparent walls, Möller–Trumbore picking, 13 overlays, concave 2D fallback)",
+        "panel/floor-plan-studio.js (concave draw, vertex drag, doors/windows, 2-pt scale, multi-floor, import/export, rollback)",
+        "panel/digital-twin-hub.js",
+        "docs/ui/screenshots/alpha9/alpha9-twin3d-*.png",
+        "docs/ui/screenshots/alpha9/alpha9-floorplan-custom2f-1440.png",
+        "tests/test_ha_glb_store.py + docs/haos/core-trial.json"
+      ],
+      "gaps": [
+        "2 MiB limit, self-contained GLB triangles only. Visual review incomplete."
+      ]
+    },
+    {
+      "id": "P07",
+      "name": "Forecasting, Adaptive Learning & Multi-Objective Optimization",
+      "status": "software_tested",
+      "depends_on": [
+        "P03",
+        "P05"
+      ],
+      "evidence": [
+        "ehx_core/building_learning.py (learn_cross_domain_relationships, non-causal)",
+        "ehx_core/optimization_coordinator.py (generate_pareto_frontier)",
+        "panel/decision-inspector.js",
+        "panel/predictive-maintenance.js (real findings/profiles + interactive relationship graph)",
+        "tests/test_alpha9_suite.py",
+        "docs/haos/optional-s2.json"
+      ],
+      "gaps": [
+        "Strict S2 warm-up failed at 4.87%, separate diagnostics 4.86-4.95%"
+      ]
+    },
+    {
+      "id": "P08",
+      "name": "Visual Automation & Safe Actuator Execution",
+      "status": "software_tested",
+      "depends_on": [
+        "P01",
+        "P02",
+        "P07"
+      ],
+      "evidence": [
+        "ehx_core/visual_automation.py",
+        "ehx_core/safe_control.py (L0-L4, non-live write-lock)",
+        "ehx_core/notifications.py",
+        "panel/notification-center.js",
+        "tests/test_p01_p03_foundation.py",
+        "tests/test_p05_p09_engines.py",
+        "tests/test_alpha9_suite.py",
+        "tests/test_observer_isolation_ha.py"
+      ],
+      "gaps": [
+        "Physical actuation permanently locked (physical_control_supported=false)"
+      ]
+    },
+    {
+      "id": "P09",
+      "name": "Simulation, Backtesting, Financial Analysis & Reports",
+      "status": "software_tested",
+      "depends_on": [
+        "P03",
+        "P05",
+        "P07"
+      ],
+      "evidence": [
+        "ehx_core/cashflow.py (EUR 14,500 fixture exact)",
+        "ehx_core/backtest_faults.py",
+        "panel/backtesting.js (period/strategy/scenario, run/cancel, confidence ribbon, benchmark table, JSON export)",
+        "panel/roi-planner.js",
+        "panel/export-center.js",
+        "docs/ui/screenshots/alpha9/alpha9-backtesting-1440.png",
+        "tests/test_p05_p09_engines.py + tests/test_observer_isolation_ha.py"
+      ],
+      "gaps": [
+        "Recorder daily replay is a rolling reconstruction. Only historical hourly issues provide as-issued evidence."
+      ]
+    },
+    {
+      "id": "P10",
+      "name": "Performance, Hardware Qualification & Production Readiness",
+      "status": "local_L0_verified_field_pending",
+      "depends_on": [
+        "P08",
+        "P09"
+      ],
+      "evidence": [
+        "ehx_core/resource_governor.py",
+        "panel/system-versions.js (compatibility, backup/integrity, guarded lifecycle, rollback guide)",
+        "docs/ALPHA9_PERFORMANCE_BENCHMARK.json (dev workstation, NOT N100)",
+        "dist/staging/0.11.0-alpha.9/",
+        "EffiHavex_AI_Alpha9_Review_Package.zip",
+        "docs/haos/native-zip.json + docs/haos/core-trial.json"
+      ],
+      "blockers": [
+        "Docker/OCI amd64/aarch64 build & smoke test (Docker Desktop stopped)",
+        "Intel N100 12 GB RAM 168h soak",
+        "Physical hardware qualification",
+        "Owner-operated HAOS commissioning"
+      ]
+    }
+  ],
+  "physical_control_supported": false,
+  "observer_trial": {
+    "verdict": "GO-L0",
+    "tested_core": "2026.12.2",
+    "native_zip": "63 passed, 0 skipped",
+    "sha256": "1a6ffda823557ee7ee9659316a4eb9f80a0fec6f993de67cce84e42eab9ec2a7",
+    "evidence": "docs/haos/core-trial.json",
+    "guide": "START_HAOS_PL.md"
+  }
+}

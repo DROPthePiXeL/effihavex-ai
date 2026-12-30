@@ -153,6 +153,7 @@ class SimulatedActuator:
 
     enabled: bool = False
     available: bool = True
+    readback_fault: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -256,7 +257,8 @@ class ExecutionGateway:
             reasons += (Rejection.WRITE_BUDGET,)
         if not reasons:
             self._writes.append((now, lease.command_id, lease.idempotency_key))
-            self._actuator.enabled = command.enabled
+            if not self._actuator.readback_fault:
+                self._actuator.enabled = command.enabled
             if self._actuator.enabled is not command.enabled:
                 reasons = (Rejection.STATE_VERIFICATION,)
         decision = CommandDecision(

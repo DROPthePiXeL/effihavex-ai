@@ -1,8 +1,10 @@
 """Deterministic clock and one virtual electrical load for development."""
 
+from collections import deque
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from math import isfinite
+from threading import Lock
 from typing import Protocol
 
 from .ehx_core import OperatingMode
@@ -46,6 +48,47 @@ class VirtualLoad:
 
 class DecisionStore(Protocol):
     def record_decision(self, decision: CommandDecision) -> None: ...
+
+
+class BufferedDecisionStore:
+    """Bounded non-blocking decision queue flushed outside the HA event loop."""
+
+    def __init__(self, target: DecisionStore | None = None, *, maxlen: int = 256) -> None:
+        if type(maxlen) is not int or not 1 <= maxlen <= 4096:
+            raise ValueError("decision buffer size must be between 1 and 4096")
+        self._target = target
+        self._queue: deque[CommandDecision] = deque(maxlen=maxlen)
+        self._dropped = 0
+        self._lock = Lock()
+
+    @property
+    def dropped_count(self) -> int:
+        with self._lock:
+            return self._dropped
+
+    @property
+    def pending_count(self) -> int:
+        with self._lock:
+            return len(self._queue)
+
+    def record_decision(self, decision: CommandDecision) -> None:
+        with self._lock:
+            if len(self._queue) == self._queue.maxlen:
+                self._dropped += 1
+            self._queue.append(decision)
+
+    def flush(self, target: DecisionStore | None = None) -> int:
+        sink = target or self._target
+        if sink is None:
+            return 0
+        flushed = 0
+        while True:
+            with self._lock:
+                if not self._queue:
+                    return flushed
+                item = self._queue.popleft()
+            sink.record_decision(item)
+            flushed += 1
 
 
 class SimulationRuntime:

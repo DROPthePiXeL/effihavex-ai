@@ -90,16 +90,23 @@ def _diagnostics(hass: HomeAssistant, connection: websocket_api.ActiveConnection
     if runtime.acquisition is not None and runtime.acquisition.retention_error:
         errors.append({"code": "storage_retention_error"})
 
-    budget = runtime.resources.budget
+    budget = runtime.effective_budget
     connection.send_result(message["id"], {
         "schema_version": 1,
         "build": async_build_info(hass),
         "modules": registry.get("modules", []), "views": registry.get("views", []),
         "fast_gate": registry.get("fast_gate", {"status": "NOT RUN", "checks": []}),
-        "worker": {"status": "not_configured"},
+        "worker": (
+            runtime.worker_bridge.status()
+            if getattr(runtime, "worker_bridge", None) is not None
+            else {"status": "not_configured"}
+        ),
         "resources": {
             "profile": runtime.effective_profile.value, "ram_target_mb": budget.ram_mb,
             "compute_threads": budget.compute_threads, "worker_limit": budget.worker_count,
+            "adaptive": runtime.resources.adaptive,
+            "reduced": budget != runtime.resources.budget,
+            "pressure": dict(runtime.last_pressure),
         },
         "backend_errors": errors,
         "non_actuating": True,

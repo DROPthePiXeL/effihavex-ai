@@ -12,10 +12,29 @@ from uuid import UUID
 
 from custom_components.effihavex_ai.ehx_core.compute import DatasetPurpose, DatasetSnapshot
 from custom_components.effihavex_ai.ehx_core.forecast_wire import FORECAST_CAPABILITY, BaselineForecastInput
+from custom_components.effihavex_ai.ehx_core.optimization_wire import (
+    JOINT_LOAD_CAPABILITY,
+    MPC_BACKTEST_CAPABILITY,
+    S1_CAPABILITY,
+    S2_CAPABILITY,
+    THERMAL_CAL_CAPABILITY,
+    JointLoadWireRequest,
+    S1WireRequest,
+    S2WireRequest,
+    decode_thermal_calibration_input,
+)
 from custom_components.effihavex_ai.ehx_core.worker_wire import API_VERSION, SCHEMA_VERSION
 
 CAPABILITY = "series_summary"
-CAPABILITIES = (CAPABILITY, FORECAST_CAPABILITY)
+CAPABILITIES = (
+    CAPABILITY,
+    FORECAST_CAPABILITY,
+    S1_CAPABILITY,
+    S2_CAPABILITY,
+    THERMAL_CAL_CAPABILITY,
+    MPC_BACKTEST_CAPABILITY,
+    JOINT_LOAD_CAPABILITY,
+)
 DATASET_SUMMARY_CAPABILITY = "dataset_summary"
 MAX_VALUES = 4096
 MAX_BODY_BYTES = 128 * 1024
@@ -120,6 +139,11 @@ class JobRequest:
     values: tuple[float, ...]
     forecast: BaselineForecastInput | None = None
     dataset_snapshot_id: str | None = None
+    capability: str = CAPABILITY
+    s1_request: S1WireRequest | None = None
+    thermal_samples: tuple[tuple[float, float, float, float], ...] | None = None
+    s2_request: S2WireRequest | None = None
+    joint_request: JointLoadWireRequest | None = None
 
     def remaining_seconds(self, now: datetime) -> float:
         if self.expires_at <= now:
@@ -151,6 +175,10 @@ class JobRequest:
         values: tuple[float, ...] = ()
         forecast = None
         dataset_snapshot_id = None
+        s1_request = None
+        thermal_samples = None
+        s2_request = None
+        joint_request = None
         if capability == CAPABILITY:
             values = _parse_values(body["payload"])
         elif capability == DATASET_SUMMARY_CAPABILITY:
@@ -171,11 +199,34 @@ class JobRequest:
                 raise invalid("Invalid or oversized baseline forecast payload.") from exc
             if forecast.issued_at > min(created_at, now):
                 raise invalid("A baseline forecast issue time must be locally available at submission.")
+        elif capability in (S1_CAPABILITY, MPC_BACKTEST_CAPABILITY):
+            try:
+                s1_request = S1WireRequest.from_wire(body["payload"])
+            except (TypeError, ValueError, OverflowError) as exc:
+                raise invalid("Invalid S1 optimization payload.") from exc
+        elif capability == THERMAL_CAL_CAPABILITY:
+            try:
+                thermal_samples = tuple(decode_thermal_calibration_input(body["payload"]))
+            except (TypeError, ValueError, OverflowError) as exc:
+                raise invalid("Invalid thermal calibration payload.") from exc
+        elif capability == S2_CAPABILITY:
+            try:
+                s2_request = S2WireRequest.from_wire(body["payload"])
+            except (TypeError, ValueError, OverflowError) as exc:
+                raise invalid("Invalid S2 optimization payload.") from exc
+        elif capability == JOINT_LOAD_CAPABILITY:
+            try:
+                joint_request = JointLoadWireRequest.from_wire(body["payload"])
+            except (TypeError, ValueError, OverflowError) as exc:
+                raise invalid("Invalid joint load scheduling payload.") from exc
         else:
             raise ProtocolError(
                 HTTPStatus.BAD_REQUEST, "unsupported_capability", "The requested job is unavailable."
             )
-        request = cls(request_id, revision, created_at, expires_at, priority, values, forecast, dataset_snapshot_id)
+        request = cls(
+            request_id, revision, created_at, expires_at, priority, values, forecast,
+            dataset_snapshot_id, capability, s1_request, thermal_samples, s2_request, joint_request,
+        )
         request.remaining_seconds(now)
         return request
 

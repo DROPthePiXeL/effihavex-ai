@@ -2,7 +2,7 @@
 
 from contextlib import closing, contextmanager
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from enum import StrEnum
 from hashlib import sha256
@@ -23,7 +23,7 @@ from .ehx_core.temporal import TimeInterval, as_utc
 from .safety import CommandDecision
 
 
-_SCHEMA_VERSION = 3
+_SCHEMA_VERSION = 4
 _TABLES = (
     "CREATE TABLE measurements (id TEXT PRIMARY KEY, signal TEXT NOT NULL, "
     "time TEXT NOT NULL, payload TEXT NOT NULL) STRICT",
@@ -53,6 +53,40 @@ _ADVISORY_COLUMNS = (
     "id, kind, time, revision, recommendation_id, actor_id, reason_codes, "
     "status, action, proposed_kw, expires, schema_version"
 )
+_BUILDING_DECISIONS_TABLES = (
+    "CREATE TABLE IF NOT EXISTS building_decisions ("
+    "seq INTEGER PRIMARY KEY, time TEXT NOT NULL, rec_id TEXT NOT NULL, "
+    "domain TEXT NOT NULL, fingerprint TEXT NOT NULL, payload TEXT NOT NULL) STRICT",
+    "CREATE INDEX IF NOT EXISTS building_decisions_time ON building_decisions(time DESC, seq DESC)",
+    "CREATE INDEX IF NOT EXISTS building_decisions_fp ON building_decisions(rec_id, fingerprint)",
+)
+_NOTIFICATION_TABLES = (
+    "CREATE TABLE IF NOT EXISTS notifications ("
+    "notif_id TEXT PRIMARY KEY, created_at TEXT NOT NULL, severity TEXT NOT NULL, "
+    "category TEXT NOT NULL, read INTEGER NOT NULL, acknowledged INTEGER NOT NULL, "
+    "payload TEXT NOT NULL) STRICT",
+    "CREATE INDEX IF NOT EXISTS notifications_time ON notifications(created_at DESC)",
+)
+_V4_TABLES = (
+    "CREATE TABLE IF NOT EXISTS config_versions ("
+    "version_id TEXT PRIMARY KEY, parent_version_id TEXT, "
+    "lifecycle_state TEXT NOT NULL CHECK (lifecycle_state IN ('draft','validated','approved','published','rolled_back')), "
+    "revision_hash TEXT NOT NULL, created_at TEXT NOT NULL, actor_id TEXT, "
+    "payload TEXT NOT NULL, validation_errors TEXT NOT NULL) STRICT",
+    "CREATE INDEX IF NOT EXISTS config_versions_state ON config_versions(lifecycle_state, created_at DESC)",
+    "CREATE TABLE IF NOT EXISTS safety_audit_log ("
+    "seq INTEGER PRIMARY KEY, time TEXT NOT NULL, device_id TEXT NOT NULL, "
+    "context TEXT NOT NULL, accepted INTEGER NOT NULL, payload TEXT NOT NULL) STRICT",
+    "CREATE INDEX IF NOT EXISTS safety_audit_time ON safety_audit_log(time DESC, seq DESC)",
+    "CREATE TABLE IF NOT EXISTS automation_rules ("
+    "rule_id TEXT PRIMARY KEY, version INTEGER NOT NULL, name TEXT NOT NULL, "
+    "enabled INTEGER NOT NULL, updated_at TEXT NOT NULL, payload TEXT NOT NULL) STRICT",
+    "CREATE TABLE IF NOT EXISTS calibration_versions ("
+    "calibration_id TEXT PRIMARY KEY, target_id TEXT NOT NULL, "
+    "created_at TEXT NOT NULL, payload TEXT NOT NULL) STRICT",
+)
+_BUILDING_DECISIONS_RETENTION = timedelta(days=90)
+_BUILDING_DECISIONS_MAX_ROWS = 2000
 _ADVISORY_RETENTION = timedelta(days=90)
 _ADVISORY_ID = re.compile(r"[A-Za-z0-9._-]{1,128}")
 
@@ -126,7 +160,9 @@ class AdvisoryEvent:
         if kind is AdvisoryEventKind.PROPOSED:
             if status is not AdvisoryStatus.PROPOSED or action is None or power is None or expires is None:
                 raise ValueError("proposed advisory events require status, action, power and expiry")
-            if power <= 0 or len(str(power)) > 64 or not isfinite(float(power)) or expires <= occurred:
+            zero_allowed = action is AdvisoryAction.STOP_BATTERY
+            if (power < 0 or (power == 0 and not zero_allowed) or (power > 0 and zero_allowed)
+                    or len(str(power)) > 64 or not isfinite(float(power)) or expires <= occurred):
                 raise ValueError("proposed advisory power and expiry must be valid at evaluation")
         elif kind is AdvisoryEventKind.NO_ACTION:
             if status is None or status is AdvisoryStatus.PROPOSED or any(
@@ -263,12 +299,16 @@ def _read_measurement(payload: str) -> Measurement:
     )
 
 
+class _IntegrityCheckFailed(sqlite3.DatabaseError):
+    """SQLite completed a consistency check and reported a corrupt database."""
+
+
 class OperationalStore:
     """Own only EffiHavex data; open a short-lived connection per transaction."""
 
     def __init__(self, path: Path) -> None:
         self._path = path
-        with self._connect() as connection:
+        with self._connect(initializing=True) as connection:
             connection.execute("BEGIN IMMEDIATE")
             version = connection.execute("PRAGMA user_version").fetchone()[0]
             if version == 0:
@@ -281,17 +321,56 @@ class OperationalStore:
                 connection.execute(
                     "CREATE INDEX forecast_vintages ON forecast_snapshots(signal, issued, available, id)"
                 )
-            elif version not in (2, _SCHEMA_VERSION):
+            elif version not in (2, 3, _SCHEMA_VERSION):
                 raise ValueError(f"unsupported operational storage version {version}")
-            if version < _SCHEMA_VERSION:
+            if version < 3:
                 for statement in _ADVISORY_TABLES:
                     connection.execute(statement)
+            if version < _SCHEMA_VERSION:
+                for statement in _V4_TABLES:
+                    connection.execute(statement)
                 connection.execute(f"PRAGMA user_version = {_SCHEMA_VERSION}")
+            for statement in _BUILDING_DECISIONS_TABLES:
+                connection.execute(statement)
+            for statement in _NOTIFICATION_TABLES:
+                connection.execute(statement)
 
     @contextmanager
-    def _connect(self) -> Iterator[sqlite3.Connection]:
-        with closing(sqlite3.connect(self._path, timeout=2)) as connection, connection:
-            yield connection
+    def _connect(self, *, initializing: bool = False) -> Iterator[sqlite3.Connection]:
+        with closing(sqlite3.connect(self._path, timeout=2)) as connection:
+            connection.execute("PRAGMA busy_timeout=2000")
+            # WAL persists in the file header. Check compatibility before any
+            # such write, including when a previously opened store is reused.
+            version = connection.execute("PRAGMA user_version").fetchone()[0]
+            if version == _SCHEMA_VERSION:
+                connection.execute("PRAGMA journal_mode=WAL")
+            elif not initializing or version not in (0, 1, 2, 3):
+                raise ValueError(f"unsupported operational storage version {version}")
+            connection.execute("PRAGMA synchronous=NORMAL")
+            connection.execute("PRAGMA temp_store=MEMORY")
+            with connection:
+                yield connection
+
+    @classmethod
+    def open_with_recovery(cls, path: Path) -> tuple["OperationalStore", Path | None]:
+        """Open the store, quarantining (never deleting) a corrupted SQLite file."""
+        try:
+            store = cls(path)
+            with store._connect() as connection:
+                check = connection.execute("PRAGMA quick_check").fetchone()
+                if not check or check[0] != "ok":
+                    raise _IntegrityCheckFailed("SQLite integrity check failed")
+            return store, None
+        except sqlite3.DatabaseError as error:
+            # Busy, read-only, full disk and failed migrations are not evidence
+            # of corruption. Never replace a valid database in those cases.
+            primary = getattr(error, "sqlite_errorcode", 0) & 0xFF
+            if not isinstance(error, _IntegrityCheckFailed) and primary not in (
+                sqlite3.SQLITE_CORRUPT, sqlite3.SQLITE_NOTADB,
+            ):
+                raise
+            quarantined = quarantine_corrupt_database(path)
+            return cls(path), quarantined
 
     def record_measurement(self, measurement: Measurement) -> None:
         self.record_measurements((measurement,))
@@ -311,15 +390,16 @@ class OperationalStore:
             return
         with self._connect() as connection:
             for record in batch:
-                connection.execute(
+                cursor = connection.execute(
                     "INSERT INTO measurements VALUES (?, ?, ?, ?) ON CONFLICT(id) DO NOTHING",
                     record,
                 )
-                stored = connection.execute(
-                    "SELECT payload FROM measurements WHERE id = ?", (record[0],),
-                ).fetchone()[0]
-                if stored != record[3]:
-                    raise ValueError("record ID conflicts with existing measurement content")
+                if cursor.rowcount == 0:
+                    stored = connection.execute(
+                        "SELECT payload FROM measurements WHERE id = ?", (record[0],),
+                    ).fetchone()[0]
+                    if stored != record[3]:
+                        raise ValueError("record ID conflicts with existing measurement content")
 
     def read_measurements(
         self, signal_id: str, interval: TimeInterval, *, limit: int = 1000
@@ -543,6 +623,258 @@ class OperationalStore:
         with self._connect() as connection:
             return self._prune_advisory(connection, as_utc(now))
 
+    def record_building_decision(
+        self,
+        *,
+        occurred_at: datetime,
+        rec_id: str,
+        domain: str,
+        fingerprint: str,
+        payload: dict[str, object],
+        max_rows: int = _BUILDING_DECISIONS_MAX_ROWS,
+    ) -> bool:
+        """Persist a cross-domain decision into SQLite with bounded retention.
+
+        Returns False if the latest stored record for ``rec_id`` already carries
+        the exact same ``fingerprint`` (input/cost/constraint/priority-aware dedup).
+        """
+        stamp = _stamp(occurred_at)
+        encoded = _encoded(dict(payload))
+        with self._connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            latest = connection.execute(
+                "SELECT fingerprint FROM building_decisions WHERE rec_id = ? ORDER BY seq DESC LIMIT 1",
+                (str(rec_id)[:128],),
+            ).fetchone()
+            if latest is not None and latest[0] == str(fingerprint)[:128]:
+                return False
+            connection.execute(
+                "INSERT INTO building_decisions (time, rec_id, domain, fingerprint, payload) VALUES (?, ?, ?, ?, ?)",
+                (stamp, str(rec_id)[:128], str(domain)[:64], str(fingerprint)[:128], encoded),
+            )
+            connection.execute(
+                "DELETE FROM building_decisions WHERE seq IN ("
+                "SELECT seq FROM building_decisions ORDER BY seq DESC LIMIT -1 OFFSET ?)",
+                (max(10, int(max_rows)),),
+            )
+            return True
+
+    def read_building_decisions(self, *, limit: int = 50, domain: str | None = None) -> list[dict[str, object]]:
+        """Read newest cross-domain decisions from SQLite."""
+        bounded = max(1, min(250, int(limit)))
+        with self._connect() as connection:
+            if domain:
+                rows = connection.execute(
+                    "SELECT time, rec_id, domain, fingerprint, payload FROM building_decisions "
+                    "WHERE domain = ? ORDER BY time DESC, seq DESC LIMIT ?",
+                    (str(domain)[:64], bounded),
+                )
+            else:
+                rows = connection.execute(
+                    "SELECT time, rec_id, domain, fingerprint, payload FROM building_decisions "
+                    "ORDER BY time DESC, seq DESC LIMIT ?",
+                    (bounded,),
+                )
+            out: list[dict[str, object]] = []
+            for occurred, rec_id, dom, fp, raw_payload in rows:
+                try:
+                    body = json.loads(raw_payload)
+                except ValueError:
+                    body = {}
+                out.append({
+                    **body,
+                    "at": occurred,
+                    "rec_id": rec_id,
+                    "domain": dom,
+                    "fingerprint": fp,
+                })
+            return out
+
+    def summarize_building_decisions(self) -> dict[str, object]:
+        """Return bounded summary counts by domain for diagnostics and overview."""
+        with self._connect() as connection:
+            total = connection.execute("SELECT COUNT(*) FROM building_decisions").fetchone()[0]
+            rows = connection.execute(
+                "SELECT domain, COUNT(*) FROM building_decisions GROUP BY domain ORDER BY COUNT(*) DESC"
+            ).fetchall()
+            return {
+                "total": int(total),
+                "by_domain": {str(d): int(c) for d, c in rows},
+                "max_rows": _BUILDING_DECISIONS_MAX_ROWS,
+                "retention_days": _BUILDING_DECISIONS_RETENTION.days,
+            }
+
+    def save_config_version(self, record: dict[str, object]) -> None:
+        """Persist or update a versioned canonical home model snapshot."""
+        with self._connect() as connection:
+            connection.execute(
+                "INSERT INTO config_versions "
+                "(version_id, parent_version_id, lifecycle_state, revision_hash, created_at, actor_id, payload, validation_errors) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?) "
+                "ON CONFLICT(version_id) DO UPDATE SET "
+                "lifecycle_state=excluded.lifecycle_state, revision_hash=excluded.revision_hash, "
+                "actor_id=excluded.actor_id, payload=excluded.payload, validation_errors=excluded.validation_errors",
+                (
+                    str(record["version_id"]),
+                    str(record["parent_version_id"]) if record.get("parent_version_id") else None,
+                    str(record["lifecycle_state"]),
+                    str(record["revision_hash"]),
+                    str(record["created_at"]),
+                    str(record["actor_id"]) if record.get("actor_id") else None,
+                    _encoded(dict(record.get("snapshot") or {})),
+                    json.dumps(list(record.get("validation_errors") or []), separators=(",", ":")),
+                ),
+            )
+
+    def list_config_versions(self, *, limit: int = 50) -> list[dict[str, object]]:
+        with self._connect() as connection:
+            rows = connection.execute(
+                "SELECT version_id, parent_version_id, lifecycle_state, revision_hash, created_at, actor_id, payload, validation_errors "
+                "FROM config_versions ORDER BY rowid DESC LIMIT ?",
+                (max(1, min(200, int(limit))),),
+            ).fetchall()
+        out: list[dict[str, object]] = []
+        for vid, pid, state, rhash, cat, actor, payload, errs in rows:
+            out.append({
+                "version_id": vid,
+                "parent_version_id": pid,
+                "lifecycle_state": state,
+                "revision_hash": rhash,
+                "created_at": cat,
+                "actor_id": actor,
+                "snapshot": json.loads(payload),
+                "validation_errors": json.loads(errs),
+            })
+        return out
+
+    def record_safety_audit(self, entry: dict[str, object]) -> None:
+        with self._connect() as connection:
+            connection.execute(
+                "INSERT INTO safety_audit_log (time, device_id, context, accepted, payload) VALUES (?, ?, ?, ?, ?)",
+                (
+                    str(entry.get("at") or _stamp(datetime.now(UTC))),
+                    str(entry.get("device_id") or "")[:128],
+                    str(entry.get("context") or "simulation")[:32],
+                    1 if entry.get("accepted") or entry.get("accepted_for_simulation") else 0,
+                    _encoded(dict(entry)),
+                ),
+            )
+
+    def read_safety_audit(self, *, limit: int = 50) -> list[dict[str, object]]:
+        with self._connect() as connection:
+            rows = connection.execute(
+                "SELECT payload FROM safety_audit_log ORDER BY seq DESC LIMIT ?",
+                (max(1, min(250, int(limit))),),
+            ).fetchall()
+        return [json.loads(p) for (p,) in rows]
+
+    def save_automation_rule(self, rule: dict[str, object]) -> None:
+        with self._connect() as connection:
+            connection.execute(
+                "INSERT INTO automation_rules (rule_id, version, name, enabled, updated_at, payload) "
+                "VALUES (?, ?, ?, ?, ?, ?) "
+                "ON CONFLICT(rule_id) DO UPDATE SET version=excluded.version, name=excluded.name, "
+                "enabled=excluded.enabled, updated_at=excluded.updated_at, payload=excluded.payload",
+                (
+                    str(rule["rule_id"]),
+                    int(rule.get("version", 1)),
+                    str(rule.get("name", rule["rule_id"]))[:120],
+                    1 if rule.get("enabled", False) else 0,
+                    str(rule.get("updated_at") or _stamp(datetime.now(UTC))),
+                    _encoded(dict(rule)),
+                ),
+            )
+
+    def list_automation_rules(self) -> list[dict[str, object]]:
+        with self._connect() as connection:
+            rows = connection.execute("SELECT payload FROM automation_rules ORDER BY updated_at DESC").fetchall()
+        return [json.loads(p) for (p,) in rows]
+
+    def upsert_notification(self, record: dict[str, object]) -> None:
+        with self._connect() as connection:
+            connection.execute(
+                "INSERT INTO notifications (notif_id, created_at, severity, category, read, acknowledged, payload) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?) "
+                "ON CONFLICT(notif_id) DO NOTHING",
+                (
+                    str(record["notif_id"]),
+                    str(record.get("created_at") or _stamp(datetime.now(UTC))),
+                    str(record.get("severity", "info"))[:16],
+                    str(record.get("category", "system_warning"))[:32],
+                    1 if record.get("read") else 0,
+                    1 if record.get("acknowledged") else 0,
+                    _encoded(dict(record)),
+                ),
+            )
+
+    def list_notifications(self, *, limit: int = 100) -> list[dict[str, object]]:
+        with self._connect() as connection:
+            rows = connection.execute(
+                "SELECT read, acknowledged, payload FROM notifications ORDER BY created_at DESC LIMIT ?",
+                (max(1, min(250, int(limit))),),
+            ).fetchall()
+        out = []
+        for read_flag, ack_flag, raw in rows:
+            item = json.loads(raw)
+            item["read"] = bool(read_flag)
+            item["acknowledged"] = bool(ack_flag)
+            out.append(item)
+        return out
+
+    def set_notification_flags(
+        self, notif_id: str | None = None, *, read: bool | None = None, acknowledged: bool | None = None,
+    ) -> int:
+        sets: list[str] = []
+        params: list[object] = []
+        if read is not None:
+            sets.append("read = ?")
+            params.append(1 if read else 0)
+        if acknowledged is not None:
+            sets.append("acknowledged = ?")
+            params.append(1 if acknowledged else 0)
+        if not sets:
+            return 0
+        with self._connect() as connection:
+            if notif_id is not None:
+                params.append(str(notif_id))
+                return connection.execute(
+                    f"UPDATE notifications SET {', '.join(sets)} WHERE notif_id = ?", params,
+                ).rowcount
+            return connection.execute(f"UPDATE notifications SET {', '.join(sets)}", params).rowcount
+
+    def check_integrity(self) -> dict[str, object]:
+        with self._connect() as connection:
+            ver = connection.execute("PRAGMA user_version").fetchone()[0]
+            res = connection.execute("PRAGMA integrity_check").fetchone()[0]
+            return {"schema_version": int(ver), "integrity_ok": res == "ok", "detail": str(res)}
+
+    def create_backup(self, destination: Path) -> Path:
+        """Create a new verified snapshot. Never overwrite a working recovery copy."""
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        destination.touch(mode=0o600, exist_ok=False)
+        try:
+            with self._connect() as src, closing(sqlite3.connect(destination, timeout=2)) as dst:
+                src.backup(dst)
+                if (dst.execute("PRAGMA user_version").fetchone() != (_SCHEMA_VERSION,)
+                        or dst.execute("PRAGMA integrity_check").fetchone() != ("ok",)):
+                    raise _IntegrityCheckFailed("Invalid SQLite snapshot")
+        except BaseException:
+            destination.unlink(missing_ok=True)
+            raise
+        return destination
+
+    def prune_building_decisions(self, *, now: datetime) -> int:
+        """Prune building decisions older than 90 days."""
+        with self._connect() as connection:
+            return self._prune_building_decisions(connection, as_utc(now))
+
+    @staticmethod
+    def _prune_building_decisions(connection: sqlite3.Connection, now: datetime) -> int:
+        return connection.execute(
+            "DELETE FROM building_decisions WHERE time < ?",
+            (_stamp(now - _BUILDING_DECISIONS_RETENTION),),
+        ).rowcount
+
     def prune(self, *, now: datetime) -> dict[str, int]:
         now = as_utc(now)
         retention = (
@@ -556,4 +888,18 @@ class OperationalStore:
                 for name, statement, age in retention
             }
             self._prune_advisory(connection, now)
+            self._prune_building_decisions(connection, now)
             return counts
+
+
+def quarantine_corrupt_database(path: Path) -> Path:
+    """Move a corrupt SQLite database and its WAL/SHM sidecars aside without deleting data."""
+    stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%S%fZ")
+    destination = path.with_name(f"{path.name}.corrupt-{stamp}.bak")
+    if path.exists():
+        path.replace(destination)
+    for suffix in ("-wal", "-shm"):
+        sidecar = path.with_name(path.name + suffix)
+        if sidecar.exists():
+            sidecar.replace(destination.with_name(destination.name + suffix))
+    return destination

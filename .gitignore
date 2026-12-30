@@ -1,11 +1,17 @@
-.venv*/
 .python/
 .uv-cache/
-.pytest_cache/
+.venv/
+.venv-*/
+.venv*/
 __pycache__/
 *.py[cod]
-.coverage
+.pytest_cache/
+node_modules/
 dist/
+build/
+kernel.errors.txt
+EffiHavex_AI_*_Review_Package.zip
+.coverage
 *.sqlite*
 *.db*
 .env
@@ -13,6 +19,5 @@ dist/
 *.pem
 *.key
 *.token
-kernel.errors.txt
 .storage/
 *.log

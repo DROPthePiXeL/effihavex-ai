@@ -1,0 +1,47 @@
+{
+  "schema_version": 1,
+  "measured_at": "2026-12-25T20:51:37.742840+00:00",
+  "host_disclaimer": "Measured on development workstation, NOT target Intel N100 hardware.",
+  "platform": "Windows-11-10.0.26300-SP0",
+  "python": "3.12.14",
+  "frontend_bundles": {
+    "initial_3_assets": {
+      "files": 3,
+      "raw_bytes": 264198,
+      "gzip_bytes": 62276
+    },
+    "lazy_3d_and_editor_chunks": {
+      "files": 4,
+      "raw_bytes": 37215,
+      "gzip_bytes": 13148
+    },
+    "all_panel_assets": {
+      "files": 30,
+      "raw_bytes": 521474,
+      "gzip_bytes": 152620
+    }
+  },
+  "backend_microbenchmarks": {
+    "cashflow_plus_monte_carlo_250": {
+      "latency_ms": 5.025,
+      "peak_mem_kib": 12.45
+    },
+    "backtest_fault_injection": {
+      "latency_ms": 0.004,
+      "peak_mem_kib": 0.24
+    },
+    "coordinate_actions_10": {
+      "latency_ms": 0.244,
+      "peak_mem_kib": 6.52
+    },
+    "extrude_2d_to_3d_6_rooms": {
+      "latency_ms": 0.448,
+      "peak_mem_kib": 7.85
+    },
+    "sqlite_v4_25_writes_integrity_backup": {
+      "latency_ms": 165.909,
+      "peak_mem_kib": 10.66,
+      "db_size_bytes": 122880
+    }
+  }
+}

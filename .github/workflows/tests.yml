@@ -16,9 +16,18 @@ jobs:
           python-version: "3.12"
           cache: pip
       - run: python -m pip install -r requirements-dev.txt
+      - run: python -B tools/fast_gate.py --source-only
       - run: python -m pytest -q
       - run: python tools/package_dev.py
       - run: python -m tools.check_packages
+  frontend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - run: node --preserve-symlinks-main --test tests/frontend/advisory-panel.test.mjs
   home-assistant:
     runs-on: ubuntu-latest
     steps:
@@ -29,6 +38,7 @@ jobs:
           cache: pip
           cache-dependency-path: requirements-ha.txt
       - run: python -m pip install -r requirements-ha.txt
+      - run: python -B tools/observer_native_gate.py --individual
       - run: python -m tools.check_app_manifest
       - run: python tools/package_dev.py
       - run: python -m tools.check_packages --home-assistant
@@ -53,4 +63,4 @@ jobs:
           cache: pip
           cache-dependency-path: requirements-optimizer.txt
       - run: python -m pip install -r requirements-optimizer.txt
-      - run: python -m pytest -q tests/test_optimization.py tests/test_optimization_s2.py tests/test_backtest.py
+      - run: python -m pytest -q tests/test_optimization.py tests/test_optimization_s2.py tests/test_joint_dispatch.py tests/test_load_schedule.py tests/test_thermal.py tests/test_validation_s2.py tests/test_backtest.py

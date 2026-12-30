@@ -1,0 +1,57 @@
+{
+  "schema_version": 1,
+  "staging_version": "0.11.0-alpha.9",
+  "measured_at": "2026-12-25T21:22:45.725461+00:00",
+  "host_disclaimer": "Measured on development workstation, NOT target Intel N100 hardware.",
+  "platform": "Windows-11-10.0.26300-SP0",
+  "python": "3.12.14",
+  "frontend_bundles": {
+    "initial_3_assets": {
+      "files": 3,
+      "raw_bytes": 265744,
+      "gzip_bytes": 62514
+    },
+    "lazy_3d_and_editor_chunks": {
+      "files": 6,
+      "raw_bytes": 94205,
+      "gzip_bytes": 29545
+    },
+    "alpha9_feature_chunks": {
+      "files": 6,
+      "raw_bytes": 32256,
+      "gzip_bytes": 12696
+    },
+    "all_panel_assets": {
+      "files": 35,
+      "raw_bytes": 612783,
+      "gzip_bytes": 180561
+    }
+  },
+  "backend_microbenchmarks": {
+    "cashflow_plus_monte_carlo_250": {
+      "latency_ms": 7.613,
+      "peak_mem_kib": 14.61
+    },
+    "backtest_fault_injection": {
+      "latency_ms": 0.003,
+      "peak_mem_kib": 0.24
+    },
+    "coordinate_actions_10_plus_pareto": {
+      "latency_ms": 1.117,
+      "peak_mem_kib": 11.74
+    },
+    "extrude_2d_to_3d_concave_2f_openings": {
+      "latency_ms": 0.599,
+      "peak_mem_kib": 7.25
+    },
+    "cross_domain_learning_48h": {
+      "latency_ms": 1.368,
+      "peak_mem_kib": 3.2
+    },
+    "sqlite_v4_25_decisions_10_notifications_integrity_backup": {
+      "latency_ms": 223.136,
+      "peak_mem_kib": 28.04,
+      "db_size_bytes": 135168
+    }
+  }
+}

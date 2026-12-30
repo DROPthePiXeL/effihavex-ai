@@ -10,6 +10,7 @@ from typing import Literal, TypedDict
 from .advisory_settings import AdvisorySettings
 from .ehx_core import Measurement, Polarity, QualityFlag, Unit
 from .ehx_core.engineering import DirectedMagnitudes, split_signed_flow
+from .ehx_core.meter_intelligence import compute_data_quality_score
 from .ehx_core.readiness import (
     GridPower, ReadinessCode, ReadinessReport, SignalRole, SplitGridPower,
     assess_advisory_readiness, assess_split_grid_power,
@@ -43,6 +44,11 @@ class _Issue(TypedDict):
     signal: SignalRole | None
 
 
+class _DataQualitySummary(TypedDict):
+    score: int
+    reasons: list[str]
+
+
 class MonitoringSnapshot(TypedDict):
     schema_version: Literal[1]
     status: Literal["ready", "partial", "unavailable"]
@@ -50,6 +56,7 @@ class MonitoringSnapshot(TypedDict):
     roles: dict[SignalRole, _RoleReading]
     grid: _GridReading | None
     issues: list[_Issue]
+    data_quality: _DataQualitySummary
 
 
 def measured_grid_power(
@@ -166,8 +173,22 @@ def monitoring_snapshot(
                 }
 
     ready = sum(role["status"] == "ready" for role in roles.values())
+    total_roles = max(1, len(roles))
+    configured_roles = sum(role["status"] != "not_configured" for role in roles.values())
+    stale_count = sum(role["status"] == "stale" for role in roles.values())
+    invalid_count = sum(role["status"] in {"invalid", "unavailable"} for role in roles.values())
+    unit_mismatch = any(issue["code"] == "unit_mismatch" for issue in issues)
+    coherence_ok = not any(issue["code"] in {ReadinessCode.INCOHERENT_MEASUREMENTS, "duplicate_source"} for issue in issues)
+    dq = compute_data_quality_score(
+        fresh_ratio=(total_roles - stale_count) / total_roles,
+        completeness_ratio=configured_roles / total_roles,
+        valid_ratio=(total_roles - invalid_count) / total_roles,
+        coherence_ok=coherence_ok,
+        unit_mismatch=unit_mismatch,
+    )
     return {
         "schema_version": 1, "status": "ready" if grid_reading is not None and ready == len(roles)
         else "partial" if ready else "unavailable",
         "grid_source_type": policy.grid_source_type, "roles": roles, "grid": grid_reading, "issues": issues,
+        "data_quality": {"score": dq.score, "reasons": list(dq.reasons)},
     }

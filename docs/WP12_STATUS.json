@@ -1,0 +1,27 @@
+{
+  "schema_version": 1,
+  "milestone": "WP12 — Runtime Integration, Intelligent Configuration and Product Maturity",
+  "updated_at": "2026-12-25",
+  "product_version": "0.11.0",
+  "engine_version": "0.4.6",
+  "api_version": 1,
+  "wire_schema_version": 1,
+  "staging_release": "dist/staging/0.11.0-alpha.5/",
+  "physical_control_supported": false,
+  "missing_design_mockups": ["Przegląd@2x.png", "Modele i zasoby@2x.png"],
+  "verified_results": {
+    "fast_gate_source_only": "PASS (196 Python files, 19 panel assets 119,894 B gz, module-registry-sync 33 views, safety-isolation-and-worker-api 39 passed / 226 subtests, frontend 20 pass / 0 fail; 4 optional NOT RUN: yaml, typescript, home-assistant, archives)",
+    "pytest_full_venv": "456 passed, 0 failed, 15 skipped, 251 subtests passed (70.46s)",
+    "pytest_wp12_and_wp8": "8 passed, 0 failed (0.36s)",
+    "pytest_local_assistant_ha_venv": "1 passed, 0 failed (1.16s; -p no:pytest_homeassistant)",
+    "wsl2_openssl_mtls": "10 passed, 0 failed (0.910s; tests/test_remote_worker.py)",
+    "frontend_node_tests": "20 passed, 0 failed, 0 skipped (59,934 B gz initial 3 assets)",
+    "chrome_headless_e2e": "PASS (desktop + 320 px mobile, tests/frontend/advisory-panel.browser.mjs) + 5 multi-viewport WP12 screenshots (1920x1080, 1440x900 light/dark/strategy, 1280x800, 768x1024 tablet)"
+  },
+  "environment_blockers": [
+    "Linux pytest-homeassistant harness (Windows lacks POSIX fcntl; 6 test_ha_*.py modules)",
+    "Docker/OCI image build & smoke test (amd64 & aarch64; Docker Desktop stopped)",
+    "Intel N100 4C/12GB 168-hour coexistence soak with Frigate",
+    "Physical hardware qualification"
+  ]
+}

@@ -1,6 +1,8 @@
 # Native panel design
 
-The administrator sidebar panel is available at `/effihavex-ai` in Home Assistant. It loads a JavaScript module and two CSS files from the integration itself. A shared content fingerprint versions those assets. [Home Assistant custom panel](https://www.home-assistant.io/integrations/panel_custom/).
+The administrator sidebar panel is available at `/effihavex-ai` in Home Assistant. It loads a zero-build native ESM module (`advisory-panel.js`), two CSS files (`tokens.css`, `panel.css`), and lazy feature modules (`charts.js`, `wizard.js`, `building-overview.js`, `relationships.js`, `resources.js`, `health-center.js`, `battery-health.js`, `meter-intelligence.js`, `thermal-intelligence.js`, `device-compatibility.js`, `what-if.js`, `learning.js`, `signatures.js`, `blocks.js`, `shadow.js`) via dynamic `import(assetUrl(...))`. `advisory_panel.py` dynamically discovers all `.js`/`.css` assets in `panel/` to prevent HTTP 404 errors on lazy routes. A shared content fingerprint versions all assets, keeping initial 3 assets gzipped well under the 300 KB budget (~59 KB gz; all 18 assets ~107 KB gz). [Home Assistant custom panel](https://www.home-assistant.io/integrations/panel_custom/).
+
+All 5 navigation groups and 33 routes are documented in [Navigation](NAVIGATION.md), separating operational, experimental, and planned views. Every view enforces XSS-safe DOM rendering (`textContent`), `signal.aborted` race guards, Warm Sand & Indigo themes (light, HA, dark, high contrast), and PL/EN key parity. `battery_fields` includes both `charge_efficiency` and `discharge_efficiency`. Forecasts retain `.forecast-plot` alongside an appended inline SVG P10–P90 uncertainty band (`charts.js`).
 
 Warm Sand & Indigo styles and theme switching are scoped to the panel. Desktop uses a navigation rail, narrower tablet widths use icon buttons with accessible labels and mobile uses a sticky bottom navigation. The layout stacks settings, cards and audit entries on narrow screens.
 
@@ -18,8 +20,14 @@ The quote identifies the active window and the next change in its configured tim
 
 See [Navigation](NAVIGATION.md), [Accessibility](ACCESSIBILITY.md) and [brand tokens](../branding/tokens.json).
 
-## Panel screenshot
+## Panel screenshots
 
-[Polish Optimize view](screenshots/advisory-panel-pl.png) shows the
-running panel with generated readings, a recommendation and a manual
-outcome from the local browser fixture.
+Reference mockups `Przegląd@2x.png` and `Modele i zasoby@2x.png` were absent from the repository and prompt attachments (recorded in [MISSING.md](../spec/MISSING.md)). Visual implementation follows [brand tokens](../branding/tokens.json) and [SPECIFICATION_UPDATE_003.md](../spec/SPECIFICATION_UPDATE_003.md) Section 8.
+
+- [Polish Overview (WP10 multi-utility)](screenshots/wp10-overview-pl.png)
+- [Digital Twin & Relationship Graph](screenshots/wp10-relationships-pl.png)
+- [Resources & Compute gauges](screenshots/wp10-resources-pl.png)
+- [6-Stage Building Setup Wizard](screenshots/wp10-wizard-pl.png)
+- [Dark theme Overview](screenshots/wp10-dark-pl.png)
+- [Mobile layout capture](screenshots/wp10-mobile-pl.png) (note: Windows Chrome minimum `--window-size` clips outer edges at 390px; automated 320px iframe `scrollWidth <= innerWidth` passed)
+- [Legacy Polish Optimize view](screenshots/advisory-panel-pl.png)

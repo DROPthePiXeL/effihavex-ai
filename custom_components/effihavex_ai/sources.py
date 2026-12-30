@@ -145,7 +145,8 @@ class Acquisition:
     @property
     def monitoring(self) -> bool:
         """Report whether the active mode permits configured telemetry capture."""
-        return bool(self._runtime.settings.sources) and self._runtime.modes.mode is OperatingMode.MONITOR
+        return (bool(self._runtime.settings.sources) and self._runtime.modes.mode is OperatingMode.MONITOR
+                and not self._runtime.observer.paused)
 
     @property
     def status(self) -> str:
@@ -157,6 +158,8 @@ class Acquisition:
     @callback
     def start(self) -> None:
         """Schedule telemetry for selected sources and expiry for existing data."""
+        if self._runtime.modes.mode is OperatingMode.MONITOR and not self._runtime.settings.sources:
+            return
         interval = ACQUISITION_INTERVAL if self._runtime.settings.sources else RETENTION_INTERVAL
         self._entry.async_on_unload(async_track_time_interval(
             self._hass, self.schedule, interval, cancel_on_shutdown=True,
@@ -165,7 +168,9 @@ class Acquisition:
     @callback
     def schedule(self, now: datetime) -> None:
         """Start no more than one bounded storage job at a time."""
-        if self._running or self._runtime.closed:
+        if self._running or self._runtime.closed or self._runtime.observer.paused:
+            return
+        if self._runtime.modes.mode is OperatingMode.MONITOR and not self._runtime.settings.sources:
             return
         prune = self._next_prune is None or now >= self._next_prune
         if not self.monitoring and not prune:
@@ -174,8 +179,10 @@ class Acquisition:
         self._entry.async_create_task(self._hass, self._cycle(now, prune), "effihavex storage")
 
     async def _cycle(self, now: datetime, prune: bool) -> None:
-        capture = self.monitoring
         try:
+            if self._runtime.closed or self._runtime.observer.paused:
+                return
+            capture = self.monitoring
             samples = self._read_snapshot(now) if capture else None
             await self._hass.async_add_executor_job(_update_store, self.path, samples, now if prune else None)
         except (OSError, sqlite3.Error, ValueError):

@@ -14,6 +14,7 @@ from custom_components.effihavex_ai.ehx_core.compute_capability import (
     ComputeCapabilityReport,
     HardwareClass,
     _cgroup_capacity,
+    _classify_gpu_kind,
     detect_compute_capabilities,
 )
 from custom_components.effihavex_ai.ehx_core.temporal import TimeInterval
@@ -224,3 +225,11 @@ def test_host_snapshot_and_failed_optional_probe(tmp_path):
     recovered = detect_compute_capabilities(tmp_path / "unavailable", accelerator_probe=failed_probe)
     assert recovered.storage_total_bytes is None
     assert recovered.accelerators == ()
+
+
+def test_gpu_kind_classification():
+    assert _classify_gpu_kind("Intel", "Intel(R) UHD Graphics") is AcceleratorKind.INTEGRATED_GPU
+    assert _classify_gpu_kind("Intel", "Intel Arc A380") is AcceleratorKind.DISCRETE_GPU
+    assert _classify_gpu_kind("NVIDIA", "GeForce RTX 4070") is AcceleratorKind.DISCRETE_GPU
+    assert _classify_gpu_kind("AMD", "Radeon Graphics") is AcceleratorKind.INTEGRATED_GPU
+    assert _classify_gpu_kind("Other", "Unknown Accelerator") is AcceleratorKind.UNKNOWN_GPU

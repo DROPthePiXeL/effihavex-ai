@@ -3,7 +3,16 @@
     "step": {
       "user": {
         "title": "Set up EffiHavex AI",
-        "description": "Start in Monitor mode or choose Simulation to explore a virtual load. Simulation time advances only when you press the advance button.",
+        "description": "For the L0 trial select Monitor. Then bind one meter or temperature sensor in the EffiHavex AI panel. The remote worker is disconnected. The simulation step does not affect monitoring.",
+        "data": {
+          "operating_mode": "Operating mode",
+          "resource_profile": "Resource profile",
+          "simulation_step_minutes": "Simulation step (minutes)"
+        }
+      },
+      "reconfigure": {
+        "title": "Reconfigure EffiHavex AI",
+        "description": "Update operating mode, resource profile and simulation step without removing saved data.",
         "data": {
           "operating_mode": "Operating mode",
           "resource_profile": "Resource profile",
@@ -18,19 +27,41 @@
     "step": {
       "init": {
         "title": "EffiHavex AI settings",
-        "description": "Saving reloads the integration and restarts the virtual scenario. Monitor mode records only the sources you select. EffiHavex checks for local samples older than seven days every hour while the integration is loaded.",
+        "description": "Saving reloads this entry. Keep Monitor for the L0 trial. Choose your first binding and history in the EffiHavex AI panel. Additional local sampling sources below are optional.",
         "data": {
           "operating_mode": "Operating mode",
           "resource_profile": "Resource profile",
           "simulation_step_minutes": "Simulation step (minutes)",
-          "monitor_sources": "Read-only monitor sources"
+          "monitor_sources": "Read-only monitor sources",
+          "worker_trial": "Configure one-time worker trials in Monitor",
+          "worker_url": "Optional Tier B worker URL (loopback HTTP or private HTTPS)",
+          "worker_token": "Optional Tier B worker bearer token",
+          "worker_tls_ca": "Optional mTLS CA file path",
+          "worker_tls_cert": "Optional mTLS client certificate path",
+          "worker_tls_key": "Optional mTLS client key path"
         },
         "data_description": {
+          "worker_trial": "Continue to connection settings. Uncheck to remove the trial credentials. Jobs require confirmation in the panel.",
           "monitor_sources": "Choose up to 16 sensors. Each suggestion shows the capability, canonical unit and confidence based on the device class and unit. Electrical flow direction is unconfirmed."
+        }
+      },
+      "worker_trial": {
+        "title": "Worker for L0 trials",
+        "description": "For a PC on your LAN, use HTTPS with a private IPv4 address and port and three absolute paths on Home Assistant. HTTP is loopback-only. Saving makes no connection.",
+        "data": {
+          "worker_url": "Worker URL",
+          "worker_token": "Worker token from worker.token",
+          "worker_tls_ca": "Path to ca.pem",
+          "worker_tls_cert": "Path to client.pem",
+          "worker_tls_key": "Path to client.key"
+        },
+        "data_description": {
+          "worker_token": "Enter the token on first setup and after changing the URL or paths. Leave blank to keep it if settings are unchanged."
         }
       }
     },
     "error": {
+      "invalid_worker_trial": "Check the worker URL, token and three distinct mTLS file paths for HTTPS.",
       "invalid_settings": "Check the settings and enter a whole number of minutes.",
       "too_many_sources": "Select at most 16 monitor sources.",
       "source_changed": "A selected sensor is no longer available as a monitor source."
@@ -38,7 +69,7 @@
   },
   "selector": {
     "operating_mode": {"options": {"monitor": "Monitor", "advisory": "Advisory", "simulation": "Simulation", "disabled": "Disabled"}},
-    "resource_profile": {"options": {"ultra_low": "Ultra Low", "low": "Low", "balanced": "Balanced", "performance": "Performance", "extended": "Extended"}}
+    "resource_profile": {"options": {"ultra_low": "Ultra Low", "low": "Low", "balanced": "Balanced", "performance": "Performance", "extended": "Extended", "adaptive": "Adaptive"}}
   },
   "device": {"virtual_load": {"name": "EffiHavex virtual load"}},
   "entity": {
@@ -58,7 +89,7 @@
       },
       "resource_profile": {
         "name": "Resource profile",
-        "state": {"ultra_low": "Ultra Low", "low": "Low", "balanced": "Balanced", "performance": "Performance", "extended": "Extended"}
+        "state": {"ultra_low": "Ultra Low", "low": "Low", "balanced": "Balanced", "performance": "Performance", "extended": "Extended", "adaptive": "Adaptive"}
       }
     },
     "number": {"simulation_step_minutes": {"name": "Simulation step"}},

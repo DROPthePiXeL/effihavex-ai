@@ -1,0 +1,104 @@
+{
+  "created_utc": "2026-12-26T17:22:06.198Z",
+  "scope": "S2, niezależny test opcjonalnego workera w środowisku deweloperskim. Bez danych HA, bez połączeń z urządzeniami.",
+  "host": {
+    "os": "Windows 11 10.0.26300 SP0 AMD64",
+    "cpu": "13th Gen Intel Core i9-13980HX",
+    "python": "3.12.14",
+    "n100": false
+  },
+  "target": {
+    "slots": 192,
+    "minutes_per_slot": 15,
+    "solver_deadline_s": 10,
+    "maximum_mip_gap": 0.01,
+    "allowed_violations": 0
+  },
+  "original": {
+    "command": "./.venv/Scripts/python.exe -B -m tools.benchmark_s2 --repeats 3 --deadline 10 --accepted-gap 0.01",
+    "sha256_benchmark_s2_py": "d76e731e83cc9e90cd837f5ddae34ccdff1fabcfed92a9f4bddf5b4c843b76f2",
+    "start_utc": "2026-12-26T17:20:44.081Z",
+    "exit_code": 1,
+    "summary": "S2 returned limit_reached, MIP gap 0.04872299820936664, violations ()",
+    "status": "FAIL",
+    "stage": "warmup",
+    "requested_repeats": 3,
+    "completed_repeats": 0,
+    "schedule_checked": false,
+    "reason": "Limit 10 s przed domknięciem luki do 1%. Solver odrzucił plan podczas rozgrzewki. Pusta lista naruszeń w tym wyniku nie dowodzi przeprowadzenia walidacji."
+  },
+  "diagnostics": {
+    "command": "./.venv/Scripts/python.exe -B -m tools.diagnose_observer_s2",
+    "exit_code": 0,
+    "method": "Oddzielne trzy uruchomienia identycznej formulacji bez zmian ograniczeń. Adapter SciPy w procesie diagnostycznym rejestruje surowy wynik HiGHS przed odrzuceniem. validate_s2_schedule sprawdza każdą propozycję niezależnie od progu. Brak zapisu harmonogramu.",
+    "warning": "SciPy przekazało opcje random_seed i threads bezpośrednio do HiGHS.",
+    "scipy": "1.18.0",
+    "highs": "1.12.0",
+    "runs": [
+      {
+        "start_utc": "2026-12-26T17:21:17.693514+00:00",
+        "slots": 192,
+        "fixed_charge_pln_excluded_from_solver_objective": 1.25,
+        "seconds": 10.01026670000283,
+        "scipy_status": 1,
+        "limit_hit": true,
+        "solver_message": "Time limit reached. (HiGHS Status 13: Time limit reached)",
+        "incumbent_pln": 3.1048548082983998,
+        "lower_bound_pln": 2.95394428517872,
+        "mip_gap": 0.04860469569022631,
+        "nodes": 52,
+        "violations": 0,
+        "checked_slots": 192
+      },
+      {
+        "start_utc": "2026-12-26T17:21:27.728033+00:00",
+        "slots": 192,
+        "fixed_charge_pln_excluded_from_solver_objective": 1.25,
+        "seconds": 10.009158999979263,
+        "scipy_status": 1,
+        "limit_hit": true,
+        "solver_message": "Time limit reached. (HiGHS Status 13: Time limit reached)",
+        "incumbent_pln": 3.1048548082983998,
+        "lower_bound_pln": 2.951190544623787,
+        "mip_gap": 0.049491610127440314,
+        "nodes": 42,
+        "violations": 0,
+        "checked_slots": 192
+      },
+      {
+        "start_utc": "2026-12-26T17:21:37.750207+00:00",
+        "slots": 192,
+        "fixed_charge_pln_excluded_from_solver_objective": 1.25,
+        "seconds": 10.009522800013656,
+        "scipy_status": 1,
+        "limit_hit": true,
+        "solver_message": "Time limit reached. (HiGHS Status 13: Time limit reached)",
+        "incumbent_pln": 3.1048548082983998,
+        "lower_bound_pln": 2.9535769730333334,
+        "mip_gap": 0.04872299820936664,
+        "nodes": 43,
+        "violations": 0,
+        "checked_slots": 192
+      }
+    ],
+    "interpretation": "Trzy razy osiągnięto limit czasu. Luka 4,86–4,95% między rozwiązaniem a ograniczeniem dolnym przekracza 1% mimo zera naruszeń. Wartości funkcji celu bez stałej opłaty 1,25 PLN. Luka nie jest pomiarem utraconych oszczędności."
+  },
+  "worker": {
+    "commands": [
+      {
+        "command": "docker --host npipe:////./pipe/docker_engine version --format '{{.Server.Version}}'",
+        "exit_code": 1,
+        "result": "Lokalny potok nie istnieje."
+      },
+      {
+        "command": "docker --host npipe:////./pipe/dockerDesktopLinuxEngine version --format '{{.Server.Version}}'",
+        "exit_code": 1,
+        "result": "Lokalny potok nie istnieje."
+      }
+    ],
+    "build": "NOT RUN",
+    "emulated_smoke": "NOT RUN",
+    "physical_architecture": "NOT RUN",
+    "reason": "Brak dostępnego lokalnego demona Docker. Nie uruchamiano usług ani nie pobierano zależności."
+  }
+}

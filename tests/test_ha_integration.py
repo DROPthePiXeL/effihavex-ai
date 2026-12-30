@@ -188,6 +188,8 @@ async def test_hardware_recommendation_allows_low_override_and_local_simulation(
 
 
 async def test_native_entities_execute_only_virtual_commands_and_lifecycle(hass: HomeAssistant, settings) -> None:
+    # The monitor exposes diagnostic binary sensors only. Exercise the legacy virtual UI separately.
+    settings = {**settings, CONF_OPERATING_MODE: "advisory"}
     entry = MockConfigEntry(domain=DOMAIN, data=settings, minor_version=CONFIG_MINOR_VERSION)
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
@@ -215,7 +217,7 @@ async def test_native_entities_execute_only_virtual_commands_and_lifecycle(hass:
         await hass.services.async_call(
             "select", "select_option", {"entity_id": mode, "option": "autonomous_control"}, blocking=True
         )
-    assert hass.states.get(mode).state == "monitor"
+    assert hass.states.get(mode).state == "advisory"
     await hass.services.async_call("switch", "turn_on", {"entity_id": switch}, blocking=True)
     with pytest.raises(HomeAssistantError) as error:
         await VirtualLoadSwitch(entry).async_turn_on()
@@ -283,7 +285,7 @@ async def test_options_reload_and_migration_preserves_data(hass: HomeAssistant, 
 async def test_invalid_stored_mode_fails_closed(hass: HomeAssistant, settings) -> None:
     entry = MockConfigEntry(
         domain=DOMAIN,
-        data={**settings, CONF_OPERATING_MODE: "autonomous_control"},
+        data={**settings, CONF_OPERATING_MODE: "unsupported_future_mode"},
         minor_version=CONFIG_MINOR_VERSION,
     )
     entry.add_to_hass(hass)
@@ -311,6 +313,7 @@ async def test_live_advisory_uses_current_state_and_keeps_user_report_local(
         "roles": {"grid_power": {"status": "not_configured", "value": None, "unit": "kW",
                                   "observed_at": None, "valid_until": None}},
         "issues": [{"code": "configuration_required", "signal": "grid_power"}],
+        "data_quality": {"score": 75, "reasons": ["missing_samples"]},
     }
 
     with patch.object(type(hass.services), "async_call", autospec=True, wraps=type(hass.services).async_call) as call:
@@ -347,6 +350,7 @@ async def test_live_advisory_uses_current_state_and_keeps_user_report_local(
 async def test_advisory_permissions_preview_staleness_and_persisted_stop(
     hass: HomeAssistant, settings, hass_ws_client, hass_read_only_access_token,
 ) -> None:
+    settings = {**settings, CONF_OPERATING_MODE: "advisory"}
     entry = MockConfigEntry(domain=DOMAIN, data=settings, minor_version=CONFIG_MINOR_VERSION)
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
@@ -598,7 +602,7 @@ async def test_live_monitoring_is_bounded_and_independent_of_advisory_or_recorde
     assert not dashboard["settings"]["enabled"] and dashboard["recommendation"] is None
     assert dashboard["readiness"]["status"] == "blocked"
     monitor = dashboard["monitoring"]
-    assert monitor.keys() == {"schema_version", "status", "grid_source_type", "roles", "grid", "issues"}
+    assert monitor.keys() == {"schema_version", "status", "grid_source_type", "roles", "grid", "issues", "data_quality"}
     assert monitor["schema_version"] == 1 and monitor["status"] == "ready" and monitor["issues"] == []
     assert monitor["grid_source_type"] == "split"
     assert monitor["roles"].keys() == {"grid_import", "grid_export", "battery_power", "soc"}
@@ -702,7 +706,8 @@ async def test_power_forecast_access_revision_and_recorder_fallback(
         hass.states.async_set(entity_id, "0", {"unit_of_measurement": unit})
     hass.states.async_set("sensor.old", "1", {"unit_of_measurement": "W", "restored": True})
     dashboard = (await _forecast_call(admin, "dashboard"))["result"]
-    assert dashboard["settings"] == {"pv_entity_id": "", "base_load_entity_id": ""}
+    assert dashboard["settings"] == {"pv_entity_id": "", "base_load_entity_id": "",
+                                     "weather_entity_id": "", "irradiance_entity_id": ""}
     ids = {option["entity_id"] for option in dashboard["sources"]}
     assert {"sensor.pv", "sensor.load"} <= ids
     assert not ids.intersection({"sensor.energy", "sensor.utility", "sensor.old"})
@@ -726,14 +731,14 @@ async def test_power_forecast_access_revision_and_recorder_fallback(
     saved = await _forecast_call(admin, "configure", configuration_revision=revision, settings=mapping)
     assert saved["success"], saved
     current = saved["result"]["configuration_revision"]
-    assert current != revision and entry.options[CONF_FORECASTS]["settings"] == mapping
+    assert current != revision and entry.options[CONF_FORECASTS]["settings"] == {**dashboard["settings"], **mapping}
     for command, args in (("generate", {}), ("configure", {"settings": mapping})):
         stale = await _forecast_call(admin, command, configuration_revision=revision, **args)
         assert stale["error"]["code"] == "stale_configuration"
     assert await hass.config_entries.async_reload(entry.entry_id)
     await hass.async_block_till_done()
     reloaded = (await _forecast_call(admin, "dashboard"))["result"]
-    assert reloaded["settings"] == mapping and reloaded["configuration_revision"] == current
+    assert reloaded["settings"] == {**dashboard["settings"], **mapping} and reloaded["configuration_revision"] == current
     result = await _forecast_call(admin, "generate", configuration_revision=current)
     assert result["success"], result
     assert [item["status"] for item in result["result"]["targets"]] == ["recorder_unavailable", "not_configured"]
@@ -780,7 +785,7 @@ async def test_power_forecast_rejects_overlapping_requests_and_changed_sensor(
         finally:
             resume.set()
         assert (await pending)["error"]["code"] == "stale_configuration"
-    assert entry.options[CONF_FORECASTS]["settings"] == mapping
+    assert entry.options[CONF_FORECASTS]["settings"] == {**dashboard["settings"], **mapping}
     assert (await _forecast_call(client, "generate", configuration_revision=revision))["success"]
 
 
@@ -829,7 +834,7 @@ async def test_power_forecast_hourly_medians_gaps_and_published_vintages(
     assert len(pv["points"]) == len(load["points"]) == 24
     assert pv["points"][0] == {
         "start": first.isoformat(), "end": (first + timedelta(hours=1)).isoformat(),
-        "kw": 0.5, "sample_count": 3, "method": "daily_profile",
+        "kw": 0.5, "sample_count": 3, "method": "daily_profile", "p10": 0.34, "p90": 0.66,
     }
     assert pv["points"][1]["kw"] == 0
     assert all(point["kw"] is None and point["method"] is None for point in pv["points"][2:])
@@ -1242,7 +1247,7 @@ async def test_development_diagnostics_has_all_engine_records_and_no_sensor_data
         f"EHX-{number}" for number in range(201, 217)
     }
     views = {view["id"]: view for view in result["views"]}
-    assert views["diagnostics"]["available"] and not views["device-signatures"]["available"]
+    assert views["diagnostics"]["available"] and views["update-manager"]["available"]
     assert result["worker"]["status"] == "not_configured"
     encoded = json.dumps(result)
     assert "private_fixture" not in encoded and "fixture-sensitive-value" not in encoded
@@ -1464,8 +1469,8 @@ async def test_opt_in_discovery_and_local_monitor_acquisition(hass: HomeAssistan
     }
     assert source.entity_id not in str(diagnostics) and source.id not in str(diagnostics)
 
-    mode = _entity_id(hass, entry, "select", CONF_OPERATING_MODE)
-    await hass.services.async_call("select", "select_option", {"entity_id": mode, "option": "simulation"}, blocking=True)
+    assert er.async_get(hass).async_get_entity_id("select", DOMAIN, f"{entry.entry_id}:{CONF_OPERATING_MODE}") is None
+    entry.runtime_data.observer.paused = True
     acquisition.schedule(datetime.now(UTC))
     await hass.async_block_till_done()
     assert await hass.async_add_executor_job(store.read_measurements, source.id, interval) == measurements

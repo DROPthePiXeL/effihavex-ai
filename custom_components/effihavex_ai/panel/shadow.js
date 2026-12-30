@@ -14,6 +14,7 @@ export async function mount({ root, lang, call, zone, signal, dashboard }) {
     return node;
   }
   const first = await call("shadow/dashboard");
+  if (signal?.aborted) return;
   root.replaceChildren();
   const top = add(root, "section", "", "card compact");
   add(top, "h2", t("Porównaj plan z pomiarem", "Compare a plan with metered operation"));
@@ -58,8 +59,10 @@ export async function mount({ root, lang, call, zone, signal, dashboard }) {
     notice.textContent = t("Odczyt danych…", "Reading data…");
     try {
       const result = await call("shadow/" + action, fields);
+      if (signal?.aborted) return;
       draw(result);
     } catch (error) {
+      if (signal?.aborted) return;
       notice.textContent = messages[error.code] || t("Dane niedostępne. Odśwież widok.", "Unavailable. Refresh the view.");
       if (error.code !== "stopped") buttons.forEach(b => b.disabled = false);
     } finally { busy = false; }
@@ -115,4 +118,86 @@ export async function mount({ root, lang, call, zone, signal, dashboard }) {
     }
   }
   draw(first);
+
+  // Observer trial. The effective level is fixed on the server.
+  const autoCard = add(root, "section", "", "card compact");
+  autoCard.id = "autonomy-dry-run";
+  add(autoCard, "h3", t("Obserwacja L0 i test na sucho", "L0 observation and dry run"));
+  add(autoCard, "p", t(
+    "Próba L0 pozwala wyłącznie na odczyt. Walidacja nie wysyła poleceń do urządzeń.",
+    "The L0 trial is read-only. Validation sends no device commands.",
+  ), "muted");
+  const autoGrid = add(autoCard, "div", "", "feature-grid");
+  const autoSel = add(add(autoGrid, "label", t("Poziom autonomii", "Autonomy level")), "select");
+  autoSel.id = "autonomy-level";
+  for (const [val, lbl, dis] of [
+    ["l0_monitoring", t("L0 · Tylko monitoring", "L0 · Monitor only"), false],
+    ["l1_advisory", t("L1 · Doradztwo", "L1 · Advisory"), true],
+    ["l2_approval_required", t("L2 · Wymaga zatwierdzenia", "L2 · Approval required"), true],
+    ["l3_automatic_locked", t("L3 · Automatyczne (zablokowane)", "L3 · Automatic (locked)"), true],
+  ]) {
+    const opt = new Option(lbl, val);
+    opt.disabled = dis;
+    autoSel.add(opt);
+  }
+  autoSel.value = "l0_monitoring";
+  autoSel.disabled = true;
+  const autoMsg = add(autoCard, "p", "", "muted");
+  autoMsg.setAttribute("role", "status");
+  const dryDev = add(add(autoGrid, "label", t("ID urządzenia", "Device ID")), "input");
+  dryDev.placeholder = "device_1";
+  const dryAct = add(add(autoGrid, "label", t("Akcja testowa", "Test action")), "input");
+  dryAct.value = "set_power";
+  const dryBtn = add(autoGrid, "button", t("Sprawdź dry-run", "Run dry-run"), "primary");
+  dryBtn.type = "button";
+  dryBtn.onclick = async () => {
+    try {
+      const res = await call("building/dry_run", {
+        proposal: { device_id: dryDev.value || "unconfigured", action: dryAct.value || "noop", autonomy_requested: autoSel.value },
+      });
+      if (signal?.aborted) return;
+      autoMsg.textContent = res.accepted_for_simulation
+        ? t("Zaakceptowano WYŁĄCZNIE dla symulacji (physical_execution_allowed=false).", "Accepted for SIMULATION ONLY (physical_execution_allowed=false).")
+        : t(`Odrzucono: ${(res.rejection_reasons || []).join(", ")}`, `Rejected: ${(res.rejection_reasons || []).join(", ")}`);
+    } catch {
+      autoMsg.textContent = t("Walidator dry-run jest chwilowo niedostępny.", "Dry-run validator temporarily unavailable.");
+    }
+  };
+
+  // WP13 SafeControlGateway (simulation-only emergency stop & manual override).
+  const gwCard = add(root, "section", "", "card compact");
+  gwCard.id = "safe-control-gateway";
+  add(gwCard, "h3", t("Bramka bezpiecznego sterowania (tylko symulacja)", "Safe Control Gateway (simulation only)"));
+  add(gwCard, "p", t(
+    "Architektura uprawnień, limitów, blokady ręcznej i wyłącznika awaryjnego. Sterowanie fizyczne pozostaje zablokowane.",
+    "Permissions, limits, manual override, and software emergency stop architecture. Physical actuation remains locked.",
+  ), "muted");
+  const gwRow = add(gwCard, "div", "", "ehx-chip-row");
+  const gwStatus = add(gwCard, "p", "", "muted");
+  gwStatus.setAttribute("role", "status");
+  const gwCall = async (payload) => {
+    try {
+      const res = await call("building/simulate_control", { payload });
+      if (signal?.aborted) return;
+      const gw = res.gateway || res;
+      gwStatus.textContent = t(
+        `Stop awaryjny: ${gw.emergency_stop_active ? "AKTYWNY" : "nieaktywny"} · Zdarzenia audytu: ${gw.audit_count ?? 0} · Sterowanie fizyczne: WYŁĄCZONE`,
+        `Emergency stop: ${gw.emergency_stop_active ? "ACTIVE" : "inactive"} · Audit events: ${gw.audit_count ?? 0} · Physical control: DISABLED`,
+      );
+    } catch {
+      gwStatus.textContent = t("Bramka symulacyjna niedostępna.", "Simulation gateway unavailable.");
+    }
+  };
+  const eStopBtn = add(gwRow, "button", t("Aktywuj STOP awaryjny", "Trigger Emergency Stop"));
+  eStopBtn.type = "button";
+  eStopBtn.onclick = () => gwCall({ op: "emergency_stop", reason: "operator_test" });
+  const resetBtn = add(gwRow, "button", t("Resetuj STOP awaryjny", "Reset Emergency Stop"));
+  resetBtn.type = "button";
+  resetBtn.onclick = () => gwCall({ op: "reset_emergency_stop", actor_id: "admin" });
+  const ovBtn = add(gwRow, "button", t("Przełącz blokadę ręczną", "Toggle manual override"));
+  ovBtn.type = "button";
+  ovBtn.onclick = () => gwCall({ op: "manual_override", device_id: dryDev.value || "unconfigured", active: true });
+  const simCmdBtn = add(gwRow, "button", t("Testuj wirtualne polecenie", "Test virtual command"), "primary");
+  simCmdBtn.type = "button";
+  simCmdBtn.onclick = () => gwCall({ op: "execute", device_id: dryDev.value || "unconfigured", action: dryAct.value || "noop", target_value: 1 });
 }

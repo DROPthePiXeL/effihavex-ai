@@ -160,3 +160,46 @@ def compile_tariff_forecast(
         else ForecastBlocker.NO_MANUAL_RATES
     )
     return TariffForecast(interval, as_of, published_at, revision, profile.id, profile.currency, tuple(windows), blocker)
+
+
+def compile_dynamic_tariff_forecast(
+    *,
+    profile_id: str,
+    currency: str,
+    revision: str,
+    published_at: datetime,
+    as_of: datetime,
+    windows: tuple[tuple[TimeInterval, Decimal | None, Decimal | None], ...],
+) -> TariffForecast:
+    """Compile verified timestamped dynamic market prices (e.g. RCE/day-ahead) causally."""
+    as_of = as_utc(as_of)
+    published = as_utc(published_at)
+    if not windows or len(windows) > _MAX_WINDOWS:
+        raise ValueError("dynamic tariff forecast requires 1 to 256 price windows")
+    horizon = TimeInterval(windows[0][0].start, windows[-1][0].end)
+    if horizon.duration > MAX_TARIFF_FORECAST:
+        raise ValueError("dynamic tariff forecast cannot exceed 48 hours")
+    if published > as_of:
+        return TariffForecast(
+            horizon, as_of, published, revision, profile_id, currency, (), ForecastBlocker.PUBLICATION_IN_FUTURE,
+        )
+    compiled: list[ForecastPriceWindow] = []
+    expected_start = windows[0][0].start
+    for interval, import_rate, export_rate in windows:
+        if interval.start != expected_start:
+            raise ValueError("dynamic tariff windows must be contiguous")
+        compiled.append(ForecastPriceWindow(
+            interval,
+            import_rate,
+            export_rate,
+            None if import_rate is not None else ForecastRateGap.PRICE_UNCONFIGURED,
+            None if export_rate is not None else ForecastRateGap.PRICE_UNCONFIGURED,
+            "dynamic_schedule",
+            "Verified dynamic schedule",
+        ))
+        expected_start = interval.end
+    blocker = (
+        None if any(w.import_rate is not None or w.export_rate is not None for w in compiled)
+        else ForecastBlocker.NO_MANUAL_RATES
+    )
+    return TariffForecast(horizon, as_of, published, revision, profile_id, currency, tuple(compiled), blocker)

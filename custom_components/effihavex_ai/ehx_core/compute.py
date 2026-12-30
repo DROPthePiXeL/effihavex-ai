@@ -34,6 +34,7 @@ class DatasetFeature(StrEnum):
     WIND_POWER_KW = "wind_power_kw"
     OUTDOOR_TEMPERATURE_C = "outdoor_temperature_c"
     GENERATED_ENERGY_KWH = "generated_energy_kwh"
+    DAILY_IMPORT_KWH = "daily_import_kwh"
     IMPORT_PRICE = "import_price"
     EXPORT_PRICE = "export_price"
 

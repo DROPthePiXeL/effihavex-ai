@@ -1,0 +1,40 @@
+{
+  "schema_version": 1,
+  "milestone": "WP11 — Major Architecture, Automatic Discovery, Configuration & UI Improvement Programme",
+  "updated_at": "2026-12-25",
+  "product_version": "0.11.0",
+  "engine_version": "0.4.6",
+  "api_version": 1,
+  "wire_schema_version": 1,
+  "staging_release": "dist/staging/0.11.0-alpha.4/",
+  "physical_control_supported": false,
+  "missing_external_attachments": [
+    "Owner deployed Home Assistant screenshots cited in prompt",
+    "Przegląd@2x.png",
+    "Modele i zasoby@2x.png"
+  ],
+  "verified_results": {
+    "fast_gate_source_only": "PASS (194 Python files, 19 panel assets 116,458 B gz, module-registry-sync 33 views, safety-isolation-and-worker-api 39 passed / 226 subtests, frontend 19 pass / 0 fail; 4 optional NOT RUN: yaml, typescript, home-assistant, archives)",
+    "pytest_full_venv": "452 passed, 0 failed, 15 skipped, 251 subtests passed (55.28s)",
+    "pytest_wp11_scenarios": "13 passed, 0 failed (Scenarios A-L + reference isolation)",
+    "pytest_local_assistant_ha_venv": "1 passed, 0 failed (1.26s; -p no:pytest_homeassistant)",
+    "wsl2_openssl_mtls": "10 passed, 0 failed (1.027s; tests/test_remote_worker.py)",
+    "frontend_node_tests": "19 passed, 0 failed, 0 skipped (59,761 B gz initial 3 assets)",
+    "chrome_headless_e2e": "PASS (desktop + 320 px mobile, tests/frontend/advisory-panel.browser.mjs) + 7 WP11 screenshots inspected"
+  },
+  "batches_completed": [
+    "Batch A — Reference data isolation, provenance, contamination repair, strict PV classification, missing-data semantics, outdoor temp discovery",
+    "Batch B — Unified stdlib building discovery engine (device grouping, virtual entities, relationship inference, non-destructive merge), 7-stage wizard, per-module readiness",
+    "Batch C — Universal installation fields, typed relationship confidence/reason, shared data contracts",
+    "Batch D — Shared i18n.js, dark-mode SVG contrast fix, Energy Flow hides absent PV/battery, #building-overview-slot fixed, layered zoomable Relationship Explorer, Thermal SVG curve, isolated Compatibility view",
+    "Batch E — Normalized multi-objective scoring (hard constraints first) & 6 cross-domain vertical slices + explainable recommendations",
+    "Batch F — Worker Probe button & Tier A/B diagnostics, Polish/English localization across views, AI vs deterministic tariff distinction",
+    "Batch G — Scenarios A-L automated tests (452 passed), 19/19 Node tests, Chrome E2E + 7 screenshots, isolated 0.11.0-alpha.4 staging"
+  ],
+  "environment_blockers": [
+    "Linux pytest-homeassistant harness (Windows lacks POSIX fcntl; 6 test_ha_*.py modules)",
+    "Docker/OCI image build & smoke test (amd64 & aarch64; Docker Desktop stopped)",
+    "Intel N100 4C/12GB 168-hour coexistence soak with Frigate",
+    "Physical hardware qualification"
+  ]
+}

@@ -1,0 +1,1703 @@
+{
+  "schema_version": 2,
+  "program": "EffiHavex AI Alpha.9 (0.11.0-alpha.9)",
+  "generated_at": "2026-12-25T21:24:29.681504+00:00",
+  "honesty_policy": "Honest evidence-based scores; zero inflation. Each route separates implementation, mocked E2E, unit persistence, visual review, software tests, native HA integration, and hardware qualification.",
+  "design_system": {
+    "name": "Warm Sand & Indigo",
+    "sidebar": "#121A33",
+    "primary": "#1E2E5C",
+    "canvas": "#FBF8F3",
+    "raw_hex_in_panel_css": false
+  },
+  "routes_total": 34,
+  "mockups_inspected_total": 36,
+  "screenshots_dir": "docs/ui/screenshots/alpha9/",
+  "alpha8_average_weighted_score": 71.1,
+  "average_weighted_score": 73.7,
+  "delta_vs_alpha8": 2.6,
+  "severity_counts": {
+    "critical": 0,
+    "major": 25,
+    "moderate": 73,
+    "minor": 72
+  },
+  "routes": [
+    {
+      "id": "overview",
+      "module_id": "TIER-A",
+      "mockups": [
+        "references/overview/home-overview.jpg",
+        "references/overview/home-overview-v1.jpg"
+      ],
+      "screenshot": "docs/ui/screenshots/alpha9/overview.png",
+      "alpha8_weighted_score": 76.2,
+      "weighted_score": 77.9,
+      "delta_vs_alpha8": 1.7,
+      "status_flags": {
+        "route_exists": true,
+        "ui_implemented": true,
+        "backend_connected": true,
+        "interactions_verified_mocked_ws": true,
+        "persistent_config_verified_unit": true,
+        "visual_reference_reviewed": true,
+        "software_tested": true,
+        "native_ha_integration_tested": false,
+        "hardware_qualified": false
+      },
+      "discrepancies": [
+        {
+          "severity": "major",
+          "category": "graphics",
+          "description": "Lacks the large multi-carrier animated energy-balance hero diagram shown in home-overview.jpg."
+        },
+        {
+          "severity": "moderate",
+          "category": "data",
+          "description": "Browser E2E & screenshots rely on mocked building/dashboard WS payload; native Linux pytest-homeassistant remains blocked."
+        },
+        {
+          "severity": "moderate",
+          "category": "layout",
+          "description": "Topbar + statusbar chip row + hero card stack pushes live current measurements below the fold at 1440x960."
+        },
+        {
+          "severity": "minor",
+          "category": "responsive",
+          "description": "390px mobile bottom subnav scrolls horizontally ('Jako\u015b\u0107 dany' clipped at right edge while scrollable)."
+        },
+        {
+          "severity": "minor",
+          "category": "interaction",
+          "description": "Demo preview button sits inline with live title; requires clear user caution (banner shown when active)."
+        }
+      ]
+    },
+    {
+      "id": "energy-flow",
+      "module_id": "EHX-207",
+      "mockups": [
+        "references/resources/energy-intelligence.jpg",
+        "references/resources/energy-intelligence-v1.jpg"
+      ],
+      "screenshot": "docs/ui/screenshots/alpha9/energy-flow.png",
+      "alpha8_weighted_score": 74.2,
+      "weighted_score": 74.7,
+      "delta_vs_alpha8": 0.5,
+      "status_flags": {
+        "route_exists": true,
+        "ui_implemented": true,
+        "backend_connected": true,
+        "interactions_verified_mocked_ws": true,
+        "persistent_config_verified_unit": true,
+        "visual_reference_reviewed": true,
+        "software_tested": true,
+        "native_ha_integration_tested": false,
+        "hardware_qualified": false
+      },
+      "discrepancies": [
+        {
+          "severity": "major",
+          "category": "graphics",
+          "description": "Simple SVG flow diagram lacks the multi-bus animated Sankey & PV/Grid/Load sparklines in energy-intelligence.jpg."
+        },
+        {
+          "severity": "moderate",
+          "category": "interaction",
+          "description": "No node click-to-inspect contextual drawer or time-range scrubber on the flow canvas."
+        },
+        {
+          "severity": "moderate",
+          "category": "data",
+          "description": "Requires live HA power sensors; missing L1/L2/L3 phase flows do not show explicit per-phase bus arrows."
+        },
+        {
+          "severity": "minor",
+          "category": "layout",
+          "description": "Flow SVG leaves horizontal whitespace on 1440px+ desktop monitors."
+        },
+        {
+          "severity": "minor",
+          "category": "responsive",
+          "description": "Dark mode renders cleanly (alpha9-dark-1440.png), though muted grid lines could have higher contrast."
+        }
+      ]
+    },
+    {
+      "id": "forecasts",
+      "module_id": "EHX-202",
+      "mockups": [
+        "references/ai/global-forecast-center.jpeg"
+      ],
+      "screenshot": "docs/ui/screenshots/alpha9/forecasts.png",
+      "alpha8_weighted_score": 75.4,
+      "weighted_score": 76.1,
+      "delta_vs_alpha8": 0.7,
+      "status_flags": {
+        "route_exists": true,
+        "ui_implemented": true,
+        "backend_connected": true,
+        "interactions_verified_mocked_ws": true,
+        "persistent_config_verified_unit": true,
+        "visual_reference_reviewed": true,
+        "software_tested": true,
+        "native_ha_integration_tested": false,
+        "hardware_qualified": false
+      },
+      "discrepancies": [
+        {
+          "severity": "major",
+          "category": "graphics",
+          "description": "Uses dashed CSS bar-step plot instead of continuous confidence-ribbon SVG with weather overlay (ribbon primitive now exists in charts.js for wiring next)."
+        },
+        {
+          "severity": "moderate",
+          "category": "data",
+          "description": "Live weather/PSE irradiance integration verified in unit mocks only; no live field accuracy metrics yet."
+        },
+        {
+          "severity": "moderate",
+          "category": "interaction",
+          "description": "Cannot interactively compare Persistence vs Seasonal EWMA vs ML challenger curves on the same axis."
+        },
+        {
+          "severity": "minor",
+          "category": "layout",
+          "description": "Forecast table scrolls horizontally on narrow mobile screens."
+        },
+        {
+          "severity": "minor",
+          "category": "semantics",
+          "description": "Cold-start fallback works honestly, though prediction interval coverage (PICP) badge is not surfaced in-view."
+        }
+      ]
+    },
+    {
+      "id": "data-quality",
+      "module_id": "EHX-215",
+      "mockups": [
+        "references/health/data-quality-sensor-intelligence.jpeg"
+      ],
+      "screenshot": "docs/ui/screenshots/alpha9/data-quality.png",
+      "alpha8_weighted_score": 68.7,
+      "weighted_score": 77.5,
+      "delta_vs_alpha8": 8.8,
+      "status_flags": {
+        "route_exists": true,
+        "ui_implemented": true,
+        "backend_connected": true,
+        "interactions_verified_mocked_ws": true,
+        "persistent_config_verified_unit": true,
+        "visual_reference_reviewed": true,
+        "software_tested": true,
+        "native_ha_integration_tested": false,
+        "hardware_qualified": false
+      },
+      "discrepancies": [
+        {
+          "severity": "moderate",
+          "category": "data",
+          "description": "Inline data-quality-panel.js shows honest empty state when Recorder history is absent (alpha9-data-quality-1440.png); live multi-meter Recorder series unverified."
+        },
+        {
+          "severity": "moderate",
+          "category": "graphics",
+          "description": "Availability heatmap and drift scatter render from real history only; rich matrix density requires populated Recorder data."
+        },
+        {
+          "severity": "moderate",
+          "category": "interaction",
+          "description": "Direct fix-in-wizard button added; per-sensor exclusion toggle not yet implemented."
+        },
+        {
+          "severity": "minor",
+          "category": "layout",
+          "description": "Two stacked cards mix new summary panel and legacy sensor table cleanly."
+        },
+        {
+          "severity": "minor",
+          "category": "responsive",
+          "description": "Table headers wrap narrowly below 400px viewport width."
+        }
+      ]
+    },
+    {
+      "id": "meter-intelligence",
+      "module_id": "EHX-207",
+      "mockups": [
+        "references/resources/energy-intelligence.jpg"
+      ],
+      "screenshot": "docs/ui/screenshots/alpha9/meter-intelligence.png",
+      "alpha8_weighted_score": 70.1,
+      "weighted_score": 75.5,
+      "delta_vs_alpha8": 5.4,
+      "status_flags": {
+        "route_exists": true,
+        "ui_implemented": true,
+        "backend_connected": true,
+        "interactions_verified_mocked_ws": true,
+        "persistent_config_verified_unit": true,
+        "visual_reference_reviewed": true,
+        "software_tested": true,
+        "native_ha_integration_tested": false,
+        "hardware_qualified": false
+      },
+      "discrepancies": [
+        {
+          "severity": "moderate",
+          "category": "graphics",
+          "description": "renderThreePhaseSvg wired honestly (adapts to 1-phase vs 3-phase without fabricating L2/L3), though no interactive phasor wheel."
+        },
+        {
+          "severity": "moderate",
+          "category": "data",
+          "description": "DTSU666 / real three-phase physical hardware qualification is absent (read-only metadata only)."
+        },
+        {
+          "severity": "moderate",
+          "category": "interaction",
+          "description": "Limited entity role selector UX compared to searchable HA entity picker with live previews."
+        },
+        {
+          "severity": "minor",
+          "category": "layout",
+          "description": "Imbalance diagnostics remain text-heavy below the phase SVG."
+        },
+        {
+          "severity": "minor",
+          "category": "semantics",
+          "description": "Billing net-phase vs physical phase sum distinction is clearly labeled."
+        }
+      ]
+    },
+    {
+      "id": "optimize",
+      "module_id": "EHX-213",
+      "mockups": [
+        "references/ai/optimization-engine.jpeg"
+      ],
+      "screenshot": "docs/ui/screenshots/alpha9/optimize.png",
+      "alpha8_weighted_score": 74.4,
+      "weighted_score": 75.2,
+      "delta_vs_alpha8": 0.8,
+      "status_flags": {
+        "route_exists": true,
+        "ui_implemented": true,
+        "backend_connected": true,
+        "interactions_verified_mocked_ws": true,
+        "persistent_config_verified_unit": true,
+        "visual_reference_reviewed": true,
+        "software_tested": true,
+        "native_ha_integration_tested": false,
+        "hardware_qualified": false
+      },
+      "discrepancies": [
+        {
+          "severity": "major",
+          "category": "graphics",
+          "description": "No multi-track Gantt dispatch timeline (Battery/EV/HP/DHW/Grid) matching optimization-engine.jpeg."
+        },
+        {
+          "severity": "moderate",
+          "category": "data",
+          "description": "S2 MILP strict 1% optimality gap target remains unresolved (4.78%\u20134.87% MIP gap at 10s deadline, 0 violations)."
+        },
+        {
+          "severity": "moderate",
+          "category": "interaction",
+          "description": "Objective weight presets live in Health Center rather than directly coupled to the Optimize execution screen."
+        },
+        {
+          "severity": "minor",
+          "category": "layout",
+          "description": "Hero status card dominates vertical space before constraint table."
+        },
+        {
+          "severity": "minor",
+          "category": "semantics",
+          "description": "Physical actuation lock (physical_control_supported=false) is clearly enforced and visible."
+        }
+      ]
+    },
+    {
+      "id": "strategy-studio",
+      "module_id": "WP6",
+      "mockups": [
+        "references/automation/visual-automation-studio.jpeg"
+      ],
+      "screenshot": "docs/ui/screenshots/alpha9/strategy-studio.png",
+      "alpha8_weighted_score": 74.2,
+      "weighted_score": 75.0,
+      "delta_vs_alpha8": 0.8,
+      "status_flags": {
+        "route_exists": true,
+        "ui_implemented": true,
+        "backend_connected": true,
+        "interactions_verified_mocked_ws": true,
+        "persistent_config_verified_unit": true,
+        "visual_reference_reviewed": true,
+        "software_tested": true,
+        "native_ha_integration_tested": false,
+        "hardware_qualified": false
+      },
+      "discrepancies": [
+        {
+          "severity": "major",
+          "category": "graphics",
+          "description": "Basic timeline bar chart lacks layered price-curve + PV-surplus + multi-load draggable window editor."
+        },
+        {
+          "severity": "moderate",
+          "category": "interaction",
+          "description": "Multi-load form fields are dense and technical (min_run/min_down minutes) with minimal visual timeline preview."
+        },
+        {
+          "severity": "moderate",
+          "category": "data",
+          "description": "Worker-backed joint S1/S2 optimization requires optional SciPy worker; falls back cleanly to Tier A native planner."
+        },
+        {
+          "severity": "minor",
+          "category": "layout",
+          "description": "Advanced multi-load fieldset stretches vertically on long load lists."
+        },
+        {
+          "severity": "minor",
+          "category": "responsive",
+          "description": "Timeline table requires tight column truncation at 390px."
+        }
+      ]
+    },
+    {
+      "id": "tariffs",
+      "module_id": "EHX-204",
+      "mockups": [
+        "references/resources/market-tariff-intelligence.jpeg"
+      ],
+      "screenshot": "docs/ui/screenshots/alpha9/tariffs.png",
+      "alpha8_weighted_score": 77.6,
+      "weighted_score": 78.0,
+      "delta_vs_alpha8": 0.4,
+      "status_flags": {
+        "route_exists": true,
+        "ui_implemented": true,
+        "backend_connected": true,
+        "interactions_verified_mocked_ws": true,
+        "persistent_config_verified_unit": true,
+        "visual_reference_reviewed": true,
+        "software_tested": true,
+        "native_ha_integration_tested": false,
+        "hardware_qualified": false
+      },
+      "discrepancies": [
+        {
+          "severity": "major",
+          "category": "graphics",
+          "description": "Lacks the 24h/96-slot hourly & 15-min price heatmap + gross vs net retail stack bar chart from market-tariff-intelligence.jpeg."
+        },
+        {
+          "severity": "moderate",
+          "category": "data",
+          "description": "Live PSE API smoke test is opt-in (EHX_RUN_LIVE_PSE=1); supplier-specific invoice parity unverified."
+        },
+        {
+          "severity": "moderate",
+          "category": "interaction",
+          "description": "Calendar rule windows use text HH:MM inputs instead of graphical clickable time-block selectors."
+        },
+        {
+          "severity": "minor",
+          "category": "layout",
+          "description": "Two-column tariff form wraps early on 1000px tablets."
+        },
+        {
+          "severity": "minor",
+          "category": "semantics",
+          "description": "Decimal settlement and Europe/Warsaw DST fold/gap tests are solid."
+        }
+      ]
+    },
+    {
+      "id": "battery-health",
+      "module_id": "EHX-205",
+      "mockups": [
+        "references/devices/battery-intelligence.jpeg"
+      ],
+      "screenshot": "docs/ui/screenshots/alpha9/battery-health.png",
+      "alpha8_weighted_score": 69.7,
+      "weighted_score": 71.1,
+      "delta_vs_alpha8": 1.4,
+      "status_flags": {
+        "route_exists": true,
+        "ui_implemented": true,
+        "backend_connected": true,
+        "interactions_verified_mocked_ws": true,
+        "persistent_config_verified_unit": true,
+        "visual_reference_reviewed": true,
+        "software_tested": true,
+        "native_ha_integration_tested": false,
+        "hardware_qualified": false
+      },
+      "discrepancies": [
+        {
+          "severity": "major",
+          "category": "graphics",
+          "description": "Missing SOH degradation trend curve, temperature-exposure histogram, and cell/BMS voltage spread chart from battery-intelligence.jpeg."
+        },
+        {
+          "severity": "moderate",
+          "category": "data",
+          "description": "No physical BMS hardware qualification (Felicity FLA48314-EU read-only profile only)."
+        },
+        {
+          "severity": "moderate",
+          "category": "interaction",
+          "description": "No interactive cycle-depth vs lifetime wear-cost slider."
+        },
+        {
+          "severity": "minor",
+          "category": "layout",
+          "description": "Configuration inputs sit inline above KPI diagnostics."
+        },
+        {
+          "severity": "minor",
+          "category": "semantics",
+          "description": "Provenance correctly distinguishes BMS-reported vs estimated SOH."
+        }
+      ]
+    },
+    {
+      "id": "thermal-intelligence",
+      "module_id": "EHX-206",
+      "mockups": [
+        "references/resources/thermal-intelligence.jpg",
+        "references/comfort/hvac-intelligence.jpeg"
+      ],
+      "screenshot": "docs/ui/screenshots/alpha9/thermal-intelligence.png",
+      "alpha8_weighted_score": 73.1,
+      "weighted_score": 74.0,
+      "delta_vs_alpha8": 0.9,
+      "status_flags": {
+        "route_exists": true,
+        "ui_implemented": true,
+        "backend_connected": true,
+        "interactions_verified_mocked_ws": true,
+        "persistent_config_verified_unit": true,
+        "visual_reference_reviewed": true,
+        "software_tested": true,
+        "native_ha_integration_tested": false,
+        "hardware_qualified": false
+      },
+      "discrepancies": [
+        {
+          "severity": "major",
+          "category": "graphics",
+          "description": "Single outdoor-vs-demand polyline lacks multi-zone RC thermal response bands & COP scatter from thermal-intelligence.jpg."
+        },
+        {
+          "severity": "moderate",
+          "category": "data",
+          "description": "1R1C calibrated baseline & experimental 2R2C model lack live field thermal validation on a real house."
+        },
+        {
+          "severity": "moderate",
+          "category": "interaction",
+          "description": "No interactive setpoint pre-heat simulation slider right inside the thermal view."
+        },
+        {
+          "severity": "minor",
+          "category": "layout",
+          "description": "Card padding slightly loose compared to dense HVAC reference mockup."
+        },
+        {
+          "severity": "minor",
+          "category": "responsive",
+          "description": "Chart axis labels shrink on 390px mobile."
+        }
+      ]
+    },
+    {
+      "id": "decision-history",
+      "module_id": "EHX-213",
+      "mockups": [
+        "references/ai/decision-inspector.jpg"
+      ],
+      "screenshot": "docs/ui/screenshots/alpha9/decision-history.png",
+      "alpha8_weighted_score": 67.5,
+      "weighted_score": 76.0,
+      "delta_vs_alpha8": 8.5,
+      "status_flags": {
+        "route_exists": true,
+        "ui_implemented": true,
+        "backend_connected": true,
+        "interactions_verified_mocked_ws": true,
+        "persistent_config_verified_unit": true,
+        "visual_reference_reviewed": true,
+        "software_tested": true,
+        "native_ha_integration_tested": false,
+        "hardware_qualified": false
+      },
+      "discrepancies": [
+        {
+          "severity": "moderate",
+          "category": "data",
+          "description": "decision-inspector.js renders honest empty state when building_decisions SQLite table is empty (alpha9-decision-inspector-1440.png); live HA persistence untested in Linux HA."
+        },
+        {
+          "severity": "moderate",
+          "category": "graphics",
+          "description": "5-stage pipeline & candidate/rejected comparison bar renders once records exist; empty-state layout is visually sparse."
+        },
+        {
+          "severity": "moderate",
+          "category": "interaction",
+          "description": "Read-only historical inspection (execution_eligible=false enforced); no export-single-decision button yet."
+        },
+        {
+          "severity": "minor",
+          "category": "layout",
+          "description": "Legacy log entry below new inspector card adds slight duplication."
+        },
+        {
+          "severity": "minor",
+          "category": "semantics",
+          "description": "Explicitly enforces execution_eligible=false and physical_control_supported=false badges."
+        }
+      ]
+    },
+    {
+      "id": "digital-twin",
+      "module_id": "EHX-203",
+      "mockups": [
+        "references/my-home/3d-digital-twin.jpeg",
+        "references/my-home/floor-plan-studio.jpeg",
+        "references/my-home/room-intelligence.jpeg"
+      ],
+      "screenshot": "docs/ui/screenshots/alpha9/digital-twin.png",
+      "alpha8_weighted_score": 59.1,
+      "weighted_score": 80.4,
+      "delta_vs_alpha8": 21.3,
+      "status_flags": {
+        "route_exists": true,
+        "ui_implemented": true,
+        "backend_connected": true,
+        "interactions_verified_mocked_ws": true,
+        "persistent_config_verified_unit": true,
+        "visual_reference_reviewed": true,
+        "software_tested": true,
+        "native_ha_integration_tested": false,
+        "hardware_qualified": false
+      },
+      "discrepancies": [
+        {
+          "severity": "moderate",
+          "category": "persistence",
+          "description": "Uploaded GLB binary mesh assets stay in browser memory and do NOT persist in HA storage across page reload (2D floor plan & entity bindings persist via HA)."
+        },
+        {
+          "severity": "moderate",
+          "category": "graphics",
+          "description": "Custom local zero-fetch WebGL2 PBR Blinn-Phong engine (not raw upstream Three.js) renders real ear-clipped concave L-shapes, door/window cutouts, gable roof, ortho/perspective, section cut, transparent walls, and 13 overlays \u2014 lacks shadows/SSAO/environment cubemaps."
+        },
+        {
+          "severity": "minor",
+          "category": "layout",
+          "description": "Below the 3D canvas at 1440x960, GLB scale/yaw inputs sit across the bottom scroll fold."
+        },
+        {
+          "severity": "minor",
+          "category": "layout",
+          "description": "In 2D Floor Plan Studio, 'Salon (L) (22.0 m\u00b2)' label slightly touches the '2.5m' inner corner wall label (alpha9-floorplan-custom2f-1440.png)."
+        },
+        {
+          "severity": "minor",
+          "category": "data",
+          "description": "Real GLB import verified with synthetic binary glTF v2 fixtures; no large real architectural BIM export tested yet."
+        }
+      ]
+    },
+    {
+      "id": "ai-learning",
+      "module_id": "EHX-209",
+      "mockups": [
+        "references/ai/adaptive-learning.jpeg"
+      ],
+      "screenshot": "docs/ui/screenshots/alpha9/ai-learning.png",
+      "alpha8_weighted_score": 66.5,
+      "weighted_score": 68.6,
+      "delta_vs_alpha8": 2.1,
+      "status_flags": {
+        "route_exists": true,
+        "ui_implemented": true,
+        "backend_connected": true,
+        "interactions_verified_mocked_ws": true,
+        "persistent_config_verified_unit": true,
+        "visual_reference_reviewed": true,
+        "software_tested": true,
+        "native_ha_integration_tested": false,
+        "hardware_qualified": false
+      },
+      "discrepancies": [
+        {
+          "severity": "major",
+          "category": "graphics",
+          "description": "Missing live training loss/convergence curves and drift timeline shown in adaptive-learning.jpeg."
+        },
+        {
+          "severity": "major",
+          "category": "data",
+          "description": "Actual runtime uses mostly deterministic statistical baselines/EWMA; cross-domain lagged Pearson learning (building_learning.py) is explicitly non-causal."
+        },
+        {
+          "severity": "moderate",
+          "category": "interaction",
+          "description": "Model retrain/promote buttons operate on offline lab contracts; limited live progress feedback."
+        },
+        {
+          "severity": "minor",
+          "category": "layout",
+          "description": "Text-first summary tables replace visual model cards."
+        },
+        {
+          "severity": "minor",
+          "category": "semantics",
+          "description": "Deterministic adapters are explicitly separated from ML models."
+        }
+      ]
+    },
+    {
+      "id": "model-selection",
+      "module_id": "EHX-209",
+      "mockups": [
+        "references/ai/adaptive-learning.jpeg"
+      ],
+      "screenshot": "docs/ui/screenshots/alpha9/model-selection.png",
+      "alpha8_weighted_score": 66.4,
+      "weighted_score": 67.5,
+      "delta_vs_alpha8": 1.1,
+      "status_flags": {
+        "route_exists": true,
+        "ui_implemented": true,
+        "backend_connected": true,
+        "interactions_verified_mocked_ws": true,
+        "persistent_config_verified_unit": true,
+        "visual_reference_reviewed": true,
+        "software_tested": true,
+        "native_ha_integration_tested": false,
+        "hardware_qualified": false
+      },
+      "discrepancies": [
+        {
+          "severity": "major",
+          "category": "graphics",
+          "description": "No side-by-side radar/grouped accuracy bar comparison chart between champion and challenger models."
+        },
+        {
+          "severity": "moderate",
+          "category": "interaction",
+          "description": "Rollback/promotion controls require manual refresh in some flows."
+        },
+        {
+          "severity": "moderate",
+          "category": "data",
+          "description": "No live long-horizon MAE/WAPE/PICP leaderboard from real HA Recorder series."
+        },
+        {
+          "severity": "minor",
+          "category": "layout",
+          "description": "Overlaps conceptually with ai-learning and model-benchmark routes."
+        },
+        {
+          "severity": "minor",
+          "category": "semantics",
+          "description": "Clearly flags unvalidated challengers."
+        }
+      ]
+    },
+    {
+      "id": "model-benchmark",
+      "module_id": "EHX-214",
+      "mockups": [
+        "references/ai/global-forecast-center.jpeg"
+      ],
+      "screenshot": "docs/ui/screenshots/alpha9/model-benchmark.png",
+      "alpha8_weighted_score": 64.9,
+      "weighted_score": 66.3,
+      "delta_vs_alpha8": 1.4,
+      "status_flags": {
+        "route_exists": true,
+        "ui_implemented": true,
+        "backend_connected": true,
+        "interactions_verified_mocked_ws": true,
+        "persistent_config_verified_unit": true,
+        "visual_reference_reviewed": true,
+        "software_tested": true,
+        "native_ha_integration_tested": false,
+        "hardware_qualified": false
+      },
+      "discrepancies": [
+        {
+          "severity": "major",
+          "category": "graphics",
+          "description": "Missing latency-vs-accuracy Pareto & memory-footprint bar charts."
+        },
+        {
+          "severity": "moderate",
+          "category": "data",
+          "description": "Benchmark numbers reflect Windows dev workstation (ALPHA9_PERFORMANCE_BENCHMARK.json), NOT Intel N100 12 GB RAM target."
+        },
+        {
+          "severity": "moderate",
+          "category": "interaction",
+          "description": "No button to trigger reproducible on-host benchmark run inside UI."
+        },
+        {
+          "severity": "minor",
+          "category": "layout",
+          "description": "Sparse card density vs global-forecast-center.jpeg."
+        },
+        {
+          "severity": "minor",
+          "category": "semantics",
+          "description": "Clearly separates measured vs unavailable metrics."
+        }
+      ]
+    },
+    {
+      "id": "device-signatures",
+      "module_id": "EHX-208",
+      "mockups": [
+        "references/devices/device-intelligence.jpeg"
+      ],
+      "screenshot": "docs/ui/screenshots/alpha9/device-signatures.png",
+      "alpha8_weighted_score": 67.6,
+      "weighted_score": 68.6,
+      "delta_vs_alpha8": 1.0,
+      "status_flags": {
+        "route_exists": true,
+        "ui_implemented": true,
+        "backend_connected": true,
+        "interactions_verified_mocked_ws": true,
+        "persistent_config_verified_unit": true,
+        "visual_reference_reviewed": true,
+        "software_tested": true,
+        "native_ha_integration_tested": false,
+        "hardware_qualified": false
+      },
+      "discrepancies": [
+        {
+          "severity": "major",
+          "category": "graphics",
+          "description": "Missing step-change power waveform overlay & appliance clustering chart from device-intelligence.jpeg."
+        },
+        {
+          "severity": "moderate",
+          "category": "data",
+          "description": "Aggregate NILM explicitly avoids over-claiming unique appliance identification \u2014 limited classifier library."
+        },
+        {
+          "severity": "moderate",
+          "category": "interaction",
+          "description": "No interactive waveform brush to label/confirm detected step events."
+        },
+        {
+          "severity": "minor",
+          "category": "layout",
+          "description": "Event list lacks inline sparkline previews."
+        },
+        {
+          "severity": "minor",
+          "category": "responsive",
+          "description": "Select dropdowns take full row width awkwardly on wide desktop."
+        }
+      ]
+    },
+    {
+      "id": "predictive-maintenance",
+      "module_id": "WP5",
+      "mockups": [
+        "references/ai/global-relationship-graph.jpeg",
+        "references/devices/building-intelligence.jpeg"
+      ],
+      "screenshot": "docs/ui/screenshots/alpha9/predictive-maintenance.png",
+      "alpha8_weighted_score": 69.7,
+      "weighted_score": 77.1,
+      "delta_vs_alpha8": 7.4,
+      "status_flags": {
+        "route_exists": true,
+        "ui_implemented": true,
+        "backend_connected": true,
+        "interactions_verified_mocked_ws": true,
+        "persistent_config_verified_unit": true,
+        "visual_reference_reviewed": true,
+        "software_tested": true,
+        "native_ha_integration_tested": false,
+        "hardware_qualified": false
+      },
+      "discrepancies": [
+        {
+          "severity": "moderate",
+          "category": "graphics",
+          "description": "Interactive Global Relationship Graph (renderInteractiveGraphSvg) now mounted with domain filter & zoom; dense causal topology awaits richer building data."
+        },
+        {
+          "severity": "moderate",
+          "category": "data",
+          "description": "Uses 8 deterministic heuristic anomaly rules (NOT predictive ML failure-probability survival models)."
+        },
+        {
+          "severity": "moderate",
+          "category": "interaction",
+          "description": "Anomalies now read real findings/diagnostic_steps keys cleanly; snooze/dismiss persistence not yet wired."
+        },
+        {
+          "severity": "minor",
+          "category": "layout",
+          "description": "E2E mock fixture renders 1 anomaly + 1 device card cleanly with some lower-fold whitespace."
+        },
+        {
+          "severity": "minor",
+          "category": "semantics",
+          "description": "Explicitly states 'Correlation does not imply causation'."
+        }
+      ]
+    },
+    {
+      "id": "what-if",
+      "module_id": "EHX-210",
+      "mockups": [
+        "references/simulation/what-if-laboratory.jpeg"
+      ],
+      "screenshot": "docs/ui/screenshots/alpha9/what-if.png",
+      "alpha8_weighted_score": 72.1,
+      "weighted_score": 73.7,
+      "delta_vs_alpha8": 1.6,
+      "status_flags": {
+        "route_exists": true,
+        "ui_implemented": true,
+        "backend_connected": true,
+        "interactions_verified_mocked_ws": true,
+        "persistent_config_verified_unit": true,
+        "visual_reference_reviewed": true,
+        "software_tested": true,
+        "native_ha_integration_tested": false,
+        "hardware_qualified": false
+      },
+      "discrepancies": [
+        {
+          "severity": "major",
+          "category": "graphics",
+          "description": "Comparison chart lacks multi-scenario stacked annual cost + CO2 + comfort delta dashboard from what-if-laboratory.jpeg."
+        },
+        {
+          "severity": "moderate",
+          "category": "interaction",
+          "description": "No save/pin/compare-3-scenarios side-by-side matrix."
+        },
+        {
+          "severity": "moderate",
+          "category": "data",
+          "description": "Uses simplified analytical deltas rather than full coupled RC + MILP re-simulation."
+        },
+        {
+          "severity": "minor",
+          "category": "layout",
+          "description": "Input sliders/numbers stack vertically on mid-width screens."
+        },
+        {
+          "severity": "minor",
+          "category": "semantics",
+          "description": "Non-live write-lock and simulation disclaimer clearly visible."
+        }
+      ]
+    },
+    {
+      "id": "backtesting",
+      "module_id": "EHX-211",
+      "mockups": [
+        "references/simulation/engineering-backtesting.jpeg"
+      ],
+      "screenshot": "docs/ui/screenshots/alpha9/backtesting.png",
+      "alpha8_weighted_score": 65.5,
+      "weighted_score": 79.9,
+      "delta_vs_alpha8": 14.4,
+      "status_flags": {
+        "route_exists": true,
+        "ui_implemented": true,
+        "backend_connected": true,
+        "interactions_verified_mocked_ws": true,
+        "persistent_config_verified_unit": true,
+        "visual_reference_reviewed": true,
+        "software_tested": true,
+        "native_ha_integration_tested": false,
+        "hardware_qualified": false
+      },
+      "discrepancies": [
+        {
+          "severity": "moderate",
+          "category": "data",
+          "description": "Actual-vs-predicted confidence ribbon & strategy benchmark table use synthetic chronological test series when Recorder replay data is not configured."
+        },
+        {
+          "severity": "moderate",
+          "category": "interaction",
+          "description": "Period, strategy, scenario, Run, Cancel, and JSON evidence download all work; server-side streaming progress bar not yet implemented."
+        },
+        {
+          "severity": "minor",
+          "category": "graphics",
+          "description": "Legend shows P10-P90 ribbon style cleanly, though sparse point count on default demo series makes lines angular."
+        },
+        {
+          "severity": "minor",
+          "category": "layout",
+          "description": "Clean single-column rhythm; residual histogram sits below the 960px fold."
+        },
+        {
+          "severity": "minor",
+          "category": "semantics",
+          "description": "Zero-future-leakage invariant explicitly badged and enforced."
+        }
+      ]
+    },
+    {
+      "id": "simulation-lab",
+      "module_id": "EHX-212",
+      "mockups": [
+        "references/simulation/investment-roi-planner.png"
+      ],
+      "screenshot": "docs/ui/screenshots/alpha9/simulation-lab.png",
+      "alpha8_weighted_score": 75.0,
+      "weighted_score": 76.4,
+      "delta_vs_alpha8": 1.4,
+      "status_flags": {
+        "route_exists": true,
+        "ui_implemented": true,
+        "backend_connected": true,
+        "interactions_verified_mocked_ws": true,
+        "persistent_config_verified_unit": true,
+        "visual_reference_reviewed": true,
+        "software_tested": true,
+        "native_ha_integration_tested": false,
+        "hardware_qualified": false
+      },
+      "discrepancies": [
+        {
+          "severity": "major",
+          "category": "graphics",
+          "description": "Cashflow & Tornado SVGs lack shaded P10-P90 Monte Carlo fan chart and hover tooltips from investment-roi-planner.png."
+        },
+        {
+          "severity": "moderate",
+          "category": "interaction",
+          "description": "Currency selector (EUR/PLN/USD/GBP) present, but lacks degradation/inflation/maintenance OpEx inputs in UI."
+        },
+        {
+          "severity": "moderate",
+          "category": "data",
+          "description": "Default fixture (EUR 14,500 / 2,180 / 15y / 5%) pre-populates inputs \u2014 clearly labeled illustrative."
+        },
+        {
+          "severity": "minor",
+          "category": "layout",
+          "description": "Input grid wraps unevenly when 5 fields sit on a 4-column grid."
+        },
+        {
+          "severity": "minor",
+          "category": "responsive",
+          "description": "Tornado labels clip slightly on very narrow 320px viewports."
+        }
+      ]
+    },
+    {
+      "id": "block-studio",
+      "module_id": "WP7",
+      "mockups": [
+        "references/automation/visual-automation-studio.jpeg"
+      ],
+      "screenshot": "docs/ui/screenshots/alpha9/block-studio.png",
+      "alpha8_weighted_score": 69.4,
+      "weighted_score": 71.5,
+      "delta_vs_alpha8": 2.1,
+      "status_flags": {
+        "route_exists": true,
+        "ui_implemented": true,
+        "backend_connected": true,
+        "interactions_verified_mocked_ws": true,
+        "persistent_config_verified_unit": true,
+        "visual_reference_reviewed": true,
+        "software_tested": true,
+        "native_ha_integration_tested": false,
+        "hardware_qualified": false
+      },
+      "discrepancies": [
+        {
+          "severity": "major",
+          "category": "graphics",
+          "description": "Form-based block editor lacks the draggable node-and-wire canvas from visual-automation-studio.jpeg."
+        },
+        {
+          "severity": "moderate",
+          "category": "interaction",
+          "description": "Cannot visually connect typed ports via drag-and-drop wires or live-highlight active evaluation path."
+        },
+        {
+          "severity": "moderate",
+          "category": "data",
+          "description": "Simulation-only write-lock enforced cleanly; zero live HA automation export/deployment."
+        },
+        {
+          "severity": "minor",
+          "category": "layout",
+          "description": "Dense select/input controls require scrolling to inspect validation output."
+        },
+        {
+          "severity": "minor",
+          "category": "responsive",
+          "description": "Touch interaction on mobile lacks dedicated compact block drawer."
+        }
+      ]
+    },
+    {
+      "id": "energy-savings-verification",
+      "module_id": "WP4",
+      "mockups": [
+        "references/reports/history-savings-analysis.jpeg"
+      ],
+      "screenshot": "docs/ui/screenshots/alpha9/energy-savings-verification.png",
+      "alpha8_weighted_score": 66.3,
+      "weighted_score": 69.2,
+      "delta_vs_alpha8": 2.9,
+      "status_flags": {
+        "route_exists": true,
+        "ui_implemented": true,
+        "backend_connected": true,
+        "interactions_verified_mocked_ws": true,
+        "persistent_config_verified_unit": true,
+        "visual_reference_reviewed": true,
+        "software_tested": true,
+        "native_ha_integration_tested": false,
+        "hardware_qualified": false
+      },
+      "discrepancies": [
+        {
+          "severity": "major",
+          "category": "graphics",
+          "description": "Missing IPMVP-style weather-normalized baseline vs actual cumulative savings chart from history-savings-analysis.jpeg."
+        },
+        {
+          "severity": "moderate",
+          "category": "interaction",
+          "description": "Minimal controls; lacks billing-period date picker & export button."
+        },
+        {
+          "severity": "moderate",
+          "category": "data",
+          "description": "Honesty is strong (distinguishes unverifiable vs verified savings), but live HA baseline data is unverified."
+        },
+        {
+          "severity": "minor",
+          "category": "layout",
+          "description": "Decision store & coordinator cards appear stacked without tabbed separation."
+        },
+        {
+          "severity": "minor",
+          "category": "semantics",
+          "description": "Needs clearer visual distinction between avoided cost estimate and metered bill difference."
+        }
+      ]
+    },
+    {
+      "id": "device-management",
+      "module_id": "WP2",
+      "mockups": [
+        "references/configuration/device-entity-mapping.jpeg",
+        "references/devices/ev-intelligence.jpeg"
+      ],
+      "screenshot": "docs/ui/screenshots/alpha9/device-management.png",
+      "alpha8_weighted_score": 71.1,
+      "weighted_score": 72.7,
+      "delta_vs_alpha8": 1.6,
+      "status_flags": {
+        "route_exists": true,
+        "ui_implemented": true,
+        "backend_connected": true,
+        "interactions_verified_mocked_ws": true,
+        "persistent_config_verified_unit": true,
+        "visual_reference_reviewed": true,
+        "software_tested": true,
+        "native_ha_integration_tested": false,
+        "hardware_qualified": false
+      },
+      "discrepancies": [
+        {
+          "severity": "major",
+          "category": "graphics",
+          "description": "No visual installation hierarchy tree or inline device-status sparklines matching device-entity-mapping.jpeg."
+        },
+        {
+          "severity": "moderate",
+          "category": "interaction",
+          "description": "Editing complex multi-inverter/multi-battery/EV topologies requires nested selects rather than guided modal cards."
+        },
+        {
+          "severity": "moderate",
+          "category": "data",
+          "description": "Relies on HA registries; live discovery untested in Linux pytest-homeassistant harness."
+        },
+        {
+          "severity": "minor",
+          "category": "layout",
+          "description": "EV Intelligence mockup (SCR-B03) has no dedicated standalone route (folded into device-management)."
+        },
+        {
+          "severity": "minor",
+          "category": "responsive",
+          "description": "Device rows wrap heavily at 768px tablet width."
+        }
+      ]
+    },
+    {
+      "id": "setup-wizard",
+      "module_id": "WP2",
+      "mockups": [
+        "references/configuration/system-setup-onboarding.jpeg"
+      ],
+      "screenshot": "docs/ui/screenshots/alpha9/setup-wizard.png",
+      "alpha8_weighted_score": 72.3,
+      "weighted_score": 73.7,
+      "delta_vs_alpha8": 1.4,
+      "status_flags": {
+        "route_exists": true,
+        "ui_implemented": true,
+        "backend_connected": true,
+        "interactions_verified_mocked_ws": true,
+        "persistent_config_verified_unit": true,
+        "visual_reference_reviewed": true,
+        "software_tested": true,
+        "native_ha_integration_tested": false,
+        "hardware_qualified": false
+      },
+      "discrepancies": [
+        {
+          "severity": "major",
+          "category": "graphics",
+          "description": "Missing visual step-progress illustration and auto-discovered device topology preview card from system-setup-onboarding.jpeg."
+        },
+        {
+          "severity": "moderate",
+          "category": "interaction",
+          "description": "End-to-end persistence across real HA restart is verified in unit mocks only, not on live HA OS."
+        },
+        {
+          "severity": "moderate",
+          "category": "data",
+          "description": "Non-destructive contamination repair works cleanly; discovery previews rely on HA entity registry metadata."
+        },
+        {
+          "severity": "minor",
+          "category": "layout",
+          "description": "Long wizard steps scroll deeply on laptop viewports."
+        },
+        {
+          "severity": "minor",
+          "category": "responsive",
+          "description": "Step indicator buttons wrap into multiple rows below 600px."
+        }
+      ]
+    },
+    {
+      "id": "device-compatibility",
+      "module_id": "DEVICE-PROFILES",
+      "mockups": [
+        "references/devices/device-intelligence.jpeg"
+      ],
+      "screenshot": "docs/ui/screenshots/alpha9/device-compatibility.png",
+      "alpha8_weighted_score": 65.6,
+      "weighted_score": 68.0,
+      "delta_vs_alpha8": 2.4,
+      "status_flags": {
+        "route_exists": true,
+        "ui_implemented": true,
+        "backend_connected": true,
+        "interactions_verified_mocked_ws": true,
+        "persistent_config_verified_unit": true,
+        "visual_reference_reviewed": true,
+        "software_tested": true,
+        "native_ha_integration_tested": false,
+        "hardware_qualified": false
+      },
+      "discrepancies": [
+        {
+          "severity": "major",
+          "category": "graphics",
+          "description": "Text-card list lacks visual capability matrix icons and protocol badges from device-intelligence.jpeg."
+        },
+        {
+          "severity": "moderate",
+          "category": "data",
+          "description": "All manufacturer profiles (Deye, Felicity, DTSU666) are read-only metadata; zero physical hardware qualification."
+        },
+        {
+          "severity": "moderate",
+          "category": "interaction",
+          "description": "No search/filter by manufacturer, protocol, or capability."
+        },
+        {
+          "severity": "minor",
+          "category": "layout",
+          "description": "Wide whitespace when only 3 reference profiles exist."
+        },
+        {
+          "severity": "minor",
+          "category": "semantics",
+          "description": "Explicitly flags hardware_qualified=false."
+        }
+      ]
+    },
+    {
+      "id": "safety-shadow",
+      "module_id": "SAFETY",
+      "mockups": [
+        "references/health/system-health-diagnostics.jpeg"
+      ],
+      "screenshot": "docs/ui/screenshots/alpha9/safety-shadow.png",
+      "alpha8_weighted_score": 72.4,
+      "weighted_score": 73.3,
+      "delta_vs_alpha8": 0.9,
+      "status_flags": {
+        "route_exists": true,
+        "ui_implemented": true,
+        "backend_connected": true,
+        "interactions_verified_mocked_ws": true,
+        "persistent_config_verified_unit": true,
+        "visual_reference_reviewed": true,
+        "software_tested": true,
+        "native_ha_integration_tested": false,
+        "hardware_qualified": false
+      },
+      "discrepancies": [
+        {
+          "severity": "major",
+          "category": "graphics",
+          "description": "No visual Safety & Control Gateway pipeline diagram (L0-L4 gates + write-lock LEDs)."
+        },
+        {
+          "severity": "moderate",
+          "category": "interaction",
+          "description": "Dense form buttons could be grouped into clearer tabs."
+        },
+        {
+          "severity": "moderate",
+          "category": "data",
+          "description": "Shadow-mode equivalence relies on offline/mocked Recorder reads in browser E2E."
+        },
+        {
+          "severity": "minor",
+          "category": "layout",
+          "description": "Audit log list lacks severity filter chips."
+        },
+        {
+          "severity": "minor",
+          "category": "semantics",
+          "description": "Hard write-lock, L0 default, and E-stop simulation behave strictly fail-closed."
+        }
+      ]
+    },
+    {
+      "id": "resources-compute",
+      "module_id": "WP8",
+      "mockups": [
+        "references/design/global-design-system.jpg"
+      ],
+      "screenshot": "docs/ui/screenshots/alpha9/resources-compute.png",
+      "alpha8_weighted_score": 67.0,
+      "weighted_score": 68.6,
+      "delta_vs_alpha8": 1.6,
+      "status_flags": {
+        "route_exists": true,
+        "ui_implemented": true,
+        "backend_connected": true,
+        "interactions_verified_mocked_ws": true,
+        "persistent_config_verified_unit": true,
+        "visual_reference_reviewed": true,
+        "software_tested": true,
+        "native_ha_integration_tested": false,
+        "hardware_qualified": false
+      },
+      "discrepancies": [
+        {
+          "severity": "major",
+          "category": "graphics",
+          "description": "Missing live CPU/RAM/worker-latency gauges & Frigate coexistence headroom chart."
+        },
+        {
+          "severity": "moderate",
+          "category": "data",
+          "description": "No measured Intel N100 12 GB RAM telemetry yet (168h soak test not run)."
+        },
+        {
+          "severity": "moderate",
+          "category": "interaction",
+          "description": "Worker URL/mTLS config diagnostics are read-only; no guided pairing wizard inside view."
+        },
+        {
+          "severity": "minor",
+          "category": "layout",
+          "description": "Raw diagnostic fields look utilitarian vs global-design-system.jpg."
+        },
+        {
+          "severity": "minor",
+          "category": "semantics",
+          "description": "Clearly distinguishes SW vs HW watchdog availability."
+        }
+      ]
+    },
+    {
+      "id": "health-center",
+      "module_id": "WP3",
+      "mockups": [
+        "references/resources/water-intelligence.jpg",
+        "references/resources/gas-fuel-intelligence.jpeg",
+        "references/comfort/comfort-intelligence.jpeg",
+        "references/comfort/lighting-intelligence.jpeg"
+      ],
+      "screenshot": "docs/ui/screenshots/alpha9/health-center.png",
+      "alpha8_weighted_score": 73.4,
+      "weighted_score": 74.9,
+      "delta_vs_alpha8": 1.5,
+      "status_flags": {
+        "route_exists": true,
+        "ui_implemented": true,
+        "backend_connected": true,
+        "interactions_verified_mocked_ws": true,
+        "persistent_config_verified_unit": true,
+        "visual_reference_reviewed": true,
+        "software_tested": true,
+        "native_ha_integration_tested": false,
+        "hardware_qualified": false
+      },
+      "discrepancies": [
+        {
+          "severity": "major",
+          "category": "graphics",
+          "description": "Hydraulic & Fuel topologies remain static schematics; Pareto chart now backed by real generate_pareto_frontier (honest empty state if no candidates)."
+        },
+        {
+          "severity": "moderate",
+          "category": "layout",
+          "description": "Combines Water, Gas, Comfort, Lighting, What-If, Optimization Preferences & Topology on one tall scrolling page."
+        },
+        {
+          "severity": "moderate",
+          "category": "data",
+          "description": "No dedicated standalone routes for Water, Gas, Comfort, or Lighting Intelligence mockups (consolidated here)."
+        },
+        {
+          "severity": "minor",
+          "category": "interaction",
+          "description": "Optimization preference sliders save via building/objectives, but do not live-trigger a re-ranked recommendation preview."
+        },
+        {
+          "severity": "minor",
+          "category": "responsive",
+          "description": "5-slider grid stacks nicely, though tall scroll height is heavy on mobile."
+        }
+      ]
+    },
+    {
+      "id": "notification-center",
+      "module_id": "WP3",
+      "mockups": [
+        "references/health/system-health-diagnostics.jpeg"
+      ],
+      "screenshot": "docs/ui/screenshots/alpha9/notification-center.png",
+      "alpha8_weighted_score": 68.5,
+      "weighted_score": 78.9,
+      "delta_vs_alpha8": 10.4,
+      "status_flags": {
+        "route_exists": true,
+        "ui_implemented": true,
+        "backend_connected": true,
+        "interactions_verified_mocked_ws": true,
+        "persistent_config_verified_unit": true,
+        "visual_reference_reviewed": true,
+        "software_tested": true,
+        "native_ha_integration_tested": false,
+        "hardware_qualified": false
+      },
+      "discrepancies": [
+        {
+          "severity": "moderate",
+          "category": "data",
+          "description": "Real SQLite notifications table & ehx_core/notifications.py verified in offline unit tests; live HA event push untested in Linux HA."
+        },
+        {
+          "severity": "moderate",
+          "category": "graphics",
+          "description": "Clean card-based inbox matching Warm Sand & Indigo; lacks severity distribution sparkline or time grouping headers."
+        },
+        {
+          "severity": "minor",
+          "category": "interaction",
+          "description": "Filters (severity/category/unread), Mark Read/Unread, Acknowledge, Acknowledge All, and deep-link 'Open module' all wired; snooze/mute rules not yet added."
+        },
+        {
+          "severity": "minor",
+          "category": "layout",
+          "description": "Two stacked select dropdowns take full card width on 1440px desktop (could sit side-by-side)."
+        },
+        {
+          "severity": "minor",
+          "category": "semantics",
+          "description": "Successfully decoupled from topology-studio route (34/34 views synced)."
+        }
+      ]
+    },
+    {
+      "id": "topology-studio",
+      "module_id": "WP2",
+      "mockups": [
+        "references/configuration/installation-topology-studio.jpeg"
+      ],
+      "screenshot": "docs/ui/screenshots/alpha9/topology-studio.png",
+      "alpha8_weighted_score": null,
+      "weighted_score": 76.9,
+      "delta_vs_alpha8": null,
+      "status_flags": {
+        "route_exists": true,
+        "ui_implemented": true,
+        "backend_connected": true,
+        "interactions_verified_mocked_ws": true,
+        "persistent_config_verified_unit": true,
+        "visual_reference_reviewed": true,
+        "software_tested": true,
+        "native_ha_integration_tested": false,
+        "hardware_qualified": false
+      },
+      "discrepancies": [
+        {
+          "severity": "moderate",
+          "category": "data",
+          "description": "Screenshot (alpha9-topology-1440.png) shows 'Dom referencyjny' from the E2E browser mock fixture \u2014 NOT production default data."
+        },
+        {
+          "severity": "moderate",
+          "category": "graphics",
+          "description": "Interactive domain-filtered, zoomable node-link SVG graph with typed port coloring; no drag-to-wire port editing yet."
+        },
+        {
+          "severity": "moderate",
+          "category": "interaction",
+          "description": "Draft/validate controls present; node repositioning & undo/redo not implemented on graph canvas."
+        },
+        {
+          "severity": "minor",
+          "category": "layout",
+          "description": "Clean centered layout with generous canvas padding."
+        },
+        {
+          "severity": "minor",
+          "category": "semantics",
+          "description": "Explicitly enforces typed port compatibility (potable water separated from heating loop, DC from AC)."
+        }
+      ]
+    },
+    {
+      "id": "update-manager",
+      "module_id": "WP8",
+      "mockups": [
+        "references/health/system-health-diagnostics.jpeg"
+      ],
+      "screenshot": "docs/ui/screenshots/alpha9/update-manager.png",
+      "alpha8_weighted_score": 58.6,
+      "weighted_score": 75.5,
+      "delta_vs_alpha8": 16.9,
+      "status_flags": {
+        "route_exists": true,
+        "ui_implemented": true,
+        "backend_connected": true,
+        "interactions_verified_mocked_ws": true,
+        "persistent_config_verified_unit": true,
+        "visual_reference_reviewed": true,
+        "software_tested": true,
+        "native_ha_integration_tested": false,
+        "hardware_qualified": false
+      },
+      "discrepancies": [
+        {
+          "severity": "moderate",
+          "category": "data",
+          "description": "No remote update feed configured (update_source_configured=false shown honestly; never performs unapproved live updates)."
+        },
+        {
+          "severity": "moderate",
+          "category": "graphics",
+          "description": "Installed/Worker/SQLite/Update KPI cards & compliance list render cleanly; lacks visual revision diff tree or timeline chart."
+        },
+        {
+          "severity": "minor",
+          "category": "interaction",
+          "description": "Create Draft, Validate, Integrity/Backup Check, explicit confirmation checkbox, and Rollback guide implemented; live HA restore remains manual."
+        },
+        {
+          "severity": "minor",
+          "category": "layout",
+          "description": "Single-card revision list sits below generous whitespace when only 1 revision exists."
+        },
+        {
+          "severity": "minor",
+          "category": "semantics",
+          "description": "Clearly locks physical_control_supported=false and guards lifecycle changes with confirmation checkbox."
+        }
+      ]
+    },
+    {
+      "id": "export-center",
+      "module_id": "WP3",
+      "mockups": [
+        "references/reports/history-savings-analysis.jpeg"
+      ],
+      "screenshot": "docs/ui/screenshots/alpha9/export-center.png",
+      "alpha8_weighted_score": 66.9,
+      "weighted_score": 69.8,
+      "delta_vs_alpha8": 2.9,
+      "status_flags": {
+        "route_exists": true,
+        "ui_implemented": true,
+        "backend_connected": true,
+        "interactions_verified_mocked_ws": true,
+        "persistent_config_verified_unit": true,
+        "visual_reference_reviewed": true,
+        "software_tested": true,
+        "native_ha_integration_tested": false,
+        "hardware_qualified": false
+      },
+      "discrepancies": [
+        {
+          "severity": "major",
+          "category": "graphics",
+          "description": "Shows honest empty state when report.resource_balance is absent \u2014 needs real Recorder-aggregated Sankey data."
+        },
+        {
+          "severity": "moderate",
+          "category": "interaction",
+          "description": "Working Download JSON button present, but lacks CSV/PDF/date-range/report-type selection."
+        },
+        {
+          "severity": "moderate",
+          "category": "data",
+          "description": "SQLite v4 integrity & SW/HW watchdog readouts verified in unit tests; unverified on live HA OS."
+        },
+        {
+          "severity": "minor",
+          "category": "layout",
+          "description": "Expanded JSON preview dumps unformatted long text inside details box."
+        },
+        {
+          "severity": "minor",
+          "category": "semantics",
+          "description": "Secret redaction and location omission work cleanly."
+        }
+      ]
+    },
+    {
+      "id": "diagnostics",
+      "module_id": "WP1",
+      "mockups": [
+        "references/health/system-health-diagnostics.jpeg"
+      ],
+      "screenshot": "docs/ui/screenshots/alpha9/diagnostics.png",
+      "alpha8_weighted_score": 65.8,
+      "weighted_score": 68.8,
+      "delta_vs_alpha8": 3.0,
+      "status_flags": {
+        "route_exists": true,
+        "ui_implemented": true,
+        "backend_connected": true,
+        "interactions_verified_mocked_ws": true,
+        "persistent_config_verified_unit": true,
+        "visual_reference_reviewed": true,
+        "software_tested": true,
+        "native_ha_integration_tested": false,
+        "hardware_qualified": false
+      },
+      "discrepancies": [
+        {
+          "severity": "major",
+          "category": "graphics",
+          "description": "Raw monospace diagnostic report lacks visual subsystem health dashboard & latency timeline from system-health-diagnostics.jpeg."
+        },
+        {
+          "severity": "moderate",
+          "category": "interaction",
+          "description": "No one-click copy-to-clipboard confirmation badge or bundle filter toggles."
+        },
+        {
+          "severity": "moderate",
+          "category": "data",
+          "description": "Live HA log bundle & Recorder DB stats unverified on Linux HA."
+        },
+        {
+          "severity": "minor",
+          "category": "layout",
+          "description": "Long diagnostic keys wrap inside small viewport."
+        },
+        {
+          "severity": "minor",
+          "category": "semantics",
+          "description": "Redacts secrets/coordinates faithfully."
+        }
+      ]
+    },
+    {
+      "id": "system",
+      "module_id": "CONFIGURATION",
+      "mockups": [
+        "references/design/global-design-system.jpg"
+      ],
+      "screenshot": "docs/ui/screenshots/alpha9/system.png",
+      "alpha8_weighted_score": 72.2,
+      "weighted_score": 72.9,
+      "delta_vs_alpha8": 0.7,
+      "status_flags": {
+        "route_exists": true,
+        "ui_implemented": true,
+        "backend_connected": true,
+        "interactions_verified_mocked_ws": true,
+        "persistent_config_verified_unit": true,
+        "visual_reference_reviewed": true,
+        "software_tested": true,
+        "native_ha_integration_tested": false,
+        "hardware_qualified": false
+      },
+      "discrepancies": [
+        {
+          "severity": "moderate",
+          "category": "graphics",
+          "description": "Settings form lacks visual theme/mode preview cards matching global-design-system.jpg."
+        },
+        {
+          "severity": "moderate",
+          "category": "interaction",
+          "description": "Basic/Expert toggle sits in sidebar while theme/worker settings sit in System."
+        },
+        {
+          "severity": "moderate",
+          "category": "data",
+          "description": "Worker pairing/mTLS tested in WSL2 Ubuntu (10/10), not yet inside real HA OS Supervisor."
+        },
+        {
+          "severity": "minor",
+          "category": "layout",
+          "description": "Legacy advisory settings form is long and dense."
+        },
+        {
+          "severity": "minor",
+          "category": "semantics",
+          "description": "Non-actuating invariant strictly locked."
+        }
+      ]
+    }
+  ]
+}

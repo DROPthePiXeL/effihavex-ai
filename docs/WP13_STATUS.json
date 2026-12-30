@@ -1,0 +1,95 @@
+{
+  "schema_version": 1,
+  "milestone": "WP13 — Autonomous Learning, Whole-Building Intelligence and Coordinated Optimization",
+  "staging_version": "0.11.0-alpha.6",
+  "product_version": "0.11.0",
+  "engine_version": "0.4.6",
+  "api_version": 1,
+  "wire_schema_version": 1,
+  "physical_control_supported": false,
+  "batches": {
+    "batch_a_runtime_hardening": {
+      "status": "implemented_and_verified",
+      "modules": [
+        "custom_components/effihavex_ai/ehx_core/adaptive_scheduler.py",
+        "custom_components/effihavex_ai/storage.py",
+        "custom_components/effihavex_ai/building_runtime.py"
+      ],
+      "notes": "AdaptiveEvaluationScheduler (debounce 15s, min 60s, max 900s, pressure x2.5), SHA-256 recommendation_fingerprint dedup, additive building_decisions table keeping PRAGMA user_version=3, non-destructive migration from CONF_BUILDING_MODEL, bounded memory fallback when HA config paths absent."
+    },
+    "batch_b_device_intelligence": {
+      "status": "implemented_and_verified",
+      "modules": ["custom_components/effihavex_ai/ehx_core/device_intelligence.py"],
+      "notes": "Cold start (<12 samples), locked manual/manufacturer provenance, IQR outlier filtering, standby/typical/cycles/startup/TOD/correlation/COP, drift & cycling detection, honest NILM disclaimer."
+    },
+    "batch_c_building_learning_and_comfort": {
+      "status": "implemented_and_verified",
+      "modules": ["custom_components/effihavex_ai/ehx_core/building_learning.py"],
+      "notes": "Thermal RC regression, chronological 1R1C vs 2R2C validation (5% MAE gate), 6 comfort profiles (occupied/unoccupied/night/away/holiday/custom), never invents occupancy."
+    },
+    "batch_d_multi_utility_intelligence": {
+      "status": "implemented_and_verified",
+      "modules": ["custom_components/effihavex_ai/ehx_core/multi_utility_analytics.py"],
+      "notes": "Hierarchical main/submeter aggregation preventing double counting, reset handling, canonical unit conversion, confirmed-tariff-only Decimal costs, missing-meter hints."
+    },
+    "batch_e_global_optimization_coordinator": {
+      "status": "implemented_and_verified",
+      "modules": ["custom_components/effihavex_ai/ehx_core/optimization_coordinator.py"],
+      "notes": "5 normalized priority sliders & presets (balanced/economy/comfort/eco/custom), hard-gate rejection before scoring, cross-domain conflict resolution (heating/cooling, vent/heat, battery/DHW PV share, EV/grid limit, short-cycle guard)."
+    },
+    "batch_f_savings_and_predictive_diagnostics": {
+      "status": "implemented_and_verified",
+      "modules": ["custom_components/effihavex_ai/ehx_core/savings_and_diagnostics.py"],
+      "notes": "Strict separation of predicted/simulated/estimated_realized/measured/unverifiable savings, HDD weather normalization, <80% coverage gate, 8 lightweight anomaly rules with evidence/alternatives/diagnostic steps."
+    },
+    "batch_g_ui_and_runtime_wiring": {
+      "status": "implemented_and_verified",
+      "modules": [
+        "custom_components/effihavex_ai/building_ws.py",
+        "custom_components/effihavex_ai/panel/predictive-maintenance.js",
+        "custom_components/effihavex_ai/panel/savings-verification.js",
+        "custom_components/effihavex_ai/panel/health-center.js",
+        "custom_components/effihavex_ai/panel/building-overview.js",
+        "custom_components/effihavex_ai/panel/shadow.js",
+        "custom_components/effihavex_ai/panel/charts.js",
+        "custom_components/effihavex_ai/panel/advisory-panel.js"
+      ],
+      "notes": "Added 5 building/* WS commands, 2 new lazy views (predictive-maintenance, energy-savings-verification), 5-slider preferences & comfort profile selector, Decision Centre overview pills, SafeControlGateway UI, utility breakdown SVG, directional graph defs."
+    },
+    "batch_h_safe_control_architecture": {
+      "status": "implemented_simulation_only",
+      "modules": ["custom_components/effihavex_ai/ehx_core/safe_control.py"],
+      "notes": "SafeControlGateway with software emergency stop, manual override, range/rate/dwell/conflict checks, simulated ACK & post-state verification. physical_control_supported=False permanently locked."
+    },
+    "batch_i_verification_and_staging": {
+      "status": "implemented_and_verified",
+      "modules": [
+        "tests/test_wp13_acceptance.py",
+        "tools/stage_alpha6.py",
+        "dist/staging/0.11.0-alpha.6/"
+      ],
+      "notes": "15/15 acceptance scenarios pass on both Windows .venv and Linux WSL2 Python 3.14.4."
+    }
+  },
+  "verification": {
+    "fast_gate_source_only": "PASS (205 Python files, 21 panel assets 126,408 B gz, 33 views synced, 39 passed / 240 subtests, frontend 21/21 pass)",
+    "pytest_full_suite_initial": "469 passed, 1 failed (test_wp12_runtime fallback reload), 16 skipped, 265 subtests passed (62.15s)",
+    "pytest_targeted_rerun_after_fix": "19 passed, 0 failed in 0.44s (test_wp12_runtime.py + test_wp13_acceptance.py)",
+    "venv_ha_local_assistant": "1 passed, 0 failed (1.53s)",
+    "wsl2_ubuntu_mtls": "10 passed, 0 failed (0.696s combined run)",
+    "wsl2_ubuntu_wp13_acceptance": "15 passed, 0 failed, 0 skipped (0.080s)",
+    "node_frontend_unit_tests": "21 passed, 0 failed (59,979 B gz initial 3 assets)",
+    "chrome_headless_e2e": "PASS (desktop + 320px mobile + 5 WP13 screenshots)"
+  },
+  "known_minor_ui_followups": [
+    "health-center.js comfort profile select displays raw enum values (occupied/night/...) instead of localized PL/EN labels",
+    "charts.js renderRelationshipGraphSvg arrowheads terminate behind rect centers and should be offset to rect perimeter"
+  ],
+  "environment_blocked": [
+    "Linux pytest-homeassistant harness (6 test_ha_*.py modules; Windows lacks POSIX fcntl and WSL2 lacks pytest/homeassistant)",
+    "Docker/OCI amd64/aarch64 build & smoke test (Docker Desktop stopped)",
+    "Intel N100 12 GB RAM 168-hour coexistence soak",
+    "Physical hardware qualification (Deye, Felicity, DTSU666, HVAC)",
+    "Original design mockups (Przegląd@2x.png, Modele i zasoby@2x.png) absent from repository/attachments"
+  ]
+}

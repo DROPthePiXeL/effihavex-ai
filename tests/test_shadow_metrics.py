@@ -4,7 +4,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from custom_components.effihavex_ai.shadow_metrics import evaluate_shadow
+from custom_components.effihavex_ai.shadow_metrics import EnergyEquivalencePolicy, evaluate_shadow
 
 
 _START = datetime(2026, 10, 25, tzinfo=UTC)
@@ -61,3 +61,29 @@ def test_future_price_and_early_evaluation_are_rejected():
         evaluate_shadow(_record(), _observations(), _END - timedelta(seconds=1))
     with pytest.raises(ValueError):
         evaluate_shadow(_record(), _observations(), _END.replace(tzinfo=None))
+
+
+def test_equivalence_policy_reports_tolerance_and_double_counting():
+    meter = _observations()
+    meter[0]["device"] = "0.996"
+    strict = evaluate_shadow(_record(), meter, _END)
+    assert strict["status"] == "unequal_energy"
+    assert strict["outcome"]["benefit"] is None
+    assert strict["outcome"]["benefit_reliable"] is False
+    assert strict["outcome"]["data_quality"] == "insufficient_equivalence"
+    assert strict["outcome"]["energy_delta_kwh"] == "-0.004"
+
+    class1 = EnergyEquivalencePolicy.for_meter_class("class_1")
+    relaxed = evaluate_shadow(_record(), meter, _END, policy=class1)
+    assert relaxed["status"] == "evaluated"
+    assert relaxed["outcome"]["data_quality"] == "within_meter_tolerance"
+    assert relaxed["outcome"]["benefit_reliable"] is True
+    assert relaxed["outcome"]["benefit"] is not None
+
+    overlap_record = {**_record(), "base_load_includes_device": True}
+    assert evaluate_shadow(overlap_record, _observations(), _END)["reason"] == "base_load_double_counting"
+    zero_base = _observations()
+    zero_base[0]["base_load"] = "0"
+    warned = evaluate_shadow(_record(), zero_base, _END)
+    assert warned["outcome"]["base_load_overlap_warning"] is True
+    assert warned["outcome"]["benefit_reliable"] is False

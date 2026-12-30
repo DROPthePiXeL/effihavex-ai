@@ -104,6 +104,9 @@ def release_plan() -> tuple[dict[str, dict[str, bytes]], dict[str, object]]:
     catalog = (ROOT / "docs/safety/constraints.json").read_bytes()
     release = json.loads((ROOT / RELEASE).read_bytes())
     status = json.loads(native[(DOMAIN / "module_status.json").as_posix()])
+    authoritative_status = (ROOT / "docs" / "MODULE_STATUS.json").read_bytes()
+    if native[(DOMAIN / "module_status.json").as_posix()] != authoritative_status:
+        raise ValueError("docs/MODULE_STATUS.json and the bundled module_status.json differ")
     build = status["build"]
     if (build["id"] != release["build_id"] or build["product"] != release["product_version"]
             or build["engine"] != ENGINE_VERSION or build["api"] != API_VERSION):

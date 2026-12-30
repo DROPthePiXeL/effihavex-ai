@@ -137,8 +137,10 @@ def test_battery_proposal_accounts_for_existing_output_and_respects_reserve():
     assert discharge.proposed_kw == Decimal("1.08")
     assert saturated.reason is AdvisoryReason.SOC_LIMIT_REACHED
     assert saturated.action is None
+    assert reversal.status is AdvisoryStatus.PROPOSED
     assert reversal.reason is AdvisoryReason.BATTERY_DIRECTION_CHANGE
-    assert reversal.action is None
+    assert reversal.action is AdvisoryAction.STOP_BATTERY
+    assert reversal.proposed_kw == Decimal("0")
 
 
 def _evidence(capability, dimension, **changes):

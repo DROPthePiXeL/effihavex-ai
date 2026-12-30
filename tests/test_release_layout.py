@@ -46,3 +46,17 @@ def test_archive_rejects_missing_extra_and_stale_entries_before_extraction(tmp_p
     archive(path, entries)
     assert verify_archive(path, destination, entries) == 2
     assert (destination / "pkg/a.py").read_bytes() == b"a"
+
+
+def test_app_container_hardening_and_arch_support():
+    files, _ = release_plan()
+    app = next(entries for name, entries in files.items() if name.endswith("-haos-app.zip"))
+    config = json.loads(app[f"{APP_SLUG}/config.json"])
+    assert "amd64" in config["arch"] and "aarch64" in config["arch"]
+    assert config["options"]["enable_private_tls"] is False
+    dockerfile = app[f"{APP_SLUG}/Dockerfile"].decode("utf-8")
+    assert "USER 65532:65532" in dockerfile
+    assert "INSTALL_OPTIMIZER" in dockerfile
+    assert "HEALTHCHECK" in dockerfile
+    run_py = app[f"{APP_SLUG}/run.py"].decode("utf-8")
+    assert "PATH" in run_py and "EHX_WORKER_TOKEN_FILE" in run_py

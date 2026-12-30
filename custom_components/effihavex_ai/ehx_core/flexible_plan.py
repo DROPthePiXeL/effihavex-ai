@@ -72,7 +72,9 @@ def _series(
         profile = point.method in ("daily_profile", "weekly_profile") and count is not None and 3 <= count <= 336
         recent = (signal == "recorder:base_load" and point.method == "persistence"
                   and count == 1 and start - first < 6 * _HOUR)
-        if (not (profile or recent) or point.quantity.unit is not Unit.KW
+        night = (signal == "recorder:pv" and point.method == "solar_night_mask"
+                 and count == 0 and point.quantity.value == 0)
+        if (not (profile or recent or night) or point.quantity.unit is not Unit.KW
                 or not _power(point.quantity.value, 1_000_000) or point.interval.duration != _HOUR
                 or (start - first) % _HOUR or not timedelta() <= start - first < 24 * _HOUR):
             raise ValueError("expected supported hourly Recorder power points")

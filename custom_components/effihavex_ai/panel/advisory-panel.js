@@ -15,7 +15,7 @@ const SETTING_LABELS = {
   flexible_load_kw: "loadPower", margin_kw: "margin", max_age_seconds: "age", battery_power_entity_id: "batteryPowerSource",
   battery_positive_discharge: "batteryPolarity", battery_soc_entity_id: "batterySocSource", battery_capacity_kwh: "batteryCapacity",
   min_soc: "minSoc", max_soc: "maxSoc", max_charge_kw: "maxCharge", max_discharge_kw: "maxDischarge",
-  discharge_efficiency: "efficiency",
+  charge_efficiency: "chargeEfficiency", discharge_efficiency: "efficiency",
 };
 const DISPOSITIONS = ["manual_applied", "dismissed"];
 const VIEW_GROUPS = {
@@ -31,20 +31,44 @@ const VIEW_GROUPS = {
   ] },
   management: { icon: "mdi:cog-outline", views: [
     "device-management", "setup-wizard", "device-compatibility", "safety-shadow", "resources-compute", "health-center",
-    "notification-center", "update-manager", "export-center", "diagnostics", "system",
+    "notification-center", "topology-studio", "update-manager", "export-center", "diagnostics", "system",
   ] },
 };
 const VIEWS = Object.fromEntries(Object.entries(VIEW_GROUPS).flatMap(([group, { views }]) => views.map((view) => [view, group])));
 const DATA_VIEWS = new Set(["overview", "energy-flow", "data-quality", "optimize", "strategy-studio", "decision-history"]);
+const OBSERVER_VIEWS = new Set(["overview", "energy-flow", "data-quality", "device-management", "setup-wizard", "diagnostics", "export-center"]);
 const LAZY_VIEWS = Object.freeze({
+  "what-if": "what-if.js",
+  "ai-learning": "learning.js",
+  "model-selection": "learning.js",
+  "model-benchmark": "learning.js",
+  "device-signatures": "signatures.js",
+  "block-studio": "blocks.js",
   "safety-shadow": "shadow.js",
+  "setup-wizard": "wizard.js",
+  "battery-health": "battery-health.js",
+  "meter-intelligence": "meter-intelligence.js",
+  "thermal-intelligence": "thermal-intelligence.js",
+  "device-compatibility": "device-compatibility.js",
+  "device-management": "relationships.js",
+  "digital-twin": "digital-twin-hub.js",
+  "resources-compute": "resources.js",
+  "health-center": "health-center.js",
+  "predictive-maintenance": "predictive-maintenance.js",
+  "energy-savings-verification": "savings-verification.js",
+  "backtesting": "backtesting.js",
+  "simulation-lab": "roi-planner.js",
+  "notification-center": "notification-center.js",
+  "topology-studio": "topology-studio.js",
+  "update-manager": "system-versions.js",
+  "export-center": "export-center.js",
 });
 const WORKING_VIEWS = new Set([...DATA_VIEWS, ...Object.keys(LAZY_VIEWS), "forecasts", "tariffs", "diagnostics", "system"]);
 const FORECAST_TARGETS = { pv: "forecastPV", base_load: "forecastBaseLoad" };
 const FORECAST_SETTINGS = { pv_entity_id: "pv", base_load_entity_id: "base_load" };
 const FORECAST_STATUSES = new Set(["not_configured", "source_unavailable", "insufficient_history", "recorder_unavailable",
   "query_failed", "ready", "partial"]);
-const FORECAST_METHODS = new Set(["weekly_profile", "daily_profile", "persistence"]);
+const FORECAST_METHODS = new Set(["weekly_profile", "daily_profile", "persistence", "solar_night_mask"]);
 const FORECAST_PAGE_SIZE = 6;
 const FORECAST_LOOKBACK_HOURS = 336;
 const FORECAST_HORIZON_HOURS = 24;
@@ -69,6 +93,14 @@ const REQUEST_COMMANDS = new Set([
   ...["dashboard", "discovery", "evaluate", "history", "preview", "configure", "record", "stop", "resume"].map((command) => COMMAND + command),
   ...["dashboard", "preview", "configure", "forecast"].map((command) => TARIFF_COMMAND + command), DEVELOPMENT_COMMAND,
   ...["dashboard", "configure", "generate"].map((command) => FORECAST_COMMAND + command),
+  ...["dashboard", "record", "evaluate"].map((command) => "effihavex_ai/shadow/" + command),
+  ...["dashboard", "save", "pause", "history", "balance", "export"].map((command) => "effihavex_ai/observer/" + command),
+  ...["dashboard", "select", "benchmark", "promote", "rollback"].map((command) => "effihavex_ai/learning/" + command),
+  ...["dashboard", "compare"].map((command) => "effihavex_ai/what_if/" + command),
+  ...["dashboard", "configure", "confirm"].map((command) => "effihavex_ai/signatures/" + command),
+  ...["dashboard", "save", "delete", "validate"].map((command) => "effihavex_ai/blocks/" + command),
+  ...["battery_health", "meter_intelligence", "thermal_intelligence", "device_profiles", "worker_status", "configure_telemetry"].map((command) => "effihavex_ai/intelligence/" + command),
+  ...["dashboard", "discover", "get_model", "save_model", "relationships", "device_detail", "objectives", "control_policy", "dry_run", "what_if", "apply_discovery", "repair_preview", "repair_apply", "decision_history", "device_intelligence", "coordinate", "savings_verification", "predictive_diagnostics", "simulate_control", "config_versions", "cashflow", "backtest_faults", "automation_simulate", "multi_resource", "relationship_graph_full", "fixture_preview", "export_report", "floor_plan", "room_intelligence", "notifications"].map((command) => "effihavex_ai/building/" + command),
 ]);
 const REPORT_STATUSES = new Set([
   "baseline", "functional", "complete", "stub", "unavailable",
@@ -76,6 +108,7 @@ const REPORT_STATUSES = new Set([
   "fast_gate_verified", "unit_tested", "integration_tested", "simulation_tested",
   "hardware_validation_pending", "hardware_validated", "production_qualified",
   "connected", "not_configured", "disabled", "degraded", "ready", "unknown",
+  "circuit_open", "offline", "unconfigured",
 ]);
 const ERROR_CODES = new Set([
   "unauthorized", "invalid_format", "invalid_settings", "invalid_configuration", "stale_configuration",
@@ -90,7 +123,7 @@ const BUILD_LABELS = [
 ];
 const VERSION = /^v?\d+(?:\.\d+){1,3}(?:[-+._][a-z0-9.]+)?$/i;
 const BUILD_ID = /^(?:dev-v?\d+(?:\.\d+){1,3}|(?:ehx-)?v?\d+(?:\.\d+){1,3}[-+._][a-f0-9]{7,64}|[a-f0-9]{7,64})$/i;
-const PROFILE_CHOICES = new Set(["ultra_low", "low", "balanced", "performance", "auto", "unknown"]);
+const PROFILE_CHOICES = new Set(["ultra_low", "low", "balanced", "performance", "extended", "adaptive", "custom", "auto", "unknown"]);
 const THEMES = ["light", "ha", "dark", "contrast"];
 const PANEL_URL = new URL(import.meta.url);
 const ASSET_VERSION = PANEL_URL.searchParams.get("v") ?? "";
@@ -98,6 +131,8 @@ const ASSET_VERSION = PANEL_URL.searchParams.get("v") ?? "";
 // survives changes to the panel configuration within the same HA browser tab.
 const ELEMENT = /^[a-f0-9]{12}$/.test(ASSET_VERSION) ? `${ELEMENT_PREFIX}-${ASSET_VERSION}` : ELEMENT_PREFIX;
 const THEME_STORAGE = "effihavex-ai:theme";
+const UI_MODE_STORAGE = "effihavex-ai:ui-mode";
+const UI_MODES = ["basic", "expert"];
 const REFRESH_INTERVAL = 45_000;
 const TARIFF_REFRESH_INTERVAL = 30_000;
 const MAX_TARIFF_PROFILES = 8;
@@ -182,7 +217,7 @@ const LANG = {
     "simulation-lab": "Laboratorium symulacji", "block-studio": "Edytor bloków", "energy-savings-verification": "Weryfikacja oszczędności",
     "device-management": "Zarządzanie urządzeniami", "setup-wizard": "Konfiguracja krok po kroku",
     "device-compatibility": "Zgodność urządzeń", "safety-shadow": "Bezpieczeństwo i obserwacja", "resources-compute": "Zasoby i obliczenia",
-    "health-center": "Stan systemu", "notification-center": "Powiadomienia", "update-manager": "Aktualizacje",
+    "health-center": "Stan systemu", "notification-center": "Powiadomienia", "topology-studio": "Topologia instalacji", "update-manager": "Aktualizacje",
     "export-center": "Eksport danych", diagnostics: "Diagnostyka",
     nonActuating: "Wersja deweloperska bez sterowania urządzeniami", viewUnavailable: "Funkcja niedostępna",
     viewUnavailableHelp: "Ten widok nie udostępnia jeszcze działania w tej wersji.",
@@ -255,7 +290,10 @@ const LANG = {
     age: "Maks. wiek pomiaru (s)", batteryPowerSource: "Czujnik mocy akumulatora", batterySocSource: "Czujnik naładowania",
     batteryPolarity: "Dodatnia moc oznacza rozładowanie", batteryCapacity: "Pojemność akumulatora (kWh)",
     minSoc: "Min. naładowanie (%)", maxSoc: "Maks. naładowanie (%)", maxCharge: "Maks. ładowanie (kW)",
-    maxDischarge: "Maks. rozładowanie (kW)", efficiency: "Sprawność rozładowania (ułamek)",
+    maxDischarge: "Maks. rozładowanie (kW)", chargeEfficiency: "Sprawność ładowania (ułamek)", efficiency: "Sprawność rozładowania (ułamek)",
+    advancedSettings: "Ustawienia zaawansowane (dla ekspertów)",
+    advancedSettingsHelp: "Domyślne wartości marginesu i świeżości pomiarów są bezpieczne dla większości instalacji. Elastyczny odbiornik jest właściwością urządzenia w modelu budynku.",
+    resetDefaults: "Przywróć domyślne",
     preview: "Sprawdź i pokaż zmiany", apply: "Zastosuj ustawienia", discard: "Odrzuć podgląd", changeList: "Podgląd zmian",
     previewEffect: "Zmiany dotyczą rekomendacji i używanych odczytów.", noChanges: "Brak zmian.",
     stale_preview: "Podgląd stracił ważność. Sprawdź ustawienia ponownie.", yes: "Tak", no: "Nie",
@@ -277,7 +315,7 @@ const LANG = {
     history: "Dziennik decyzji", noHistory: "Brak wpisów w dzienniku.", fallbackReason: "Szczegóły oceny są niedostępne.",
     disabled: "Wyłączony", standby: "Bez zmian", unavailable: "Brak oceny", proposed: "Propozycja gotowa",
     evaluation: "Ocena", settings_changed: "Zmiana ustawień", manual_applied: "Zgłoszono ręczne wykonanie", dismissed: "Odrzucono propozycję",
-    enable_flexible_load: "Włącz elastyczny odbiornik", charge_battery: "Naładuj akumulator", discharge_battery: "Rozładuj akumulator",
+    enable_flexible_load: "Włącz elastyczny odbiornik", charge_battery: "Naładuj akumulator", discharge_battery: "Rozładuj akumulator", stop_battery: "Zatrzymaj akumulator",
     policy_disabled: "Rekomendacje są wyłączone lub tryb doradczy jest nieaktywny.",
     missing_measurement: "Brakuje jednego z wymaganych odczytów.", invalid_measurement: "Jeden z wymaganych odczytów jest nieprawidłowy.",
     stale_measurement: "Jeden z odczytów jest starszy niż ustawiony limit.", future_measurement: "Jeden z odczytów pochodzi z przyszłości.",
@@ -335,7 +373,7 @@ const LANG = {
     forecast_status_ready: "Prognoza dostępna dla całego okresu.",
     forecast_status_partial: "Prognoza dostępna dla części okresu.",
     forecast_method_weekly_profile: "Profil tygodniowy", forecast_method_daily_profile: "Profil dobowy",
-    forecast_method_persistence: "Ostatni odczyt godzinowy",
+    forecast_method_persistence: "Ostatni odczyt godzinowy", forecast_method_solar_night_mask: "Maska nocy (brak słońca)",
     timelineTitle: "Kiedy włączyć odbiornik?", timelinePower: "Moc odbiornika (kW)", timelineDuration: "Czas pracy (h)",
     timelineHorizon: "Horyzont (h)", timelineCompare: "Porównaj godziny", timelinePending: "Porównywanie godzin…",
     timelineHelp: "Porównaj koszt pracy ze stałą mocą od kolejnych pełnych godzin. Obliczenia pomijają akumulator i inne sterowane odbiorniki. Program nie uruchomi urządzenia.",
@@ -395,6 +433,15 @@ const LANG = {
     storage_error: "Dziennik lokalny jest niedostępny. Zalecenia są wstrzymane.",
     theme: "Motyw panelu", light: "EffiHavex jasny", ha: "Motyw Home Assistant", dark: "EffiHavex ciemny", contrast: "Wysoki kontrast",
     unauthorized: "Ta czynność wymaga uprawnień administratora.", requestError: "Home Assistant nie przyjął polecenia. Spróbuj ponownie.",
+    explanationTitle: "Wyjaśnienie decyzji", explanationConstraints: "Zastosowane ograniczenia",
+    explanationAlternatives: "Odrzucone alternatywy", explanationNote: "Ograniczenia modelu",
+    polishHolidayToday: "Dzisiaj jest dzień ustawowo wolny w Polsce (wpływa na strefy pozaszczytowe).",
+    modeBasic: "Podstawowy", modeExpert: "Ekspert",
+    globalSearchPlaceholder: "Szukaj widoku lub funkcji…",
+    notificationsLabel: "Powiadomienia", contextHelpLabel: "Pomoc",
+    collapseSidebar: "Zwiń menu", expandSidebar: "Rozwiń menu",
+    basicModeHint: "Tryb podstawowy upraszcza interfejs — krytyczne alerty i blokady bezpieczeństwa są zawsze widoczne.",
+    noNotifications: "Brak aktywnych powiadomień.",
   },
   en: {
     overview: "Monitor", optimize: "Optimize", tariffs: "Tariffs", system: "Settings", navigation: "EffiHavex navigation",
@@ -407,7 +454,7 @@ const LANG = {
     "simulation-lab": "Simulation Lab", "block-studio": "Block Studio", "energy-savings-verification": "Energy savings verification",
     "device-management": "Device management", "setup-wizard": "Setup wizard", "device-compatibility": "Device compatibility",
     "safety-shadow": "Safety & Shadow Mode", "resources-compute": "Resources & compute", "health-center": "Health Center",
-    "notification-center": "Notification Center", "update-manager": "Update Manager", "export-center": "Export Center",
+    "notification-center": "Notification Center", "topology-studio": "Topology studio", "update-manager": "Update Manager", "export-center": "Export Center",
     diagnostics: "Diagnostics",
     nonActuating: "Non-actuating development build", viewUnavailable: "Feature unavailable",
     viewUnavailableHelp: "This view has no active functionality in this build.",
@@ -480,7 +527,10 @@ const LANG = {
     age: "Maximum reading age (s)", batteryPowerSource: "Battery power sensor", batterySocSource: "Battery state of charge sensor",
     batteryPolarity: "Positive power means battery discharge", batteryCapacity: "Battery capacity (kWh)",
     minSoc: "Minimum state of charge (%)", maxSoc: "Maximum state of charge (%)", maxCharge: "Maximum charge (kW)",
-    maxDischarge: "Maximum discharge (kW)", efficiency: "Discharge efficiency (fraction)",
+    maxDischarge: "Maximum discharge (kW)", chargeEfficiency: "Charge efficiency (fraction)", efficiency: "Discharge efficiency (fraction)",
+    advancedSettings: "Advanced settings (expert)",
+    advancedSettingsHelp: "Default margin and measurement freshness values are safe for most installations. Flexible load is a device capability in the building model.",
+    resetDefaults: "Reset defaults",
     preview: "Validate and preview changes", apply: "Apply settings", discard: "Discard preview", changeList: "Proposed changes",
     previewEffect: "The changes affect recommendations and the readings used to produce them.", noChanges: "No changes.",
     stale_preview: "This preview is out of date. Preview your settings again.", yes: "Yes", no: "No",
@@ -502,7 +552,7 @@ const LANG = {
     history: "Decision log", noHistory: "The log is empty.", fallbackReason: "Details for this evaluation are unavailable.",
     disabled: "Disabled", standby: "Hold", unavailable: "Waiting for readings", proposed: "Recommendation available",
     evaluation: "Evaluation", settings_changed: "Settings changed", manual_applied: "Manual action recorded", dismissed: "Recommendation dismissed",
-    enable_flexible_load: "Turn on the flexible load", charge_battery: "Charge the battery", discharge_battery: "Discharge the battery",
+    enable_flexible_load: "Turn on the flexible load", charge_battery: "Charge the battery", discharge_battery: "Discharge the battery", stop_battery: "Stop battery",
     policy_disabled: "Recommendations are disabled or advisory mode is inactive.",
     missing_measurement: "One of the required readings is missing.", invalid_measurement: "One of the required readings is invalid.",
     stale_measurement: "A reading is older than its configured limit.", future_measurement: "A reading is dated in the future.",
@@ -560,7 +610,7 @@ const LANG = {
     forecast_status_ready: "Forecast available for the full horizon.",
     forecast_status_partial: "Forecast available for part of the horizon.",
     forecast_method_weekly_profile: "Weekly profile", forecast_method_daily_profile: "Daily profile",
-    forecast_method_persistence: "Latest hourly reading",
+    forecast_method_persistence: "Latest hourly reading", forecast_method_solar_night_mask: "Night mask (no daylight)",
     timelineTitle: "When should the load run?", timelinePower: "Load power (kW)", timelineDuration: "Duration (h)",
     timelineHorizon: "Horizon (h)", timelineCompare: "Compare start times", timelinePending: "Comparing start times…",
     timelineHelp: "Compare a fixed power draw starting on each upcoming hour. Estimates exclude battery operation and other flexible loads. This comparison does not start a device.",
@@ -620,6 +670,15 @@ const LANG = {
     storage_error: "The local log is unavailable. Recommendations are suspended.",
     theme: "Panel theme", light: "EffiHavex Light", ha: "Home Assistant theme", dark: "EffiHavex Dark", contrast: "High contrast",
     unauthorized: "This operation requires administrator access.", requestError: "Home Assistant did not accept the request. Try again.",
+    explanationTitle: "Decision explanation", explanationConstraints: "Applied constraints",
+    explanationAlternatives: "Rejected alternatives", explanationNote: "Model limitations",
+    polishHolidayToday: "Today is a Polish public holiday (affects off-peak tariff zones).",
+    modeBasic: "Basic", modeExpert: "Expert",
+    globalSearchPlaceholder: "Search views or features…",
+    notificationsLabel: "Notifications", contextHelpLabel: "Help",
+    collapseSidebar: "Collapse sidebar", expandSidebar: "Expand sidebar",
+    basicModeHint: "Basic mode simplifies technical controls — critical alerts and safety locks remain visible.",
+    noNotifications: "No active notifications.",
   },
 };
 
@@ -648,7 +707,10 @@ function validForecast(report, revision) {
       if (Date.parse(point?.start) !== start || Date.parse(point.end) !== start + HOUR_MS) return false;
       if (point.kw === null && point.method === null && point.sample_count === 0) continue;
       if (!Number.isFinite(point.kw) || point.kw < 0 || !FORECAST_METHODS.has(point.method)
-          || !Number.isInteger(point.sample_count) || point.sample_count < 1 || point.sample_count > target.history_hours
+          || !Number.isInteger(point.sample_count)
+          || (point.method === "solar_night_mask"
+            ? point.sample_count < 0 || point.sample_count > target.history_hours
+            : point.sample_count < 1 || point.sample_count > target.history_hours)
           || (target.role === "pv" && point.method === "persistence")) return false;
       known += 1;
     }
@@ -827,9 +889,13 @@ class EffiHavexAdvisoryPanel extends HTMLElement {
     };
     this._busy = false;
     this._theme = "light";
+    this._uiMode = "expert";
+    this._sidebarCollapsed = false;
     try {
       const theme = localStorage.getItem(THEME_STORAGE);
       if (THEMES.includes(theme)) this._theme = theme;
+      const savedMode = localStorage.getItem(UI_MODE_STORAGE);
+      if (UI_MODES.includes(savedMode)) this._uiMode = savedMode;
     } catch { /* Storage is optional for browser-local preferences. */ }
   }
 
@@ -868,6 +934,7 @@ class EffiHavexAdvisoryPanel extends HTMLElement {
     this._load();
     this._pollTimer = setInterval(() => {
       if (!document.hidden && DATA_VIEWS.has(this._view) && this._dashboard && this._connected) this._load(true);
+      if (!document.hidden && this._connected) this._observer?.refresh?.(true);
     }, REFRESH_INTERVAL);
     this._tariffPollTimer = setInterval(() => {
       if (!document.hidden && this._view === "tariffs" && this._tariffDashboard) this._sendTariff("dashboard");
@@ -875,6 +942,7 @@ class EffiHavexAdvisoryPanel extends HTMLElement {
   }
 
   disconnectedCallback() {
+    this._disposeObserver();
     this._disposeFeature();
     window.removeEventListener("hashchange", this._restoreView);
     window.removeEventListener("popstate", this._restoreView);
@@ -904,6 +972,7 @@ class EffiHavexAdvisoryPanel extends HTMLElement {
   }
 
   _mount() {
+    this._disposeObserver();
     const t = (key) => this._translation(key);
     const sensor = (name, label) => `<div class="source-field">
       <label>${t(label)}<select name="${name}" aria-describedby="${name}-discovery"></select></label>
@@ -915,8 +984,10 @@ class EffiHavexAdvisoryPanel extends HTMLElement {
       `<label class="toggle wide"><input name="${name}" type="checkbox">${t(label)}</label>`;
     const icon = (name) => `<ha-icon icon="${name}" aria-hidden="true"></ha-icon>`;
     const navigation = Object.entries(VIEW_GROUPS);
-    const groupButton = ([name, group]) => `<button type="button" data-group="${name}" aria-controls="section-${name}"
-      aria-expanded="false">${icon(group.icon)}<span>${t(name)}</span></button>`;
+    const shortLabels = this._language === "pl" ? ["Dane", "Plany", "Analiza", "Testy", "System"]
+      : ["Data", "Plans", "Insights", "Lab", "System"];
+    const groupButton = ([name, group], i) => `<button type="button" data-group="${name}" aria-controls="section-${name}"
+      aria-expanded="false" aria-label="${t(name)}">${icon(group.icon)}<span>${t(name)}</span><span class="short-label">${shortLabels[i]}</span></button>`;
     const viewButtons = ([name, group]) => `<div class="nav-views" id="section-${name}" hidden>${group.views.map((view) =>
       `<button type="button" data-view="${view}">${t(view)}</button>`).join("")}</div>`;
     const readiness = (id) => `<div class="compact"><p id="${id}-state"></p><ul class="issue-list" id="${id}-issues"></ul></div>`;
@@ -947,25 +1018,46 @@ class EffiHavexAdvisoryPanel extends HTMLElement {
     this.shadowRoot.innerHTML = `
       <link rel="stylesheet" href="${assetUrl("tokens.css")}">
       <link rel="stylesheet" href="${assetUrl("panel.css")}">
-      <div class="shell" id="shell" lang="${this._language}" data-theme="${this._theme}">
+      <div class="shell" id="shell" lang="${this._language}" data-theme="${this._theme}" data-ui-mode="${this._uiMode}" data-collapsed="${this._sidebarCollapsed}">
         <aside class="rail">
           <div>
-            <div class="brand"><span class="brand-mark">${icon("mdi:home-lightning-bolt-outline")}</span><span class="brand-name">EffiHavex AI</span></div>
+            <div class="brand"><span class="brand-mark"><svg class="ehx-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/><path d="M13 10l-3 5h4l-2 4"/></svg></span><span class="brand-name">EffiHavex AI</span></div>
+            <div class="mode-switch" role="group" aria-label="${t("modeBasic")} / ${t("modeExpert")}">
+              <button type="button" id="mode-basic" aria-pressed="${this._uiMode === "basic"}">${t("modeBasic")}</button>
+              <button type="button" id="mode-expert" aria-pressed="${this._uiMode === "expert"}">${t("modeExpert")}</button>
+            </div>
             <nav class="nav" aria-label="${t("navigation")}">
+              <select id="mobile-route" aria-label="${t("navigation")}"></select>
               <div class="nav-groups">${navigation.map(groupButton).join("")}</div>
               ${navigation.map(viewButtons).join("")}
             </nav>
           </div>
           <p class="development-banner" id="development-banner">${icon("mdi:shield-outline")}${t("nonActuating")}
             <span id="overview-build" hidden></span></p>
+          <button type="button" class="sidebar-collapse-btn" id="sidebar-collapse" aria-expanded="${!this._sidebarCollapsed}"><svg class="ehx-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg><span>${this._sidebarCollapsed ? t("expandSidebar") : t("collapseSidebar")}</span></button>
         </aside>
         <main>
           <header>
-            <div class="heading-group"><button type="button" class="menu" id="menu" aria-label="${t("menu")}">${icon("mdi:menu")}</button>
-              <h1 id="page-title"></h1></div>
-            <button type="button" id="refresh" hidden>${t("refresh")}</button>
-            <button type="button" class="primary" id="evaluate" hidden>${t("evaluate")}</button>
+            <div class="heading-group">
+              <button type="button" class="menu" id="menu" aria-label="${t("menu")}"><svg class="ehx-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+              <div>
+                <nav class="breadcrumb" id="breadcrumb" aria-label="Breadcrumb"></nav>
+                <h1 id="page-title"></h1>
+              </div>
+            </div>
+            <div class="header-tools">
+              <div class="global-search-wrap">
+                <input type="search" id="global-search" placeholder="${t("globalSearchPlaceholder")}" aria-label="${t("globalSearchPlaceholder")}">
+                <div class="search-pop" id="global-search-results" role="listbox" hidden></div>
+              </div>
+              <button type="button" class="icon-btn" id="notif-btn" aria-label="${t("notificationsLabel")}" aria-expanded="false"><svg class="ehx-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg></button>
+              <button type="button" class="icon-btn" id="help-btn" aria-label="${t("contextHelpLabel")}" aria-expanded="false"><svg class="ehx-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 0 1 5 .5c0 1.5-2.5 2-2.5 3.5"/><circle cx="12" cy="17" r=".5" fill="currentColor"/></svg></button>
+              <button type="button" id="refresh" hidden>${t("refresh")}</button>
+              <button type="button" class="primary" id="evaluate" hidden>${t("evaluate")}</button>
+            </div>
           </header>
+          <div class="header-pop" id="notif-pop" role="region" aria-label="${t("notificationsLabel")}" hidden></div>
+          <p class="context-help" id="context-help" hidden></p>
           <div class="statusbar" id="statusbar" hidden>
             <span class="chip">${icon("mdi:information-outline")}<span id="mode"></span></span>
             <span class="chip" id="readiness-chip">${icon("mdi:database-outline")}<span id="readiness-label"></span></span>
@@ -976,12 +1068,15 @@ class EffiHavexAdvisoryPanel extends HTMLElement {
           <p id="notice" class="feedback" role="status" hidden></p>
           <div class="loader" id="loading"><span id="loading-text">${t("loading")}</span><button type="button" id="retry" hidden>${t("retry")}</button></div>
           <div id="content" hidden>
+            <div id="observer-slot" hidden></div>
             <div class="body" id="view-overview">
+              <div id="building-overview-slot"></div>
               <section id="overview-measurements" aria-labelledby="inputs-heading">
                 <div class="section-head"><h2 id="inputs-heading">${t("inputs")}</h2>
                   <span class="measured" id="measured" hidden>${t("measured")}
                     <span id="legacy-reading-time">· <time id="reading-time"></time></span></span></div>
                 <p class="muted" id="no-measurements">${t("sourceUnavailable")}</p>
+                <div id="energy-flow-svg" class="compact" hidden></div>
                 <div class="metrics" id="measurements" hidden>
                   <div class="metric" id="grid-metric"><p class="metric-label">${icon("mdi:transmission-tower")}<span id="grid-label"></span></p>
                     <strong id="grid"></strong><small id="grid-direction"></small>
@@ -1000,6 +1095,7 @@ class EffiHavexAdvisoryPanel extends HTMLElement {
                 </div>
               </section>
               <section class="card compact" id="monitoring-quality" aria-labelledby="monitoring-heading" hidden>
+                <div id="data-quality-slot" hidden></div>
                 <h2 id="monitoring-heading">${t("monitoringQuality")}</h2>
                 <p id="monitoring-state"></p>
                 <div class="table-scroll" id="monitoring-role-list" tabindex="0" role="region" aria-labelledby="monitoring-heading" hidden>
@@ -1044,8 +1140,10 @@ class EffiHavexAdvisoryPanel extends HTMLElement {
                   </div>
                   <p class="action-note">${t("manualHelp")}</p>
                 </div>
+                <div id="recommendation-explanation" class="card compact" hidden></div>
               </section>
               <section class="card" id="optimization-history" aria-labelledby="history-heading">
+                <div id="decision-inspector-slot" hidden></div>
                 <div class="section-head"><h2 id="history-heading">${t("history")}</h2></div>
                 <p class="empty" id="empty">${t("noHistory")}</p><ul class="log" id="log"></ul>
               </section>
@@ -1069,6 +1167,7 @@ class EffiHavexAdvisoryPanel extends HTMLElement {
                 <p role="status" id="timeline-status"></p>
               </section>
               <div id="timeline-report" class="body" hidden>
+                <div id="timeline-chart-svg" class="compact" hidden></div>
                 <section class="hero" id="timeline-winner" aria-labelledby="timeline-heading" hidden>
                   <div>
                     <p class="status" data-state="proposed">${t("timelineBest")}</p>
@@ -1138,6 +1237,7 @@ class EffiHavexAdvisoryPanel extends HTMLElement {
               <section class="card compact" aria-labelledby="tariff-current-heading">
                 <h2 id="tariff-current-heading">${t("tariffCurrent")}</h2>
                 <p id="tariff-context" class="muted" hidden></p>
+                <p id="tariff-polish-banner" class="muted" hidden></p>
                 <p id="tariff-wait" class="muted">${t("loading")}</p>
                 ${tariffPeriod("tariff-schedule")}
                 ${tariffQuote("tariff-quote")}
@@ -1245,16 +1345,20 @@ class EffiHavexAdvisoryPanel extends HTMLElement {
                     ${sensor("grid_import_entity_id", "gridImportSource")}${sensor("grid_export_entity_id", "gridExportSource")}
                     <p class="muted grid-source-help">${t("splitHelp")}</p>
                   </div>
-                  <div class="fields">
-                    ${number("margin_kw", "margin", 'min="0" max="10000"')}${number("max_age_seconds", "age", 'min="5" max="600"', 1)}
-                  </div>
+                  <details id="advanced-settings" class="ehx-details-box">
+                    <summary>${t("advancedSettings")}</summary>
+                    <p class="muted">${t("advancedSettingsHelp")}</p>
+                    <div class="fields">
+                      ${number("margin_kw", "margin", 'min="0" max="10000"')}${number("max_age_seconds", "age", 'min="5" max="600"', 1)}
+                    </div>
+                  </details>
                   <div class="fields" id="flexible-fields">${number("flexible_load_kw", "loadPower", 'min="0" max="10000"')}</div>
                   <div class="fields" id="battery-fields" hidden>
                     ${sensor("battery_power_entity_id", "batteryPowerSource")}${sensor("battery_soc_entity_id", "batterySocSource")}
                     ${checkbox("battery_positive_discharge", "batteryPolarity")}${number("battery_capacity_kwh", "batteryCapacity", 'min="0" max="100000"')}
                     ${number("min_soc", "minSoc", 'min="0" max="100"')}${number("max_soc", "maxSoc", 'min="0" max="100"')}
                     ${number("max_charge_kw", "maxCharge", 'min="0" max="10000"')}${number("max_discharge_kw", "maxDischarge", 'min="0" max="10000"')}
-                    ${number("discharge_efficiency", "efficiency", 'min="0" max="1"')}
+                    ${number("charge_efficiency", "chargeEfficiency", 'min="0" max="1"')}${number("discharge_efficiency", "efficiency", 'min="0" max="1"')}
                   </div>
                   <div class="feedback error" id="source-conflict" role="status" hidden>
                     <p>${t("sourceConflict")}</p>
@@ -1327,6 +1431,70 @@ class EffiHavexAdvisoryPanel extends HTMLElement {
         </main>
       </div>`;
     this._element("menu").addEventListener("click", () => this.dispatchEvent(new CustomEvent("hass-toggle-menu", { bubbles: true, composed: true })));
+    this._element("mode-basic").addEventListener("click", () => this._setUiMode("basic"));
+    this._element("mode-expert").addEventListener("click", () => this._setUiMode("expert"));
+    this._element("mobile-route").addEventListener("change", (event) => this._setView(event.target.value, true));
+    this._element("sidebar-collapse").addEventListener("click", () => {
+      this._sidebarCollapsed = !this._sidebarCollapsed;
+      this._element("shell").dataset.collapsed = String(this._sidebarCollapsed);
+      const btn = this._element("sidebar-collapse");
+      btn.setAttribute("aria-expanded", String(!this._sidebarCollapsed));
+      btn.querySelector("span").textContent = this._sidebarCollapsed ? t("expandSidebar") : t("collapseSidebar");
+    });
+    const searchInput = this._element("global-search");
+    const searchPop = this._element("global-search-results");
+    const renderSearch = () => {
+      const q = searchInput.value.trim().toLowerCase();
+      if (!q) { searchPop.hidden = true; searchPop.replaceChildren(); return; }
+      const hits = Object.keys(VIEWS)
+        .filter((v) => v.includes(q) || this._translation(v).toLowerCase().includes(q))
+        .slice(0, 8);
+      searchPop.replaceChildren();
+      for (const v of hits) {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.textContent = `${this._translation(VIEWS[v])} / ${this._translation(v)}`;
+        b.addEventListener("click", () => {
+          searchPop.hidden = true;
+          searchInput.value = "";
+          this._setView(v, true);
+        });
+        searchPop.append(b);
+      }
+      searchPop.hidden = !hits.length;
+    };
+    searchInput.addEventListener("input", renderSearch);
+    searchInput.addEventListener("keydown", (ev) => {
+      if (ev.key === "Escape") { searchPop.hidden = true; searchInput.value = ""; }
+      else if (ev.key === "Enter" && searchPop.firstElementChild) { searchPop.firstElementChild.click(); }
+    });
+    this._element("notif-btn").addEventListener("click", () => {
+      const pop = this._element("notif-pop");
+      const open = pop.hidden;
+      pop.hidden = !open;
+      this._element("notif-btn").setAttribute("aria-expanded", String(open));
+      if (open) {
+        pop.replaceChildren();
+        const issues = this._dashboard?.readiness?.issues || [];
+        if (!issues.length) pop.textContent = t("noNotifications");
+        else {
+          for (const iss of issues.slice(0, 6)) {
+            const p = document.createElement("p");
+            p.textContent = this._translation(iss.code || "configuration_required");
+            pop.append(p);
+          }
+        }
+      }
+    });
+    this._element("help-btn").addEventListener("click", () => {
+      const help = this._element("context-help");
+      const open = help.hidden;
+      help.hidden = !open;
+      this._element("help-btn").setAttribute("aria-expanded", String(open));
+      if (open) {
+        help.textContent = this._uiMode === "basic" ? t("basicModeHint") : `${this._translation(this._view)} — ${t("nonActuating")}`;
+      }
+    });
     for (const button of this.shadowRoot.querySelectorAll("button[data-view]")) {
       button.addEventListener("click", () => this._setView(button.dataset.view, true));
     }
@@ -1335,6 +1503,7 @@ class EffiHavexAdvisoryPanel extends HTMLElement {
     }
     this._element("evaluate").addEventListener("click", () => this._send("evaluate"));
     this._element("refresh").addEventListener("click", () => {
+      this._observer?.refresh?.();
       if (LAZY_VIEWS[this._view]) this._openFeature();
       else if (this._view === "tariffs") this._sendTariff("dashboard");
       else if (this._view === "forecasts") this._sendForecast("dashboard");
@@ -1412,11 +1581,108 @@ class EffiHavexAdvisoryPanel extends HTMLElement {
     this._setPreview(null);
   }
 
+  _loadCharts() {
+    if (!this._chartsPromise) {
+      this._chartsPromise = import(assetUrl("charts.js")).catch(() => null);
+    }
+    return this._chartsPromise;
+  }
+
+  _disposeObserver() {
+    this._observer?.abort();
+    this._observer = null;
+    const root = this._element("observer-slot");
+    if (root) { root.hidden = true; root.replaceChildren(); }
+  }
+
+  async _syncObserver() {
+    const root = this._element("observer-slot");
+    if (!root || !this._dashboard || this._hass?.user?.is_admin !== true || !OBSERVER_VIEWS.has(this._view)) {
+      this._disposeObserver();
+      return;
+    }
+    if (this._observer?.view === this._view) return;
+    this._disposeObserver();
+    const ctrl = new AbortController();
+    this._observer = ctrl;
+    ctrl.view = this._view;
+    const { signal } = ctrl;
+    const call = async (command, fields = {}) => {
+      if (!this.isConnected || signal.aborted || this._hass?.user?.is_admin !== true) throw new Error("inactive");
+      const result = await this._callTimed("effihavex_ai/observer/" + command, fields);
+      if (signal.aborted) throw new Error("inactive");
+      return result;
+    };
+    try {
+      const { mount } = await import(assetUrl("observer.js"));
+      if (signal.aborted) return;
+      ctrl.refresh = mount({ root, call, signal, lang: this._language, zone: this._displayZone(), view: ctrl.view,
+        loadCharts: () => this._loadCharts(),
+        viewLabel: (id) => Object.hasOwn(VIEWS, id) ? this._translation(id) : null });
+      ctrl.refresh();
+    } catch {
+      if (signal.aborted) return;
+      this._observer = null;
+      root.hidden = false;
+      root.textContent = this._language === "pl" ? "Nie wczytano panelu L0. Odśwież stronę."
+        : "The L0 panel did not load. Reload this page.";
+    }
+  }
+
   _disposeFeature() {
     this._feature?.abort();
     this._feature = null;
     const root = this._element("view-feature");
     if (root) { root.hidden = true; root.replaceChildren(); }
+    this._overviewFeature?.abort();
+    this._overviewFeature = null;
+    this._inlineSlotCtrl?.abort();
+    this._inlineSlotCtrl = null;
+  }
+
+  async _mountInlineSlot(slotId, file) {
+    this._inlineSlotCtrl?.abort();
+    const slot = this._element(slotId);
+    if (!slot || !this._dashboard || this._hass?.user?.is_admin !== true) {
+      if (slot) { slot.hidden = true; slot.replaceChildren(); }
+      return;
+    }
+    slot.hidden = false;
+    const ctrl = new AbortController();
+    this._inlineSlotCtrl = ctrl;
+    const call = async (command, fields = {}) => {
+      if (ctrl.signal.aborted || this._hass?.user?.is_admin !== true || !this.isConnected) throw new Error("inactive");
+      return this._callTimed("effihavex_ai/" + command, fields);
+    };
+    try {
+      const mod = await import(assetUrl(file));
+      const navigate = (targetView) => { if (Object.hasOwn(VIEWS, targetView)) this._setView(targetView, true); };
+      if (!ctrl.signal.aborted) await mod.mount({ root: slot, call, signal: ctrl.signal, lang: this._language, navigate });
+    } catch { /* Optional enrichment degrades cleanly */ }
+  }
+
+  async _mountBuildingOverview() {
+    this._overviewFeature?.abort();
+    const slot = this._element("building-overview-slot");
+    if (!slot || this._view !== "overview" || !this._dashboard || this._hass?.user?.is_admin !== true) {
+      if (slot) slot.replaceChildren();
+      return;
+    }
+    this._overviewFeature = new AbortController();
+    const { signal } = this._overviewFeature;
+    const call = async (command, fields = {}) => {
+      if (signal.aborted || this._hass?.user?.is_admin !== true || !this.isConnected) throw new Error("inactive");
+      const reply = await this._callTimed("effihavex_ai/" + command, fields);
+      if (signal.aborted) throw new Error("inactive");
+      return reply;
+    };
+    try {
+      const mod = await import(assetUrl("building-overview.js"));
+      const navigate = (targetView) => { if (Object.hasOwn(VIEWS, targetView)) this._setView(targetView, true); };
+      if (!signal.aborted) await mod.mount({ root: slot, call, signal, lang: this._language, navigate });
+    } catch {
+      // Optional multi-utility overview card degrades gracefully.
+    }
   }
 
   async _openFeature() {
@@ -1439,8 +1705,11 @@ class EffiHavexAdvisoryPanel extends HTMLElement {
     };
     try {
       const feature = await import(assetUrl(LAZY_VIEWS[view]));
+      const navigate = (targetView) => { if (Object.hasOwn(VIEWS, targetView)) this._setView(targetView, true); };
       if (!signal.aborted) await feature.mount({
         root, call, view, signal, lang: this._language, zone: this._displayZone(), dashboard: this._dashboard,
+        uiMode: this._uiMode,
+        navigate,
         refresh: () => { if (!signal.aborted) this._openFeature(); },
       });
     } catch {
@@ -1458,6 +1727,11 @@ class EffiHavexAdvisoryPanel extends HTMLElement {
     }
     this._text("page-title", this._translation(view));
     const group = VIEWS[view];
+    const picker = this._element("mobile-route");
+    picker.replaceChildren(...VIEW_GROUPS[group].views.map(id => new Option(this._translation(id), id)));
+    picker.value = view;
+    const bc = this._element("breadcrumb");
+    if (bc) bc.textContent = `${this._translation(group)} / ${this._translation(view)}`;
     for (const button of this.shadowRoot.querySelectorAll("button[data-group]")) {
       const active = button.dataset.group === group;
       button.setAttribute("aria-expanded", String(active));
@@ -1471,6 +1745,8 @@ class EffiHavexAdvisoryPanel extends HTMLElement {
     const overview = ["overview", "energy-flow", "data-quality"].includes(view);
     const optimize = ["optimize", "decision-history"].includes(view);
     this._element("view-overview").hidden = !overview;
+    const overviewSlot = this._element("building-overview-slot");
+    if (overviewSlot) overviewSlot.hidden = view !== "overview";
     this._element("overview-build").hidden = view !== "overview" || !this._element("overview-build").textContent;
     this._element("overview-measurements").hidden = view === "data-quality";
     this._element("monitoring-quality").hidden = view !== "data-quality";
@@ -1485,6 +1761,10 @@ class EffiHavexAdvisoryPanel extends HTMLElement {
     this._element("view-diagnostics").hidden = view !== "diagnostics";
     this._element("view-unavailable").hidden = WORKING_VIEWS.has(view);
     this._openFeature();
+    this._syncObserver();
+    if (view === "overview") this._mountBuildingOverview();
+    if (view === "data-quality") this._mountInlineSlot("data-quality-slot", "data-quality-panel.js");
+    if (view === "decision-history") this._mountInlineSlot("decision-inspector-slot", "decision-inspector.js");
     this._renderAvailability();
     this._renderDevelopment();
     this._renderDiscovery();
@@ -1505,6 +1785,19 @@ class EffiHavexAdvisoryPanel extends HTMLElement {
     this._theme = theme;
     this._element("shell").dataset.theme = theme;
     try { localStorage.setItem(THEME_STORAGE, theme); } catch { /* The selected theme still applies. */ }
+  }
+
+  _setUiMode(mode) {
+    if (!UI_MODES.includes(mode)) return;
+    this._uiMode = mode;
+    const shell = this._element("shell");
+    if (shell) shell.dataset.uiMode = mode;
+    const basicBtn = this._element("mode-basic");
+    const expertBtn = this._element("mode-expert");
+    if (basicBtn) basicBtn.setAttribute("aria-pressed", String(mode === "basic"));
+    if (expertBtn) expertBtn.setAttribute("aria-pressed", String(mode === "expert"));
+    try { localStorage.setItem(UI_MODE_STORAGE, mode); } catch { /* Optional browser preference. */ }
+    if (LAZY_VIEWS[this._view] && this._dashboard) this._openFeature();
   }
 
   _toggleSafety() {
@@ -1759,6 +2052,7 @@ class EffiHavexAdvisoryPanel extends HTMLElement {
         this._notice(command === "configure" ? "stale_preview" : "invalid_settings", true);
       } else {
         this._connected = false;
+        if (error?.code === "unauthorized") this._disposeObserver();
         this._notice(error?.code === "unauthorized" ? "unauthorized" : "requestError", true);
       }
       if (!this._dashboard) {
@@ -1816,9 +2110,13 @@ class EffiHavexAdvisoryPanel extends HTMLElement {
     const settings = {};
     for (const key of Object.keys(SETTING_LABELS)) {
       const field = this._input(key);
+      if (!field) {
+        if (key === "charge_efficiency") settings[key] = this._dashboard.settings[key] ?? 0.9;
+        continue;
+      }
       if (field.type === "checkbox") settings[key] = field.checked;
       else if (field.type === "number") {
-        settings[key] = field.disabled ? this._dashboard.settings[key] : field.valueAsNumber;
+        settings[key] = field.disabled ? (this._dashboard.settings[key] ?? (key === "charge_efficiency" ? 0.9 : undefined)) : field.valueAsNumber;
         if (!Number.isFinite(settings[key])) {
           this._notice("invalid_settings", true);
           return;
@@ -2008,6 +2306,7 @@ class EffiHavexAdvisoryPanel extends HTMLElement {
     for (const key of Object.keys(SETTING_LABELS)) {
       if (key.endsWith("_entity_id")) continue;
       const field = this._input(key);
+      if (!field) continue;
       if (field.type === "number") {
         const bounds = schema?.[key];
         if (typeof bounds?.minimum === "number") field.min = bounds.minimum;
@@ -2015,7 +2314,7 @@ class EffiHavexAdvisoryPanel extends HTMLElement {
       }
       if (field.type === "checkbox") field.checked = settings[key] === true;
       else if (key === "grid_source_type") field.value = settings[key] === "split" ? "split" : "signed";
-      else field.value = settings[key] ?? "";
+      else field.value = settings[key] ?? (key === "charge_efficiency" ? 0.9 : "");
     }
     this._updateStrategy();
     this._updateGridSources();
@@ -2431,6 +2730,19 @@ class EffiHavexAdvisoryPanel extends HTMLElement {
         heading.append(mark);
       }
     }
+    const chartBox = this._element("timeline-chart-svg");
+    if (chartBox) {
+      this._loadCharts().then((charts) => {
+        if (!charts?.renderStrategyTimelineSvg || !chartBox.isConnected || this._view !== "strategy-studio") return;
+        chartBox.replaceChildren(charts.renderStrategyTimelineSvg({
+          candidates,
+          bestIndex: best,
+          currency: report?.currency || "PLN",
+          lang: this._language,
+        }));
+        chartBox.hidden = false;
+      });
+    }
     this._element("timeline-report").hidden = false;
   }
 
@@ -2574,7 +2886,17 @@ class EffiHavexAdvisoryPanel extends HTMLElement {
         accuracy.textContent = t("forecastAccuracy").replace("{mae}", this._format(error, "kW")).replace("{hours}", hours);
         summary.append(accuracy);
       }
-      if (target.points.length) summary.append(this._forecastChart(target.points));
+      if (target.points.length) {
+        const chartEl = this._forecastChart(target.points);
+        summary.append(chartEl);
+        this._loadCharts().then((charts) => {
+          if (!charts?.renderForecastBandSvg || !chartEl.isConnected) return;
+          const svg = charts.renderForecastBandSvg({ points: target.points, lang: this._language, unit: "kW" });
+          const existing = chartEl.querySelector(".ehx-forecast-svg");
+          if (existing) existing.replaceWith(svg);
+          else chartEl.append(svg);
+        });
+      }
       summaries.append(summary);
     }
     this._renderForecastTable();
@@ -3285,10 +3607,16 @@ class EffiHavexAdvisoryPanel extends HTMLElement {
     clearTimeout(this._tariffQuoteTimer);
     this._renderTariffForecast();
     if (!this._tariffDashboard) return;
-    const { configuration_revision: revision, configuration_error: configurationError, settings, quote, estimate } = this._tariffDashboard;
+    const { configuration_revision: revision, configuration_error: configurationError, settings, quote, estimate, polish_market: polishMarket } = this._tariffDashboard;
     const profile = settings.profiles.find(({ id }) => id === settings.active_profile_id);
     this._element("tariff-context").hidden = !profile;
     this._text("tariff-context", profile ? `${profile.name} · ${this._translation("tariffRevision")} ${revision.slice(0, 8)}` : "");
+    const polishBanner = this._element("tariff-polish-banner");
+    const bannerParts = [];
+    if (polishMarket?.is_polish_holiday_today) bannerParts.push(this._translation("polishHolidayToday"));
+    if (polishMarket?.disclaimer) bannerParts.push(String(polishMarket.disclaimer));
+    polishBanner.textContent = bannerParts.join(" · ");
+    polishBanner.hidden = !bannerParts.length;
     this._element("tariff-wait").hidden = !!quote;
     this._text("tariff-wait", this._translation(configurationError ? "tariffSavedInvalid" : "tariffNoProfile"));
     this._renderTariffSchedule("tariff-schedule", quote);
@@ -3332,6 +3660,7 @@ class EffiHavexAdvisoryPanel extends HTMLElement {
     this._element("statusbar").hidden = false;
     if (hydrate) this._hydrateSettings();
     this._renderStatus();
+    this._syncObserver();
     this._renderDiscovery();
     this._renderReadiness("live", this._dashboard.readiness);
     this._renderMonitoring();
@@ -3447,9 +3776,64 @@ class EffiHavexAdvisoryPanel extends HTMLElement {
     this._writeTime(this._element("created"), recommendation?.created_at);
     this._writeTime(this._element("valid-until"), recommendation?.expires_at);
     this._element("review").hidden = !(recommendation?.status === "proposed" && recommendation.id && !disposition && !expired && !stopped);
+    this._renderExplanation(recommendation?.explanation);
     if (recommendation?.status === "proposed" && !disposition && remaining > 0) {
       this._expiryTimer = setTimeout(() => this._renderRecommendation(), Math.min(remaining + 25, 2_147_483_647));
     }
+  }
+
+  _renderExplanation(explanation) {
+    const box = this._element("recommendation-explanation");
+    if (!box) return;
+    box.replaceChildren();
+    if (!explanation || typeof explanation !== "object") {
+      box.hidden = true;
+      return;
+    }
+    const t = (key) => this._translation(key);
+    const title = document.createElement("h3");
+    title.textContent = t("explanationTitle");
+    box.append(title);
+    const summary = this._language === "pl" ? explanation.summary_pl : explanation.summary_en;
+    if (typeof summary === "string" && summary) {
+      const p = document.createElement("p");
+      p.textContent = summary;
+      box.append(p);
+    }
+    const constraints = Array.isArray(explanation.applied_constraints) ? explanation.applied_constraints : [];
+    if (constraints.length) {
+      const h = document.createElement("strong");
+      h.textContent = t("explanationConstraints");
+      const ul = document.createElement("ul");
+      ul.className = "issue-list";
+      for (const c of constraints.slice(0, 12)) {
+        const li = document.createElement("li");
+        li.textContent = String(c);
+        ul.append(li);
+      }
+      box.append(h, ul);
+    }
+    const alternatives = Array.isArray(explanation.rejected_alternatives) ? explanation.rejected_alternatives : [];
+    if (alternatives.length) {
+      const h = document.createElement("strong");
+      h.textContent = t("explanationAlternatives");
+      const ul = document.createElement("ul");
+      ul.className = "issue-list";
+      for (const alt of alternatives.slice(0, 8)) {
+        const li = document.createElement("li");
+        const altReason = this._language === "pl" ? (alt.reason_pl ?? alt.reason) : (alt.reason_en ?? alt.reason);
+        li.textContent = typeof alt === "string" ? alt : `${alt.action ?? "—"}: ${altReason ?? "—"}`;
+        ul.append(li);
+      }
+      box.append(h, ul);
+    }
+    if (typeof explanation.uncertainty_note === "string" && explanation.uncertainty_note) {
+      const note = document.createElement("p");
+      note.className = "muted";
+      note.textContent = `${t("explanationNote")}: ${explanation.uncertainty_note}`;
+      box.append(note);
+    }
+    box.hidden = false;
   }
 
   _renderMonitoring() {
@@ -3552,6 +3936,36 @@ class EffiHavexAdvisoryPanel extends HTMLElement {
     this._element("no-measurements").hidden = hasReadings || live;
     this._element("legacy-reading-time").hidden = live;
     this._writeTime(this._element("reading-time"), evaluated);
+    const flowContainer = this._element("energy-flow-svg");
+    if (flowContainer) {
+      const generation = this._flowVersion = (this._flowVersion || 0) + 1;
+      flowContainer.hidden = true;
+      flowContainer.replaceChildren();
+      if (this._view === "energy-flow" && hasReadings) {
+        this._loadCharts().then((charts) => {
+          if (!charts?.renderEnergyFlowSvg || this._view !== "energy-flow" || !flowContainer.isConnected ||
+              generation !== this._flowVersion) return;
+          const hasBat = this._dashboard?.settings?.strategy === "battery"
+            && Boolean(this._dashboard?.settings?.battery_power_entity_id);
+          const pvConfigured = Boolean(this._forecastSettings?.pv_entity_id);
+          const svg = charts.renderEnergyFlowSvg({
+            pvKw: null,
+            pvState: pvConfigured ? "unavailable" : "not_installed",
+            // A grid meter and battery alone do not measure total site load.
+            loadKw: null,
+            gridImportKw: gridImport,
+            gridExportKw: gridExport,
+            gridState: grid !== null && gridImport !== null && gridExport !== null ? "valid_measurement" : "unavailable",
+            batteryKw: hasBat ? battery : null,
+            batteryState: hasBat ? (battery !== null ? "valid_measurement" : "unavailable") : "not_installed",
+            socPct: hasBat ? soc : null,
+            lang: this._language,
+          });
+          flowContainer.replaceChildren(svg);
+          flowContainer.hidden = false;
+        });
+      }
+    }
   }
 
   _renderMonitoringQuality(status, roles, issues) {

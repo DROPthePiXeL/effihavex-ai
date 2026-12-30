@@ -84,12 +84,14 @@ def check_engine(directory: Path, environment: dict[str, str]) -> None:
 def check_home_assistant(directory: Path, environment: dict[str, str]) -> None:
     tests = directory / "tests"
     tests.mkdir()
-    copyfile(ROOT / "tests/test_ha_integration.py", tests / "test_ha_integration.py")
+    ha_tests = sorted((ROOT / "tests").glob("test_ha_*.py"))
+    for test_file in ha_tests:
+        copyfile(test_file, tests / test_file.name)
     subprocess.run(
         [
             sys.executable, "-B", "-m", "pytest", "-p", "no:cacheprovider", "-p", "no:respx",
             "-o", "asyncio_mode=auto", "-o", "asyncio_default_fixture_loop_scope=function",
-            "-q", "--tb=short", "tests/test_ha_integration.py",
+            "-q", "--tb=short", *(f"tests/{path.name}" for path in ha_tests),
         ],
         cwd=directory, env=environment, check=True,
     )

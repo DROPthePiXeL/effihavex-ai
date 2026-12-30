@@ -176,7 +176,11 @@ class RoundtripTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_health_job_and_configuration_change(self) -> None:
         health = await self.client.health()
-        self.assertEqual(health.capabilities, ("series_summary", "baseline_forecast"))
+        self.assertEqual(
+            health.capabilities,
+            ("series_summary", "baseline_forecast", "s1_optimization", "s2_optimization",
+             "thermal_calibration", "mpc_backtest", "joint_load_schedule"),
+        )
         self.assertEqual(health.engine_version, ENGINE_VERSION)
         self.assertIsNone(health.compute)
         self.assertEqual((await self.client.health()).worker_instance, health.worker_instance)
@@ -232,7 +236,11 @@ class RoundtripTests(unittest.IsolatedAsyncioTestCase):
         with patch.object(self.server, "health", malformed_health):
             health = await self.client.health()
         self.assertIsNone(health.compute)
-        self.assertEqual(health.capabilities, ("series_summary", "baseline_forecast"))
+        self.assertEqual(
+            health.capabilities,
+            ("series_summary", "baseline_forecast", "s1_optimization", "s2_optimization",
+             "thermal_calibration", "mpc_backtest", "joint_load_schedule"),
+        )
 
     async def test_revision_changed_during_io_is_rejected(self) -> None:
         ticket = await self.client.submit_summary([2], current_revision=self.current_revision)

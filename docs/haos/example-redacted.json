@@ -1,0 +1,69 @@
+{
+  "schema_version": 1,
+  "core_version": "2026.12.2",
+  "version": "0.11.0-alpha.10",
+  "paused": false,
+  "enabled": true,
+  "worker": "disconnected",
+  "pending": 0,
+  "last_error": null,
+  "balance": null,
+  "modules": [
+    "overview",
+    "setup-wizard",
+    "device-management",
+    "data-quality",
+    "diagnostics",
+    "export-center",
+    "energy-flow"
+  ],
+  "effective_autonomy": "l0",
+  "hardware_qualified": false,
+  "physical_control_supported": false,
+  "build": "caf35a68b209",
+  "mode": "monitor",
+  "safety": {
+    "physical_control_supported": false,
+    "hardware_qualified": false,
+    "effective_autonomy": "l0",
+    "scope": "safe_control_gateway",
+    "observation_seconds": 0.003,
+    "physical_dispatches": 0,
+    "blocked_dispatches": 0
+  },
+  "binding": {
+    "metric": "import",
+    "unit": "kWh",
+    "issue": null
+  },
+  "timings": {
+    "history_ms": 2.16,
+    "queries": 1,
+    "cache_hits": 1,
+    "listeners": 1,
+    "retries": 0
+  },
+  "history": {
+    "status": "checked",
+    "reason": null,
+    "queried_at": "2026-12-26T22:31:44.058724+00:00",
+    "interval": "[start,end)",
+    "metric": "import",
+    "boundary": "site",
+    "days": [
+      {
+        "date": "2026-12-25",
+        "value": 9,
+        "unit": "kWh",
+        "coverage": 1,
+        "reason": null,
+        "quality_flags": [
+          "sparse_distribution"
+        ],
+        "source_type": "history",
+        "provenance": "calculated",
+        "estimation_method": "counter_delta"
+      }
+    ]
+  }
+}

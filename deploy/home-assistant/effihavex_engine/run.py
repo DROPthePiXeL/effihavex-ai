@@ -20,10 +20,16 @@ def main() -> None:
             "--keyfile", str(config / "worker-key.pem"),
             "--same-host-peer", options.get("same_host_peer", ""),
         ])
-    os.execve(sys.executable, command, {
+    safe_env = {
+        key: os.environ[key]
+        for key in ("PATH", "HOME", "TMPDIR", "LANG", "LC_ALL", "TZ", "SSL_CERT_FILE", "SSL_CERT_DIR")
+        if key in os.environ
+    }
+    safe_env.update({
         "EHX_WORKER_TOKEN_FILE": str(config / "worker.token"),
         "PYTHONUNBUFFERED": "1",
     })
+    os.execve(sys.executable, command, safe_env)
 
 
 if __name__ == "__main__":

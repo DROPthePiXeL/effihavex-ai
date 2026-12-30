@@ -116,6 +116,9 @@ async def test_shadow_recorder_metered_outcome_and_publication(recorder_mock, ha
             "benefit": "0.44", "actual_peak_kw": "1.4", "proposed_peak_kw": "0.4",
             "actual_pv_kwh": "0", "proposed_pv_kwh": "0.8",
             "base_mae_kw": "0", "forecast_hours": 2,
+            "energy_delta_kwh": "0", "energy_rel_error": "0", "equivalence_tolerance_kwh": "0",
+            "meter_accuracy_class": "exact", "benefit_reliable": True,
+            "data_quality": "exact", "base_load_overlap_warning": False,
         }
         assert (await _call(client, "evaluate", **args))["result"]["records"] == [record]
 

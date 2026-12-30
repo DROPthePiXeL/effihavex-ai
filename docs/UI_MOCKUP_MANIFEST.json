@@ -1,0 +1,233 @@
+{
+  "expected_total_screens": 32,
+  "verified_unique_image_assets_in_session": 36,
+  "missing_or_unverified_assets": [
+    "2 additional screens required to reach 32-screen target are not present in session image outputs"
+  ],
+  "screens": [
+    {
+      "id": "SCR-01",
+      "name": "Home Overview",
+      "nav": "Overview / Home Overview",
+      "asset": "watermarked_img_7486055735899420866.jpg",
+      "status": "approved_ref"
+    },
+    {
+      "id": "SCR-02",
+      "name": "Energy Intelligence",
+      "nav": "Resources / Energy Intelligence",
+      "asset": "watermarked_img_10226724611138785641.jpg",
+      "status": "approved_ref"
+    },
+    {
+      "id": "SCR-03",
+      "name": "Thermal Intelligence",
+      "nav": "Resources / Thermal Intelligence",
+      "asset": "watermarked_img_7987688027011393191.jpg",
+      "status": "approved_ref"
+    },
+    {
+      "id": "SCR-04",
+      "name": "Water Intelligence",
+      "nav": "Resources / Water Intelligence",
+      "asset": "watermarked_img_7494218132750124282.jpg",
+      "status": "approved_ref"
+    },
+    {
+      "id": "SCR-05",
+      "name": "Gas & Fuel Intelligence",
+      "nav": "Resources / Gas & Fuel",
+      "asset": "watermarked_img_3290183148203405997.jpg",
+      "status": "approved_ref"
+    },
+    {
+      "id": "SCR-06",
+      "name": "Comfort Intelligence",
+      "nav": "Comfort / Comfort Intelligence",
+      "asset": "watermarked_img_932455609272018009.jpg",
+      "status": "approved_ref"
+    },
+    {
+      "id": "SCR-07",
+      "name": "HVAC Intelligence",
+      "nav": "Devices & Infrastructure / HVAC",
+      "asset": "watermarked_img_4253520345191084048.jpg",
+      "status": "approved_ref"
+    },
+    {
+      "id": "SCR-08",
+      "name": "Lighting Intelligence",
+      "nav": "Comfort / Lighting",
+      "asset": "watermarked_img_1207284879330132169.jpg",
+      "status": "approved_ref"
+    },
+    {
+      "id": "SCR-AI-INSPECTOR",
+      "name": "AI Decision Inspector",
+      "nav": "AI Intelligence / AI Decision Inspector",
+      "asset": "watermarked_img_11206838531625079368.jpg",
+      "status": "approved_ref"
+    },
+    {
+      "id": "SCR-DS",
+      "name": "Global Design System",
+      "nav": "System / Design System",
+      "asset": "watermarked_img_8335750761634733146.jpg",
+      "status": "approved_ref"
+    },
+    {
+      "id": "SCR-B01",
+      "name": "Device Intelligence",
+      "nav": "Devices & Infrastructure / Device Manager",
+      "asset": "watermarked_img_17750564033141469730.jpg",
+      "status": "approved_ref"
+    },
+    {
+      "id": "SCR-B02",
+      "name": "Battery Intelligence",
+      "nav": "Devices & Infrastructure / Battery Storage",
+      "asset": "watermarked_img_3722137338401330059.jpg",
+      "status": "approved_ref"
+    },
+    {
+      "id": "SCR-B03",
+      "name": "EV Intelligence",
+      "nav": "Devices & Infrastructure / EV Charging",
+      "asset": "watermarked_img_11600771808167147249.jpg",
+      "status": "approved_ref"
+    },
+    {
+      "id": "SCR-B04",
+      "name": "Building Intelligence",
+      "nav": "Devices & Infrastructure / Building Intelligence",
+      "asset": "watermarked_img_4244039171920354373.jpg",
+      "status": "approved_ref"
+    },
+    {
+      "id": "SCR-C01",
+      "name": "Optimization Engine",
+      "nav": "AI Intelligence / Optimization Engine",
+      "asset": "watermarked_img_17731442730506505232.jpg",
+      "status": "approved_ref"
+    },
+    {
+      "id": "SCR-C02",
+      "name": "Adaptive Learning",
+      "nav": "AI Intelligence / Adaptive Learning",
+      "asset": "watermarked_img_11769722320755593551.jpg",
+      "status": "approved_ref"
+    },
+    {
+      "id": "SCR-C03",
+      "name": "Global Forecast Center",
+      "nav": "AI Intelligence / Global Forecast Center",
+      "asset": "watermarked_img_12605821649683543100.jpg",
+      "status": "approved_ref"
+    },
+    {
+      "id": "SCR-C04",
+      "name": "Global Relationship Graph",
+      "nav": "AI Intelligence / Global Relationship Graph",
+      "asset": "watermarked_img_6099467620455915102.jpg",
+      "status": "approved_ref"
+    },
+    {
+      "id": "SCR-D01",
+      "name": "Interactive 3D Digital Twin",
+      "nav": "My Home / 3D Digital Twin",
+      "asset": "watermarked_img_3758702866475934055.jpg",
+      "status": "approved_ref"
+    },
+    {
+      "id": "SCR-D02",
+      "name": "Floor Plan Studio",
+      "nav": "My Home / Floor Plan Studio",
+      "asset": "watermarked_img_7647297441212731952.jpg",
+      "status": "approved_ref"
+    },
+    {
+      "id": "SCR-D03",
+      "name": "Room Intelligence",
+      "nav": "My Home / Room Intelligence",
+      "asset": "watermarked_img_1338113818362290057.jpg",
+      "status": "approved_ref"
+    },
+    {
+      "id": "SCR-D04",
+      "name": "Visual Automation Studio",
+      "nav": "Automation / Visual Automation Studio",
+      "asset": "watermarked_img_11919713861261414926.jpg",
+      "status": "approved_ref"
+    },
+    {
+      "id": "SCR-E01",
+      "name": "What-If Laboratory",
+      "nav": "Simulation Laboratory / What-If Laboratory",
+      "asset": "watermarked_img_11057524757155597353.jpg",
+      "status": "approved_ref"
+    },
+    {
+      "id": "SCR-E02",
+      "name": "Investment & ROI Planner",
+      "nav": "Simulation Laboratory / Investment & ROI Planner",
+      "asset": "watermarked_img_14491523315807636125.png",
+      "status": "approved_ref"
+    },
+    {
+      "id": "SCR-E03",
+      "name": "History & Savings Analysis",
+      "nav": "Reports / History & Savings Analysis",
+      "asset": "watermarked_img_15600722319758308341.jpg",
+      "status": "approved_ref"
+    },
+    {
+      "id": "SCR-E04",
+      "name": "Market & Tariff Intelligence",
+      "nav": "Resources / Market & Tariff Intelligence",
+      "asset": "watermarked_img_10522550338791741508.jpg",
+      "status": "approved_ref"
+    },
+    {
+      "id": "SCR-E05",
+      "name": "Engineering Analysis & Backtesting",
+      "nav": "Simulation Laboratory / Engineering Analysis & Backtesting",
+      "asset": "watermarked_img_9372405341111026010.jpg",
+      "status": "approved_ref"
+    },
+    {
+      "id": "SCR-F01",
+      "name": "System Setup & Onboarding",
+      "nav": "Configuration / System Setup",
+      "asset": "watermarked_img_16312613529713152641.jpg",
+      "status": "approved_ref"
+    },
+    {
+      "id": "SCR-F02",
+      "name": "Device & Entity Mapping",
+      "nav": "Configuration / Device & Entity Mapping",
+      "asset": "watermarked_img_2625611742262727459.jpg",
+      "status": "approved_ref"
+    },
+    {
+      "id": "SCR-F03",
+      "name": "Installation Topology Studio",
+      "nav": "Configuration / Installation Topology Studio",
+      "asset": "watermarked_img_5687313838631947866.jpg",
+      "status": "approved_ref"
+    },
+    {
+      "id": "SCR-F04",
+      "name": "Data Quality & Sensor Intelligence",
+      "nav": "System Health / Data Quality",
+      "asset": "watermarked_img_3114064432305026791.jpg",
+      "status": "approved_ref"
+    },
+    {
+      "id": "SCR-F05",
+      "name": "System Health & Diagnostics",
+      "nav": "System Health / Diagnostics",
+      "asset": "watermarked_img_14619866586047499243.jpg",
+      "status": "approved_ref"
+    }
+  ]
+}

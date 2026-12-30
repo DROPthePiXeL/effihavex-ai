@@ -33,6 +33,11 @@ class Dimension(StrEnum):
     CURRENT = "current"
     VOLTAGE = "voltage"
     PERCENTAGE = "percentage"
+    VOLUME = "volume"
+    FLOW_RATE = "flow_rate"
+    CONCENTRATION = "concentration"
+    ILLUMINANCE = "illuminance"
+    HUMIDITY = "humidity"
 
 
 class Unit(StrEnum):
@@ -48,6 +53,14 @@ class Unit(StrEnum):
     AMPERE = "A"
     VOLT = "V"
     PERCENT = "%"
+    M3 = "m³"
+    LITER = "L"
+    L_PER_MIN = "L/min"
+    M3_PER_HOUR = "m³/h"
+    PPM = "ppm"
+    UG_M3 = "µg/m³"
+    LUX = "lx"
+    RELATIVE_HUMIDITY = "%RH"
 
     @property
     def dimension(self) -> Dimension:
@@ -67,6 +80,14 @@ _UNIT_SCALES = {
     Unit.AMPERE: (Dimension.CURRENT, Decimal(1)),
     Unit.VOLT: (Dimension.VOLTAGE, Decimal(1)),
     Unit.PERCENT: (Dimension.PERCENTAGE, Decimal(1)),
+    Unit.M3: (Dimension.VOLUME, Decimal(1)),
+    Unit.LITER: (Dimension.VOLUME, Decimal("0.001")),
+    Unit.L_PER_MIN: (Dimension.FLOW_RATE, Decimal("0.06")),
+    Unit.M3_PER_HOUR: (Dimension.FLOW_RATE, Decimal(1)),
+    Unit.PPM: (Dimension.CONCENTRATION, Decimal(1)),
+    Unit.UG_M3: (Dimension.CONCENTRATION, Decimal(1)),
+    Unit.LUX: (Dimension.ILLUMINANCE, Decimal(1)),
+    Unit.RELATIVE_HUMIDITY: (Dimension.HUMIDITY, Decimal(1)),
 }
 _CANONICAL = {
     Dimension.POWER: Unit.KW,
@@ -75,6 +96,11 @@ _CANONICAL = {
     Dimension.CURRENT: Unit.AMPERE,
     Dimension.VOLTAGE: Unit.VOLT,
     Dimension.PERCENTAGE: Unit.PERCENT,
+    Dimension.VOLUME: Unit.M3,
+    Dimension.FLOW_RATE: Unit.M3_PER_HOUR,
+    Dimension.CONCENTRATION: Unit.PPM,
+    Dimension.ILLUMINANCE: Unit.LUX,
+    Dimension.HUMIDITY: Unit.RELATIVE_HUMIDITY,
 }
 
 

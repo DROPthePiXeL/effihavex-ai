@@ -308,3 +308,158 @@ def calibrate_thermal_model(
         ThermalParameter(capacitance, ParameterOrigin.CALIBRATED, capacitance_error),
     )
     return ThermalCalibration(model, _fidelity(model, training), _fidelity(model, holdout), excitation)
+
+
+@dataclass(frozen=True, slots=True)
+class TwoNodeThermalStep:
+    interval: TimeInterval
+    start_air_c: float
+    end_air_c: float
+    start_slab_c: float
+    end_slab_c: float
+    hvac_kwh: float
+    solar_gain_kwh: float
+    internal_gain_kwh: float
+    stored_heat_delta_kwh: float
+
+
+@dataclass(frozen=True, slots=True)
+class TwoNodeThermalModel:
+    """Optional 2R2C model: zone air/envelope node + underfloor heating thermal mass.
+
+    State vector x = [T_air, T_slab]^T, integrated exactly via 2x2 real-eigenvalue
+    matrix exponential under piecewise-constant forcing over each interval.
+    """
+
+    r_air_ext_k_per_kw: ThermalParameter
+    c_air_kwh_per_k: ThermalParameter
+    r_slab_air_k_per_kw: ThermalParameter
+    c_slab_kwh_per_k: ThermalParameter
+
+    @classmethod
+    def configured(
+        cls,
+        *,
+        r_air_ext_k_per_kw: float,
+        c_air_kwh_per_k: float,
+        r_slab_air_k_per_kw: float,
+        c_slab_kwh_per_k: float,
+    ) -> TwoNodeThermalModel:
+        return cls(
+            ThermalParameter(r_air_ext_k_per_kw, ParameterOrigin.CONFIGURED),
+            ThermalParameter(c_air_kwh_per_k, ParameterOrigin.CONFIGURED),
+            ThermalParameter(r_slab_air_k_per_kw, ParameterOrigin.CONFIGURED),
+            ThermalParameter(c_slab_kwh_per_k, ParameterOrigin.CONFIGURED),
+        )
+
+    def advance(
+        self,
+        air_temperature_c: float,
+        slab_temperature_c: float,
+        forcing: ThermalForcing,
+        *,
+        slab_fraction: float = 0.8,
+    ) -> TwoNodeThermalStep:
+        """Advance coupled air + floor slab temperatures with exact 2x2 matrix exp."""
+        from math import exp
+
+        t_air = _temperature(air_temperature_c, "air temperature")
+        t_slab = _temperature(slab_temperature_c, "slab temperature")
+        frac = _finite(slab_fraction, "slab_fraction")
+        if not 0.0 <= frac <= 1.0:
+            raise ValueError("slab_fraction must be within [0, 1]")
+        dt = float(forcing.interval.duration_hours)
+        r_ae = self.r_air_ext_k_per_kw.value
+        c_a = self.c_air_kwh_per_k.value
+        r_sa = self.r_slab_air_k_per_kw.value
+        c_s = self.c_slab_kwh_per_k.value
+
+        # dx/dt = A x + u
+        a11 = -(1.0 / (r_ae * c_a) + 1.0 / (r_sa * c_a))
+        a12 = 1.0 / (r_sa * c_a)
+        a21 = 1.0 / (r_sa * c_s)
+        a22 = -1.0 / (r_sa * c_s)
+        q_slab = frac * forcing.hvac_kw
+        q_air = (1.0 - frac) * forcing.hvac_kw + forcing.solar_kw + forcing.internal_kw
+        u1 = (forcing.outdoor_temperature_c / r_ae + q_air) / c_a
+        u2 = q_slab / c_s
+
+        # Steady-state equilibrium x_eq = -A^-1 u
+        det_a = a11 * a22 - a12 * a21
+        t_air_eq = -(a22 * u1 - a12 * u2) / det_a
+        t_slab_eq = -(-a21 * u1 + a11 * u2) / det_a
+
+        # Eigenvalues of symmetric-similar 2x2 Hurwitz matrix are always real & negative.
+        tr = a11 + a22
+        disc = sqrt(max(0.0, (a11 - a22) ** 2 + 4.0 * a12 * a21))
+        lam1 = 0.5 * (tr + disc)
+        lam2 = 0.5 * (tr - disc)
+        e1 = exp(lam1 * dt)
+        e2 = exp(lam2 * dt)
+        if abs(lam1 - lam2) > 1e-12:
+            # Sylvester formula: exp(A dt) = c0 * I + c1 * A
+            c0 = (lam1 * e2 - lam2 * e1) / (lam1 - lam2)
+            c1 = (e1 - e2) / (lam1 - lam2)
+        else:
+            c0 = e1 * (1.0 - lam1 * dt)
+            c1 = dt * e1
+
+        d_air = t_air - t_air_eq
+        d_slab = t_slab - t_slab_eq
+        end_air = _temperature(t_air_eq + (c0 + c1 * a11) * d_air + (c1 * a12) * d_slab, "modeled air temperature")
+        end_slab = _temperature(t_slab_eq + (c1 * a21) * d_air + (c0 + c1 * a22) * d_slab, "modeled slab temperature")
+        stored_delta = c_a * (end_air - t_air) + c_s * (end_slab - t_slab)
+        return TwoNodeThermalStep(
+            forcing.interval, t_air, end_air, t_slab, end_slab,
+            forcing.hvac_kw * dt, forcing.solar_kw * dt, forcing.internal_kw * dt, stored_delta,
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class CopCurvePoint:
+    outdoor_c: float
+    flow_c: float
+    cop: float
+
+    def __post_init__(self) -> None:
+        _temperature(self.outdoor_c, "outdoor_c")
+        _temperature(self.flow_c, "flow_c")
+        cop = _finite(self.cop, "cop")
+        if not 0.5 <= cop <= 10.0:
+            raise ValueError("COP must be within [0.5, 10.0]")
+
+
+@dataclass(frozen=True, slots=True)
+class CopCurve:
+    """Explicitly sourced manufacturer or estimated heat pump COP table (never invented)."""
+
+    points: tuple[CopCurvePoint, ...]
+    origin: ParameterOrigin = ParameterOrigin.ESTIMATED if hasattr(ParameterOrigin, "ESTIMATED") else ParameterOrigin.CONFIGURED
+    min_modulation_kw: float = 0.0
+    max_thermal_kw: float = 10.0
+
+    def __post_init__(self) -> None:
+        if not self.points:
+            raise ValueError("COP curve requires at least one point")
+        if self.min_modulation_kw < 0 or self.max_thermal_kw <= 0 or self.min_modulation_kw > self.max_thermal_kw:
+            raise ValueError("invalid heat pump modulation bounds")
+
+    def cop_at(self, outdoor_c: float, flow_c: float, *, part_load_ratio: float = 1.0) -> float:
+        """Inverse-distance weighted lookup clamped to table domain, with optional part-load derating."""
+        _temperature(outdoor_c, "outdoor_c")
+        _temperature(flow_c, "flow_c")
+        if not 0.0 < part_load_ratio <= 1.0:
+            raise ValueError("part_load_ratio must be in (0, 1]")
+        weights = []
+        for p in self.points:
+            dist = hypot(outdoor_c - p.outdoor_c, flow_c - p.flow_c)
+            if dist < 1e-9:
+                base = p.cop
+                break
+            weights.append((1.0 / (dist * dist), p.cop))
+        else:
+            w_sum = fsum(w for w, _ in weights)
+            base = fsum(w * c for w, c in weights) / w_sum
+        # Mild conservative part-load cycling penalty below 30% load.
+        plr_factor = 1.0 if part_load_ratio >= 0.3 else max(0.75, 0.75 + 0.25 * (part_load_ratio / 0.3))
+        return max(1.0, base * plr_factor)

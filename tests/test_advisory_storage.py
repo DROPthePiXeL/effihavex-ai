@@ -190,7 +190,7 @@ def test_migration_to_v3_preserves_forecasts_and_adds_advisory_audit(tmp_path, v
     vintage = _legacy_store(path, version)
     store = OperationalStore(path)
     with sqlite3.connect(path) as database:
-        assert database.execute("PRAGMA user_version").fetchone() == (3,)
+        assert database.execute("PRAGMA user_version").fetchone() == (4,)
     if version == 1:
         assert store.forecast_at("load", as_of=_NOW) is None
         store.record_forecast(vintage, available_at=_NOW + _MINUTE)

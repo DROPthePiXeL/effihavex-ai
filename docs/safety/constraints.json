@@ -56,12 +56,10 @@
       ],
       "negative_tests": [
         "tests/test_foundation.py::SafetyTests::test_generated_scope_revision_availability_lease_and_value_cases",
-        "tests/test_foundation.py::SafetyTests::test_replay_budget_and_expiry"
+        "tests/test_foundation.py::SafetyTests::test_replay_budget_and_expiry",
+        "tests/test_foundation.py::SafetyTests::test_safety_negative_cases_s03_s05_s06_s10"
       ],
-      "status": "partially_simulation_tested",
-      "pending_tests": [
-        "Scope mismatch for owner and command class independently of device ID"
-      ]
+      "status": "simulation_tested"
     },
     {
       "id": "EHX-S04",
@@ -99,12 +97,10 @@
       ],
       "negative_tests": [
         "tests/test_foundation.py::SafetyTests::test_replay_budget_and_expiry",
-        "tests/test_foundation.py::SafetyTests::test_generated_scope_revision_availability_lease_and_value_cases"
+        "tests/test_foundation.py::SafetyTests::test_generated_scope_revision_availability_lease_and_value_cases",
+        "tests/test_foundation.py::SafetyTests::test_safety_negative_cases_s03_s05_s06_s10"
       ],
-      "status": "partially_simulation_tested",
-      "pending_tests": [
-        "Explicit future issuance and overlong lease cases"
-      ]
+      "status": "simulation_tested"
     },
     {
       "id": "EHX-S06",
@@ -120,12 +116,10 @@
         "tests/test_foundation.py::SafetyTests::test_replay_budget_and_expiry"
       ],
       "negative_tests": [
-        "tests/test_foundation.py::SafetyTests::test_replay_budget_and_expiry"
+        "tests/test_foundation.py::SafetyTests::test_replay_budget_and_expiry",
+        "tests/test_foundation.py::SafetyTests::test_safety_negative_cases_s03_s05_s06_s10"
       ],
-      "status": "partially_simulation_tested",
-      "pending_tests": [
-        "Independently change just the command ID or just the idempotency key on replay"
-      ]
+      "status": "simulation_tested"
     },
     {
       "id": "EHX-S07",
@@ -194,11 +188,10 @@
       "positive_tests": [
         "tests/test_foundation.py::SafetyTests::test_replay_budget_and_expiry"
       ],
-      "negative_tests": [],
-      "status": "positive_test_only",
-      "pending_tests": [
-        "Inject a readback mismatch once a realistic verified-state fault seam exists"
-      ]
+      "negative_tests": [
+        "tests/test_foundation.py::SafetyTests::test_safety_negative_cases_s03_s05_s06_s10"
+      ],
+      "status": "simulation_tested"
     },
     {
       "id": "EHX-S11",
