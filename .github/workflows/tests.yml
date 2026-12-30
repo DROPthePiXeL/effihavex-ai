@@ -15,7 +15,8 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
-      - run: python -m pip install -r requirements-dev.txt
+      # Full discovery includes S2 studies and the worker bridge, both using SciPy.
+      - run: python -m pip install -r requirements-optimizer.txt
       - run: python -B tools/fast_gate.py --source-only
       - run: python -m pytest -q
       - run: python tools/package_dev.py
