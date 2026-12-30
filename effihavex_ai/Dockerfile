@@ -12,20 +12,18 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 WORKDIR /app
 
 # Only lightweight timezone database — zero heavy ML dependencies.
+# Runs as default root user per HAOS add-on convention so /data/options.json (0600 root:root) is readable.
 RUN pip install --no-cache-dir tzdata==2026.6 \
-    && useradd --system --uid 10001 --create-home --home-dir /home/effihavex effihavex \
-    && mkdir -p /data \
-    && chown -R 10001:10001 /app /data
+    && mkdir -p /data
 
 # Self-contained HAOS Add-on build context (effihavex_ai/ directory only):
 #   python -B tools/sync_addon_core.py
 #   docker build -t effihavex-ai-addon effihavex_ai
-COPY --chown=10001:10001 vendor/ehx_core/ /app/ehx_core/
-COPY --chown=10001:10001 app/ /app/app/
-COPY --chown=10001:10001 ui/ /app/ui/
-COPY --chown=10001:10001 run.py /app/run.py
+COPY vendor/ehx_core/ /app/ehx_core/
+COPY app/ /app/app/
+COPY ui/ /app/ui/
+COPY run.py /app/run.py
 
-USER 10001:10001
 EXPOSE 8099
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \

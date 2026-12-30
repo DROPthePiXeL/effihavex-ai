@@ -531,6 +531,60 @@ def test_vendor_sync_dockerfile_workflow_and_ui_polish():
     dockerfile = (ADDON_DIR / "Dockerfile").read_text(encoding="utf-8")
     assert "vendor/ehx_core/" in dockerfile
     assert "custom_components/" not in dockerfile
+    # Must NOT drop to a non-root USER (HAOS Supervisor mounts /data/options.json as root:root 0600).
+    for line in dockerfile.splitlines():
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        assert not stripped.upper().startswith("USER "), f"Unexpected USER directive in Dockerfile: {stripped}"
+
+    # Verify config.yaml version bump and that all required schema keys have non-null defaults in options.
+    cfg_lines = (ADDON_DIR / "config.yaml").read_text(encoding="utf-8").splitlines()
+    assert any(line.strip() == 'version: "0.1.0-mvp.2"' for line in cfg_lines)
+
+    def _parse_section(section_name: str) -> dict[str, str]:
+        result: dict[str, str] = {}
+        in_section = False
+        for line in cfg_lines:
+            if line.strip() == f"{section_name}:" and not line.startswith(" "):
+                in_section = True
+                continue
+            if in_section:
+                if line and not line.startswith(" "):
+                    break
+                stripped = line.strip()
+                if not stripped or stripped.startswith("#") or ":" not in stripped:
+                    continue
+                k, v = stripped.split(":", 1)
+                result[k.strip()] = v.strip()
+        return result
+
+    options = _parse_section("options")
+    schema = _parse_section("schema")
+    assert "latitude_deg" in options and "longitude_deg" in options
+    for key, spec in schema.items():
+        if spec.endswith("?"):
+            continue
+        assert key in options, f"Missing required default option '{key}' in config.yaml"
+        assert options[key].lower() not in ("", "null", "none", "~"), f"Null default for required option '{key}'"
+
+    # Confirm parsed options validate cleanly with AddonConfig.
+    parsed_opts: dict[str, object] = {}
+    for k, raw_v in options.items():
+        unquoted = raw_v.strip('"').strip("'")
+        if raw_v.startswith(('"', "'")):
+            parsed_opts[k] = unquoted
+        elif unquoted.lower() in ("null", "none", "~"):
+            parsed_opts[k] = None
+        else:
+            try:
+                parsed_opts[k] = int(unquoted) if "." not in unquoted else float(unquoted)
+            except ValueError:
+                parsed_opts[k] = unquoted
+    cfg_obj = AddonConfig.from_options_dict(parsed_opts)
+    assert cfg_obj.operating_mode == "L0_read_only"
+    assert cfg_obj.latitude_deg == pytest.approx(52.23)
+    assert cfg_obj.longitude_deg == pytest.approx(21.01)
 
     wf_path = ROOT / ".github" / "workflows" / "addon-image.yml"
     assert wf_path.is_file()
