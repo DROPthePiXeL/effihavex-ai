@@ -96,7 +96,9 @@ async def test_trial_opt_in_reload_disable_and_no_inherited_permission(hass, set
     original = entry.runtime_data
     assert original.trial_client is None and not original.trial_remote
     first = await _form(hass, entry)
+    hass.config_entries.async_update_entry(entry, options={**entry.options, "other_change": "retained"})
     await _save(hass, first, settings)
+    assert entry.options["other_change"] == "retained"
     assert original.closed and entry.options[CONF_WORKER_TRIAL] is True
     assert dict(entry.options[CONF_WORKER_TRIAL_SETTINGS]).items() >= settings.items()
     for _ in range(2):

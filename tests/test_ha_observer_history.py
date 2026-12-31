@@ -84,3 +84,22 @@ async def test_statistical_energy_without_raw_samples(recorder_mock, hass):
     assert day["source_type"] == "statistics", day
     assert day["raw_coverage"] is None and day["coverage"] == 1
     assert day["value"] == 24 and day["unit"] == "kWh"
+
+
+async def test_seven_day_and_partial_thirty_day_period_summary(recorder_mock, hass):
+    await hass.config.async_set_time_zone("UTC")
+    end = dt_util.utcnow().replace(hour=0, minute=0, second=0, microsecond=0)
+    attrs = {"unit_of_measurement": "kWh", "state_class": "total_increasing", "device_class": "energy"}
+    for offset in range(8, -1, -1):
+        hass.states.async_set(ENTITY, str(100 + (8 - offset) * 9), attrs,
+                              timestamp=(end - timedelta(days=offset)).timestamp())
+    await async_recorder_block_till_done(hass)
+    week = await _read(hass, end, days=7)
+    assert len(week["days"]) == 7 and week["status"] == "checked"
+    assert week["period_summary"]["label_kind"] == "complete"
+    assert week["period_summary"]["value"] == 63.0 and week["period_summary"]["partial"] is False
+    month = await _read(hass, end, days=30)
+    assert len(month["days"]) == 30 and month["status"] == "partial"
+    ps = month["period_summary"]
+    assert ps["measured_days"] == 8 and ps["missing_days"] == 22
+    assert ps["partial"] is True and ps["value"] == 72.0 and ps["label_kind"] == "partial"

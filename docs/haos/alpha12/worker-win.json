@@ -1,0 +1,111 @@
+{
+  "version": "0.11.0-alpha.12",
+  "archive": "effihavex-worker-0.4.6-pc-0.11.0-alpha.12-r3.zip",
+  "sha256": "22635e10f7128ab19668ddaa9d6592fb6355bba21345998ce3da2b0274a304bf",
+  "utc_start": "2026-12-31T15:23:14.942365+00:00",
+  "python": "3.12.14",
+  "platform": "win32",
+  "scope": "isolated PC ZIP, loopback only, synthetic inputs",
+  "mtls": {
+    "engine_version": "0.4.6",
+    "api_version": 1,
+    "wire_schema_version": 1,
+    "dataset_scope": true,
+    "negotiation_and_heartbeat_ms": 13.944,
+    "job_ms": 8.806,
+    "poll_states": [
+      "succeeded"
+    ],
+    "summary": {
+      "count": 4,
+      "minimum": 0.0,
+      "maximum": 9.0,
+      "mean": 4.5
+    },
+    "stale_result_rejected": true,
+    "daily_import": {
+      "count": 1,
+      "minimum": 9.0,
+      "maximum": 9.0,
+      "mean": 9.0
+    },
+    "unscoped_input_rejected": true,
+    "bad_token_rejected": true,
+    "no_client_certificate_rejected": true,
+    "remote_import_forecast": {
+      "supported": true,
+      "rows_used": 4,
+      "predicted_kwh": 13.0
+    },
+    "bridge_status": "connected"
+  },
+  "http": {
+    "bad_token": 401,
+    "health": 200,
+    "unsupported_capability": 400
+  },
+  "local": {
+    "engine_version": "0.4.6",
+    "api_version": 1,
+    "wire_schema_version": 1,
+    "dataset_scope": false,
+    "negotiation_and_heartbeat_ms": 2.506,
+    "job_ms": 2.619,
+    "poll_states": [
+      "succeeded"
+    ],
+    "summary": {
+      "count": 4,
+      "minimum": 0.0,
+      "maximum": 9.0,
+      "mean": 4.5
+    },
+    "stale_result_rejected": true,
+    "thermal_calibration": {
+      "samples": 4,
+      "r": 5.000000000000005,
+      "c": 3.9999999999999947,
+      "source": "tier_b"
+    },
+    "bridge_status": "connected"
+  },
+  "pairing": "WSL Ubuntu",
+  "launcher": {
+    "engine_version": "0.4.6",
+    "api_version": 1,
+    "wire_schema_version": 1,
+    "dataset_scope": true,
+    "negotiation_and_heartbeat_ms": 8.916,
+    "job_ms": 8.455,
+    "poll_states": [
+      "succeeded"
+    ],
+    "summary": {
+      "count": 4,
+      "minimum": 0.0,
+      "maximum": 9.0,
+      "mean": 4.5
+    },
+    "stale_result_rejected": true,
+    "daily_import": {
+      "count": 1,
+      "minimum": 9.0,
+      "maximum": 9.0,
+      "mean": 9.0
+    },
+    "unscoped_input_rejected": true,
+    "bad_token_rejected": true,
+    "no_client_certificate_rejected": true,
+    "remote_import_forecast": {
+      "supported": true,
+      "rows_used": 4,
+      "predicted_kwh": 13.0
+    },
+    "bridge_status": "connected",
+    "missing_keys_rejected": true,
+    "shutdown": "TerminateProcess (Ctrl+C not tested)"
+  },
+  "clean_shutdown": false,
+  "status": "PASS",
+  "utc_end": "2026-12-31T15:23:17.495318+00:00"
+}

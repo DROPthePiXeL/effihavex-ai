@@ -22,8 +22,8 @@ from urllib.parse import urlsplit
 from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = "0.11.0-alpha.11"
-DEFAULT_ARCHIVE = ROOT / "dist" / "worker-trial" / VERSION / f"effihavex-worker-0.4.6-pc-{VERSION}.zip"
+VERSION = "0.11.0-alpha.12"
+DEFAULT_ARCHIVE = ROOT / "dist" / "worker-trial" / VERSION / f"effihavex-worker-0.4.6-pc-{VERSION}-r3.zip"
 
 # Bind port 0 in the child. No listener races, credentials in argv, or access
 # to site packages. Read one line from stdin to start and EOF to stop.
@@ -100,7 +100,7 @@ def _unpack(archive: Path, destination: Path) -> None:
 
 @contextmanager
 def worker_process(
-    archive: str | Path = DEFAULT_ARCHIVE, *, tls: Path | None = None,
+    archive: str | Path = DEFAULT_ARCHIVE, *, tls: Path | None = None, pair_wsl: bool = False,
 ) -> Iterator[tuple[str, str]]:
     """Yield (endpoint, token) from the extracted archive and reap the child on exit.
 
@@ -113,9 +113,19 @@ def worker_process(
         token = secrets.token_urlsafe(48)
         if tls is not None:
             tls = tls.resolve()
+            interpreter, output = [sys.executable], str(tls)
+            if pair_wsl:
+                _require(sys.platform == "win32", "WSL pairing requires Windows")
+                wsl = ["wsl.exe", "-d", "Ubuntu", "--exec"]
+                output = subprocess.check_output(
+                    [*wsl, "wslpath", "-u", str(tls)], timeout=15, text=True,
+                    creationflags=subprocess.CREATE_NO_WINDOW,
+                ).strip()
+                _require(output.startswith("/"), "Invalid WSL fixture path")
+                interpreter = [*wsl, "python3"]
             subprocess.run(
-                [sys.executable, "-I", "-B", "worker_private.py", "pair", "--worker-ip", "127.0.0.1",
-                 "--output", str(tls)], cwd=folder, stdout=subprocess.DEVNULL, check=True, timeout=40,
+                [*interpreter, "-I", "-B", "worker_private.py", "pair", "--worker-ip", "127.0.0.1",
+                 "--output", output], cwd=folder, stdout=subprocess.DEVNULL, check=True, timeout=40,
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             )
             token = (tls / "core/worker.token").read_text(encoding="ascii").strip()
@@ -229,6 +239,20 @@ async def _exercise(endpoint: str, token: str, tls: Path | None = None) -> dict:
         "summary": asdict(status.result), "stale_result_rejected": True,
     }
     if tls:
+        day = DatasetSnapshot.from_rows(
+            purpose=DatasetPurpose.SUMMARY, features=(DatasetFeature.DAILY_IMPORT_KWH,),
+            rows=((9.0,),), source_id="fixture", pseudonym_key=secrets.token_bytes(32),
+        )
+        ticket = await client.submit_dataset_summary(day, current_revision=revision, lifetime=12.0)
+        async with asyncio.timeout(10):
+            while True:
+                status = await client.poll(ticket, current_revision=revision)
+                if status.state == "succeeded":
+                    break
+                _require(status.state in ("running", "queued"), "Daily job failed")
+                await asyncio.sleep(.05)
+        _require(status.result == SeriesSummary(1, 9.0, 9.0, 9.0), "Daily import mismatch")
+        result["daily_import"] = asdict(status.result)
         try:
             await client.submit_summary(values, current_revision=revision)
         except WorkerIncompatible:
@@ -249,6 +273,46 @@ async def _exercise(endpoint: str, token: str, tls: Path | None = None) -> dict:
             result["no_client_certificate_rejected"] = True
         else:
             raise RuntimeError("Unpaired client accepted")
+        # Exercise remote_import_forecast when advertised (r3), or confirm clean refusal on r2.
+        from custom_components.effihavex_ai.ehx_core.import_forecast import (
+            REMOTE_IMPORT_FORECAST_CAPABILITY,
+            QualifiedImportDay,
+            RemoteImportForecastRequest,
+            RemoteImportForecastResult,
+        )
+        req_fc = RemoteImportForecastRequest.from_qualified(
+            [
+                QualifiedImportDay("2026-01-01", 10, 3, "history"),
+                QualifiedImportDay("2026-01-02", 12, 4, "history"),
+                QualifiedImportDay("2026-01-03", 14, 5, "history"),
+                QualifiedImportDay("2026-01-04", 16, 6, "history"),
+            ],
+            target_date="2026-01-05",
+            pseudonym_key=secrets.token_bytes(32),
+        )
+        if REMOTE_IMPORT_FORECAST_CAPABILITY in health.capabilities:
+            fc_ticket = await client.submit_remote_import_forecast(req_fc, current_revision=revision)
+            async with asyncio.timeout(10):
+                while True:
+                    fc_status = await client.poll(fc_ticket, current_revision=revision)
+                    if fc_status.state == "succeeded":
+                        break
+                    _require(fc_status.state in ("running", "queued"), "Remote forecast job failed")
+                    await asyncio.sleep(0.05)
+            _require(isinstance(fc_status.result, RemoteImportForecastResult), "Invalid remote forecast result")
+            _require(fc_status.result.rows_used == 4 and abs(fc_status.result.predicted_kwh - 13.0) < 1e-6,
+                     "Remote forecast arithmetic mismatch")
+            result["remote_import_forecast"] = {
+                "supported": True, "rows_used": fc_status.result.rows_used,
+                "predicted_kwh": fc_status.result.predicted_kwh,
+            }
+        else:
+            try:
+                await client.submit_remote_import_forecast(req_fc, current_revision=revision)
+            except WorkerIncompatible:
+                result["remote_import_forecast"] = {"supported": False, "refused_before_send": True}
+            else:
+                raise RuntimeError("Older worker unexpectedly accepted remote_import_forecast")
     else:
         calibrated = await bridge.async_calibrate_thermal(
             [(20.0, 5.0, 3.0, 1.0), (20.0, 5.0, 0.0, 1.0),
@@ -266,19 +330,42 @@ async def _exercise(endpoint: str, token: str, tls: Path | None = None) -> dict:
     return result
 
 
+def _client_test(endpoint: str, token: str, keys: Path | None = None) -> dict:
+    # Selector sockets avoid Proactor's spurious WinError 10054 traceback on
+    # an expected negative TLS handshake without a client certificate.
+    if sys.platform == "win32":
+        return asyncio.run(_exercise(endpoint, token, keys), loop_factory=asyncio.SelectorEventLoop)
+    return asyncio.run(_exercise(endpoint, token, keys))
+
+
 def _foreground_trial(archive: Path, keys: Path) -> dict:
-    """Test actual foreground serve, on POSIX only, with the freshly created loopback identity."""
-    _require(sys.platform == "linux", "The foreground trial requires Linux signal semantics")
+    """Test the packaged foreground command with the freshly created loopback identity."""
+    _require(sys.platform in ("linux", "win32"), "Foreground trial supports Windows and Linux")
+    # Avoid the Windows venv launcher process. Always own the actual listening PID.
+    executable = sys._base_executable if sys.platform == "win32" else sys.executable
     pc = keys / "pc"
     _require(json.loads((pc / "peer.json").read_bytes())["ip"] == "127.0.0.1", "Loopback required")
-    with tempfile.TemporaryDirectory(prefix="ehx-serve-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="ehx serve ") as tmp:
         folder = Path(tmp)
         _unpack(archive, folder)
+        # A misquoted command on Windows may print a syntax error and still
+        # exit 0. Check the regular (non-isolated) launcher without any keys.
+        empty = folder / "missing files"
+        empty.mkdir()
+        (empty / "peer.json").write_text(json.dumps({"ip": "127.0.0.1", "client_pin": "0"*64}), encoding="ascii")
+        failed = subprocess.run(
+            [sys.executable, "-B", "worker_private.py", "serve", "--pc", str(empty)],
+            cwd=folder, stdin=subprocess.DEVNULL, capture_output=True, timeout=15,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+        _require(failed.returncode == 2 and b"Cannot start the worker listener" in failed.stderr,
+                 "Launcher did not propagate the missing-key error")
         token = (keys / "core/worker.token").read_text(encoding="ascii").strip()
         log = folder / ".stderr"
         with log.open("xb") as diagnostics, subprocess.Popen(
-            [sys.executable, "-I", "-S", "-B", "worker_private.py", "serve", "--pc", str(pc)],
+            [executable, "-I", "-S", "-B", "worker_private.py", "serve", "--pc", str(pc)],
             cwd=folder, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=diagnostics,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         ) as process:
             try:
                 # Never contact a pre-existing endpoint if our own bind failed.
@@ -288,7 +375,8 @@ def _foreground_trial(archive: Path, keys: Path) -> dict:
                     _require(monotonic() - started < 15, "PC launch timed out")
                     sleep(0.03)
                 _require(process.poll() is None, "PC worker no longer active")
-                report = asyncio.run(_exercise("https://127.0.0.1:8765", token, keys))
+                report = _client_test("https://127.0.0.1:8765", token, keys)
+                report["missing_keys_rejected"] = True
             finally:
                 if process.poll() is None:
                     process.terminate()
@@ -298,7 +386,12 @@ def _foreground_trial(archive: Path, keys: Path) -> dict:
                     process.kill()
                     process.wait(timeout=3)
                     raise RuntimeError("PC worker required forced termination") from None
-            _require(code == 0, "PC worker did not handle SIGTERM")
+            if sys.platform == "win32":
+                _require(code == 1, "Unexpected TerminateProcess status")
+                report["shutdown"] = "TerminateProcess (Ctrl+C not tested)"
+            else:
+                _require(code == 0, "PC worker did not handle SIGTERM")
+                report["shutdown"] = "SIGTERM"
             return report
 
 
@@ -306,7 +399,8 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--archive", type=Path, default=DEFAULT_ARCHIVE)
     parser.add_argument("--mtls", action="store_true", help="Also test pairing with local OpenSSL")
-    parser.add_argument("--serve", action="store_true", help="Also test the PC launcher on Linux loopback TCP 8765")
+    parser.add_argument("--serve", action="store_true", help="Also test the PC launcher on loopback TCP 8765")
+    parser.add_argument("--pair-wsl", action="store_true", help="Use Ubuntu's OpenSSL only for Windows fixture pairing")
     parser.add_argument("--report", type=Path)
     args = parser.parse_args()
     sys.path.insert(0, str(ROOT))
@@ -317,15 +411,17 @@ def main() -> None:
     }
     with worker_process(args.archive) as (endpoint, token):
         report["http"] = _check_boundaries(endpoint, token)
-        report["local"] = asyncio.run(_exercise(endpoint, token))
-    if args.mtls or args.serve:
-        with tempfile.TemporaryDirectory(prefix="ehx-keys-") as directory:
+        report["local"] = _client_test(endpoint, token)
+    if args.mtls or args.serve or args.pair_wsl:
+        report["pairing"] = "WSL Ubuntu" if args.pair_wsl else "native"
+        with tempfile.TemporaryDirectory(prefix="ehx keys ") as directory:
             keys = Path(directory) / "pair"
-            with worker_process(args.archive, tls=keys) as (endpoint, token):
-                report["mtls"] = asyncio.run(_exercise(endpoint, token, keys))
+            with worker_process(args.archive, tls=keys, pair_wsl=args.pair_wsl) as (endpoint, token):
+                report["mtls"] = _client_test(endpoint, token, keys)
             if args.serve:
                 report["launcher"] = _foreground_trial(args.archive, keys)
-    report.update(clean_shutdown=True, status="PASS", utc_end=datetime.now(UTC).isoformat())
+    report.update(clean_shutdown=not (args.serve and sys.platform == "win32"), status="PASS",
+                  utc_end=datetime.now(UTC).isoformat())
     output = json.dumps(report, indent=2, allow_nan=False)
     print(output)
     if args.report:

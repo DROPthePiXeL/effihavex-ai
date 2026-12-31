@@ -4,6 +4,7 @@
   "role.home_load": "home consumption",
   "sources.prov_registry": "HA registry",
   "nav.insights": "Balance and insights",
+  "nav.media": "Utilities",
   "nav.home": "My home",
   "desk.display_help": "Expert mode shows topology, diagnostics and accuracy trends. Display preferences are local to this browser.",
   "desk.display": "Appearance and detail",

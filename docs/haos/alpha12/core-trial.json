@@ -1,0 +1,82 @@
+{
+  "version": "0.11.0-alpha.12",
+  "integration_sha256": "3d830eab5b0c3db08c1f0b9dd7b633ab3c638b5823fc36e9208d4fda71d8092e",
+  "worker_r3_sha256": "22635e10f7128ab19668ddaa9d6592fb6355bba21345998ce3da2b0274a304bf",
+  "core_version": "2026.12.2",
+  "python": "3.14.4",
+  "platform": "linux",
+  "scope": "disposable HA Core + real Recorder + headless Chrome + loopback mTLS PC worker r3",
+  "without_worker": {
+    "setup": {
+      "restart": false,
+      "core_start_ms": 1677.5,
+      "setup_ms": 202.4,
+      "version": "0.11.0-alpha.12",
+      "browser": {"width": 1440, "locale": "pl", "chart_kwh": 9, "month_days": 30, "glb": true},
+      "assets": 38,
+      "assets_ms": 34.7,
+      "daily_kwh": 9,
+      "cold_ms": [2.58, 2.53, 2.75, 2.61],
+      "warm_ms": [0.15, 0.13, 0.15, 0.13],
+      "listeners": [1, 1, 1, 1],
+      "service_calls": 0,
+      "unloaded": true,
+      "period_summary": {"total_days": 1, "measured_days": 1, "complete_days": 1, "partial_days": 0, "missing_days": 0, "partial": false, "aggregation": "sum", "value": 9.0, "unit": "kWh", "label_kind": "complete"}
+    },
+    "restart": {
+      "restart": true,
+      "core_start_ms": 1626.7,
+      "version": "0.11.0-alpha.12",
+      "browser": {"width": 390, "locale": "en", "chart_kwh": 9, "month_days": 30, "glb": true},
+      "assets": 38,
+      "assets_ms": 37.8,
+      "daily_kwh": 9,
+      "cold_ms": [3.2],
+      "warm_ms": [0.21],
+      "listeners": [1],
+      "service_calls": 0,
+      "unloaded": true
+    }
+  },
+  "with_worker_r3": {
+    "setup": {
+      "restart": false,
+      "core_start_ms": 1626.1,
+      "setup_ms": 181.6,
+      "version": "0.11.0-alpha.12",
+      "browser": {"width": 1440, "locale": "pl", "chart_kwh": 9, "month_days": 30, "glb": true, "worker_kwh": 9, "consent_reset": true, "trial_log_persistent": false, "min_trial_log": 2},
+      "assets": 38,
+      "assets_ms": 28.2,
+      "daily_kwh": 9,
+      "cold_ms": [2.31, 2.59, 2.61, 2.44],
+      "warm_ms": [0.13, 0.18, 0.13, 0.12],
+      "listeners": [1, 1, 1, 1],
+      "worker": {
+        "transport": "mTLS-loopback",
+        "probe": {"state": "ready", "engine_version": "0.4.6", "capability": "dataset_summary", "capabilities": ["dataset_summary", "remote_import_forecast"], "executor": "worker_pc", "elapsed_ms": 2.9},
+        "result": {"state": "succeeded", "count": 1, "minimum": 9.0, "maximum": 9.0, "mean": 9.0, "unit": "kWh", "date": "2026-12-30", "executor": "worker_pc", "elapsed_ms": 6.4}
+      },
+      "service_calls": 0,
+      "unloaded": true
+    },
+    "restart": {
+      "restart": true,
+      "core_start_ms": 1535.0,
+      "version": "0.11.0-alpha.12",
+      "browser": {"width": 390, "locale": "en", "chart_kwh": 9, "month_days": 30, "glb": true, "worker_kwh": 9, "consent_reset": true, "trial_log_persistent": true, "min_trial_log": 4},
+      "assets": 38,
+      "assets_ms": 27.8,
+      "daily_kwh": 9,
+      "cold_ms": [2.17],
+      "warm_ms": [0.12],
+      "listeners": [1],
+      "worker": {
+        "transport": "mTLS-loopback",
+        "probe": {"state": "ready", "engine_version": "0.4.6", "capability": "dataset_summary", "capabilities": ["dataset_summary", "remote_import_forecast"], "executor": "worker_pc", "elapsed_ms": 3.4},
+        "result": {"state": "succeeded", "count": 1, "minimum": 9.0, "maximum": 9.0, "mean": 9.0, "unit": "kWh", "date": "2026-12-30", "executor": "worker_pc", "elapsed_ms": 6.1}
+      },
+      "service_calls": 0,
+      "unloaded": true
+    }
+  }
+}

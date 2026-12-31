@@ -85,6 +85,37 @@ _V4_TABLES = (
     "calibration_id TEXT PRIMARY KEY, target_id TEXT NOT NULL, "
     "created_at TEXT NOT NULL, payload TEXT NOT NULL) STRICT",
 )
+_IMPORT_FORECAST_TABLES = (
+    "CREATE TABLE IF NOT EXISTS import_forecasts ("
+    "forecast_id TEXT PRIMARY KEY, source_id TEXT NOT NULL, "
+    "target_date TEXT NOT NULL, issued_at TEXT NOT NULL, "
+    "origin TEXT NOT NULL CHECK (origin IN ('local', 'worker_pc')), "
+    "payload TEXT NOT NULL) STRICT",
+    "CREATE INDEX IF NOT EXISTS import_forecasts_lookup "
+    "ON import_forecasts(source_id, target_date, issued_at DESC)",
+)
+_USER_PROPOSAL_TABLES = (
+    "CREATE TABLE IF NOT EXISTS user_proposals ("
+    "proposal_id TEXT PRIMARY KEY, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, "
+    "status TEXT NOT NULL CHECK (status IN ("
+    "'draft','calculated','stale','accepted_to_plan','rejected','deferred','keep_current')), "
+    "tariff_revision TEXT, observer_revision TEXT, valid_until TEXT, payload TEXT NOT NULL) STRICT",
+    "CREATE INDEX IF NOT EXISTS user_proposals_updated ON user_proposals(updated_at DESC)",
+)
+_DECISION_JOURNAL_TABLES = (
+    "CREATE TABLE IF NOT EXISTS decision_journal ("
+    "seq INTEGER PRIMARY KEY, time TEXT NOT NULL, "
+    "kind TEXT NOT NULL CHECK (kind IN ("
+    "'proposal','human_decision','worker_computation','refusal','verified_observation')), "
+    "origin TEXT NOT NULL, proposal_id TEXT, request_id TEXT, revision TEXT, "
+    "outcome TEXT NOT NULL, payload TEXT NOT NULL) STRICT",
+    "CREATE UNIQUE INDEX IF NOT EXISTS decision_journal_idempotent "
+    "ON decision_journal(kind, request_id) WHERE request_id IS NOT NULL",
+    "CREATE INDEX IF NOT EXISTS decision_journal_time ON decision_journal(time DESC, seq DESC)",
+)
+_IMPORT_FORECAST_MAX_PER_SOURCE = 180
+_USER_PROPOSALS_MAX_ROWS = 100
+_DECISION_JOURNAL_MAX_ROWS = 250
 _BUILDING_DECISIONS_RETENTION = timedelta(days=90)
 _BUILDING_DECISIONS_MAX_ROWS = 2000
 _ADVISORY_RETENTION = timedelta(days=90)
@@ -333,6 +364,12 @@ class OperationalStore:
             for statement in _BUILDING_DECISIONS_TABLES:
                 connection.execute(statement)
             for statement in _NOTIFICATION_TABLES:
+                connection.execute(statement)
+            for statement in _IMPORT_FORECAST_TABLES:
+                connection.execute(statement)
+            for statement in _USER_PROPOSAL_TABLES:
+                connection.execute(statement)
+            for statement in _DECISION_JOURNAL_TABLES:
                 connection.execute(statement)
 
     @contextmanager
@@ -867,6 +904,218 @@ class OperationalStore:
         """Prune building decisions older than 90 days."""
         with self._connect() as connection:
             return self._prune_building_decisions(connection, as_utc(now))
+
+    # ------------------------------------------------------------------
+    # Alpha.12 immutable import forecasts, user proposals & decision journal
+    # ------------------------------------------------------------------
+
+    def record_import_forecast(self, source_id: str, record: dict[str, object]) -> bool:
+        """Insert one immutable as-issued grid import forecast vintage.
+
+        Returns False if the identical record already exists. Raises ValueError
+        if the same forecast_id is reused with different contents.
+        """
+        fid = str(record["forecast_id"])
+        origin = str(record["origin"])
+        if origin not in ("local", "worker_pc"):
+            raise ValueError("unsupported forecast origin")
+        payload = _encoded(dict(record))
+        with self._connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            existing = connection.execute(
+                "SELECT payload FROM import_forecasts WHERE forecast_id = ?", (fid,),
+            ).fetchone()
+            if existing is not None:
+                if existing[0] != payload:
+                    raise ValueError("cannot overwrite an archived import forecast")
+                return False
+            connection.execute(
+                "INSERT INTO import_forecasts (forecast_id, source_id, target_date, issued_at, origin, payload) "
+                "VALUES (?, ?, ?, ?, ?, ?)",
+                (fid, str(source_id)[:128], str(record["target_date"])[:10],
+                 str(record["issued_at"])[:40], origin, payload),
+            )
+            connection.execute(
+                "DELETE FROM import_forecasts WHERE forecast_id IN ("
+                "SELECT forecast_id FROM import_forecasts WHERE source_id = ? "
+                "ORDER BY issued_at DESC, forecast_id DESC LIMIT -1 OFFSET ?)",
+                (str(source_id)[:128], _IMPORT_FORECAST_MAX_PER_SOURCE),
+            )
+            return True
+
+    def list_import_forecasts(self, source_id: str, *, limit: int = 60) -> list[dict[str, object]]:
+        """List archived immutable grid import forecasts for a source, newest first."""
+        bounded = max(1, min(180, int(limit)))
+        with self._connect() as connection:
+            rows = connection.execute(
+                "SELECT payload FROM import_forecasts WHERE source_id = ? "
+                "ORDER BY issued_at DESC, forecast_id DESC LIMIT ?",
+                (str(source_id)[:128], bounded),
+            ).fetchall()
+        return [json.loads(raw) for (raw,) in rows]
+
+    def save_user_proposal(self, record: dict[str, object]) -> None:
+        """Persist or update a user proposal record with bounded retention."""
+        pid = str(record["proposal_id"])
+        status = str(record["status"])
+        payload = _encoded(dict(record))
+        with self._connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            connection.execute(
+                "INSERT INTO user_proposals "
+                "(proposal_id, created_at, updated_at, status, tariff_revision, observer_revision, valid_until, payload) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?) "
+                "ON CONFLICT(proposal_id) DO UPDATE SET "
+                "updated_at=excluded.updated_at, status=excluded.status, "
+                "tariff_revision=excluded.tariff_revision, observer_revision=excluded.observer_revision, "
+                "valid_until=excluded.valid_until, payload=excluded.payload",
+                (
+                    pid[:128],
+                    str(record["created_at"])[:40],
+                    str(record["updated_at"])[:40],
+                    status,
+                    str(record["tariff_revision"])[:128] if record.get("tariff_revision") else None,
+                    str(record["observer_revision"])[:128] if record.get("observer_revision") else None,
+                    str(record["valid_until"])[:40] if record.get("valid_until") else None,
+                    payload,
+                ),
+            )
+            connection.execute(
+                "DELETE FROM user_proposals WHERE proposal_id IN ("
+                "SELECT proposal_id FROM user_proposals ORDER BY updated_at DESC, proposal_id DESC LIMIT -1 OFFSET ?)",
+                (_USER_PROPOSALS_MAX_ROWS,),
+            )
+
+    def get_user_proposal(self, proposal_id: str) -> dict[str, object] | None:
+        with self._connect() as connection:
+            row = connection.execute(
+                "SELECT payload FROM user_proposals WHERE proposal_id = ?", (str(proposal_id)[:128],),
+            ).fetchone()
+        return json.loads(row[0]) if row is not None else None
+
+    def list_user_proposals(self, *, limit: int = 50) -> list[dict[str, object]]:
+        bounded = max(1, min(_USER_PROPOSALS_MAX_ROWS, int(limit)))
+        with self._connect() as connection:
+            rows = connection.execute(
+                "SELECT payload FROM user_proposals ORDER BY updated_at DESC, proposal_id DESC LIMIT ?",
+                (bounded,),
+            ).fetchall()
+        return [json.loads(raw) for (raw,) in rows]
+
+    def append_decision_journal(
+        self,
+        *,
+        occurred_at: datetime,
+        kind: str,
+        origin: str,
+        outcome: str,
+        payload: dict[str, object],
+        proposal_id: str | None = None,
+        request_id: str | None = None,
+        revision: str | None = None,
+    ) -> tuple[bool, dict[str, object]]:
+        """Append a typed entry to the persistent decision journal.
+
+        Idempotent on ``(kind, request_id)`` when ``request_id`` is provided.
+        Returns ``(inserted, entry_dict)``.
+        """
+        valid_kinds = ("proposal", "human_decision", "worker_computation", "refusal", "verified_observation")
+        if kind not in valid_kinds:
+            raise ValueError(f"unsupported decision journal kind: {kind}")
+        stamp = _stamp(occurred_at)
+        req_key = str(request_id)[:128] if request_id else None
+        prop_key = str(proposal_id)[:128] if proposal_id else None
+        rev_key = str(revision)[:128] if revision else None
+        encoded = _encoded(dict(payload))
+        with self._connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            if req_key is not None:
+                existing = connection.execute(
+                    "SELECT time, kind, origin, proposal_id, request_id, revision, outcome, payload "
+                    "FROM decision_journal WHERE kind = ? AND request_id = ?",
+                    (kind, req_key),
+                ).fetchone()
+                if existing is not None:
+                    return False, {
+                        "at": existing[0], "kind": existing[1], "origin": existing[2],
+                        "proposal_id": existing[3], "request_id": existing[4],
+                        "revision": existing[5], "outcome": existing[6],
+                        "details": json.loads(existing[7]),
+                    }
+            connection.execute(
+                "INSERT INTO decision_journal "
+                "(time, kind, origin, proposal_id, request_id, revision, outcome, payload) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (stamp, kind, str(origin)[:64], prop_key, req_key, rev_key, str(outcome)[:64], encoded),
+            )
+            connection.execute(
+                "DELETE FROM decision_journal WHERE seq IN ("
+                "SELECT seq FROM decision_journal ORDER BY seq DESC LIMIT -1 OFFSET ?)",
+                (_DECISION_JOURNAL_MAX_ROWS,),
+            )
+        return True, {
+            "at": stamp, "kind": kind, "origin": str(origin)[:64],
+            "proposal_id": prop_key, "request_id": req_key,
+            "revision": rev_key, "outcome": str(outcome)[:64],
+            "details": dict(payload),
+        }
+
+    def read_decision_journal(
+        self, *, limit: int = 50, kind: str | None = None,
+    ) -> list[dict[str, object]]:
+        """Read newest persistent journal entries."""
+        bounded = max(1, min(_DECISION_JOURNAL_MAX_ROWS, int(limit)))
+        with self._connect() as connection:
+            if kind:
+                rows = connection.execute(
+                    "SELECT time, kind, origin, proposal_id, request_id, revision, outcome, payload "
+                    "FROM decision_journal WHERE kind = ? ORDER BY seq DESC LIMIT ?",
+                    (str(kind)[:32], bounded),
+                ).fetchall()
+            else:
+                rows = connection.execute(
+                    "SELECT time, kind, origin, proposal_id, request_id, revision, outcome, payload "
+                    "FROM decision_journal ORDER BY seq DESC LIMIT ?",
+                    (bounded,),
+                ).fetchall()
+        out: list[dict[str, object]] = []
+        for t, k, orig, pid, rid, rev, outcome, raw in rows:
+            try:
+                details = json.loads(raw)
+            except ValueError:
+                details = {}
+            out.append({
+                "at": t, "kind": k, "origin": orig,
+                "proposal_id": pid, "request_id": rid,
+                "revision": rev, "outcome": outcome,
+                "details": details,
+            })
+        return out
+
+    def export_redacted_journal(self, *, limit: int = 50) -> list[dict[str, object]]:
+        """Return journal metadata safe for technical exports (no free-text private notes)."""
+        allowed_detail_keys = {
+            "operation", "scope", "days_requested", "used_days", "skipped_days",
+            "contiguous", "count", "mean", "minimum", "maximum", "unit",
+            "predicted_kwh", "method_version", "engine_version", "capability",
+            "decision", "effect_status", "currency", "cost_delta", "tariff_revision",
+            "reason_code", "elapsed_ms",
+        }
+        entries = self.read_decision_journal(limit=limit)
+        return [
+            {
+                "at": item["at"],
+                "kind": item["kind"],
+                "origin": item["origin"],
+                "revision": item["revision"],
+                "outcome": item["outcome"],
+                "details": {
+                    k: v for k, v in (item.get("details") or {}).items()
+                    if k in allowed_detail_keys
+                },
+            }
+            for item in entries
+        ]
 
     @staticmethod
     def _prune_building_decisions(connection: sqlite3.Connection, now: datetime) -> int:

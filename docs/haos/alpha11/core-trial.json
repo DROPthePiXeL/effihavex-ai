@@ -1,0 +1,501 @@
+{
+  "scope": "Disposable Core, synthetic cumulative meter 1000 → 1004.25 → 1009 kWh in Recorder. Native WebSocket, isolated Chrome loading bundled panel through a hass adapter. Loopback only. No HAOS or household.",
+  "archive": {
+    "version": "0.11.0-alpha.11",
+    "path": "dist/staging/0.11.0-alpha.11/effihavex-ai-0.11.0-alpha.11-ha-integration.zip",
+    "sha256": "bc8a3488bf378208c027c33f4f155f02c6005eb40452753cc24ac860db006a90",
+    "bytes": 601081,
+    "files": 162,
+    "panel_assets": 36
+  },
+  "baseline": {
+    "sha256": "bc8a3488bf378208c027c33f4f155f02c6005eb40452753cc24ac860db006a90",
+    "at": "2026-12-31T14:51:29.847768+00:00",
+    "runs": [
+      {
+        "core": "2026.12.2",
+        "python": "3.14.4",
+        "restart": false,
+        "core_start_ms": 2110.6,
+        "setup_ms": 294.9,
+        "version": "0.11.0-alpha.11",
+        "glb": true,
+        "browser": {
+          "width": 1440,
+          "locale": "pl",
+          "chart_kwh": 9,
+          "month_days": 30,
+          "glb": true
+        },
+        "assets": 36,
+        "assets_ms": 51.2,
+        "loop_10ms": {
+          "samples": 6,
+          "max_interval_ms": 11.385
+        },
+        "daily_kwh": 9,
+        "cold_ms": [
+          3.69,
+          3.91,
+          4.1,
+          3.56
+        ],
+        "warm_ms": [
+          0.2,
+          0.19,
+          0.18,
+          0.19
+        ],
+        "listeners": [
+          1,
+          1,
+          1,
+          1
+        ],
+        "export": {
+          "schema_version": 1,
+          "core_version": "2026.12.2",
+          "version": "0.11.0-alpha.11",
+          "paused": false,
+          "enabled": true,
+          "worker": "disconnected",
+          "worker_trial_configured": false,
+          "pending": 0,
+          "last_error": null,
+          "balance": null,
+          "modules": [
+            "overview",
+            "setup-wizard",
+            "device-management",
+            "data-quality",
+            "diagnostics",
+            "export-center",
+            "energy-flow"
+          ],
+          "effective_autonomy": "l0",
+          "hardware_qualified": false,
+          "physical_control_supported": false,
+          "build": "bddd5b21c610",
+          "mode": "monitor",
+          "safety": {
+            "physical_control_supported": false,
+            "hardware_qualified": false,
+            "effective_autonomy": "l0",
+            "scope": "safe_control_gateway",
+            "observation_seconds": 0.005,
+            "physical_dispatches": 0,
+            "blocked_dispatches": 0
+          },
+          "binding": {
+            "metric": "import",
+            "unit": "kWh",
+            "issue": null
+          },
+          "timings": {
+            "history_ms": 2.93,
+            "queries": 1,
+            "cache_hits": 1,
+            "listeners": 1,
+            "retries": 0
+          },
+          "history": {
+            "status": "checked",
+            "reason": null,
+            "queried_at": "2026-12-31T14:51:37.578320+00:00",
+            "interval": "[start,end)",
+            "metric": "import",
+            "boundary": "site",
+            "days": [
+              {
+                "date": "2026-12-30",
+                "value": 9,
+                "unit": "kWh",
+                "coverage": 1,
+                "reason": null,
+                "quality_flags": [
+                  "sparse_distribution"
+                ],
+                "source_type": "history",
+                "provenance": "calculated",
+                "estimation_method": "counter_delta"
+              }
+            ]
+          }
+        },
+        "service_calls": 0,
+        "unloaded": true
+      },
+      {
+        "core": "2026.12.2",
+        "python": "3.14.4",
+        "restart": true,
+        "core_start_ms": 2195.8,
+        "version": "0.11.0-alpha.11",
+        "glb": true,
+        "browser": {
+          "width": 390,
+          "locale": "en",
+          "chart_kwh": 9,
+          "month_days": 30,
+          "glb": true
+        },
+        "assets": 36,
+        "assets_ms": 58.2,
+        "loop_10ms": {
+          "samples": 4,
+          "max_interval_ms": 11.036
+        },
+        "daily_kwh": 9,
+        "cold_ms": [
+          4.37
+        ],
+        "warm_ms": [
+          0.25
+        ],
+        "listeners": [
+          1
+        ],
+        "export": {
+          "schema_version": 1,
+          "core_version": "2026.12.2",
+          "version": "0.11.0-alpha.11",
+          "paused": false,
+          "enabled": true,
+          "worker": "disconnected",
+          "worker_trial_configured": false,
+          "pending": 0,
+          "last_error": null,
+          "balance": null,
+          "modules": [
+            "overview",
+            "setup-wizard",
+            "device-management",
+            "data-quality",
+            "diagnostics",
+            "export-center",
+            "energy-flow"
+          ],
+          "effective_autonomy": "l0",
+          "hardware_qualified": false,
+          "physical_control_supported": false,
+          "build": "bddd5b21c610",
+          "mode": "monitor",
+          "safety": {
+            "physical_control_supported": false,
+            "hardware_qualified": false,
+            "effective_autonomy": "l0",
+            "scope": "safe_control_gateway",
+            "observation_seconds": 0.065,
+            "physical_dispatches": 0,
+            "blocked_dispatches": 0
+          },
+          "binding": {
+            "metric": "import",
+            "unit": "kWh",
+            "issue": null
+          },
+          "timings": {
+            "history_ms": 3.85,
+            "queries": 1,
+            "cache_hits": 1,
+            "listeners": 1,
+            "retries": 0
+          },
+          "history": {
+            "status": "checked",
+            "reason": null,
+            "queried_at": "2026-12-31T14:51:45.451413+00:00",
+            "interval": "[start,end)",
+            "metric": "import",
+            "boundary": "site",
+            "days": [
+              {
+                "date": "2026-12-30",
+                "value": 9,
+                "unit": "kWh",
+                "coverage": 1,
+                "reason": null,
+                "quality_flags": [
+                  "sparse_distribution"
+                ],
+                "source_type": "history",
+                "provenance": "calculated",
+                "estimation_method": "counter_delta"
+              }
+            ]
+          }
+        },
+        "service_calls": 0,
+        "unloaded": true
+      }
+    ]
+  },
+  "optional_worker": {
+    "artifact": "dist/worker-trial/0.11.0-alpha.11/effihavex-worker-0.4.6-pc-0.11.0-alpha.11-r2.zip",
+    "worker_sha256": "0bc20bdbf7e923c895a34c42b6119a7c8ebb9d2fc800acaff4ce727a5a73eca0",
+    "sha256": "bc8a3488bf378208c027c33f4f155f02c6005eb40452753cc24ac860db006a90",
+    "at": "2026-12-31T14:51:50.131300+00:00",
+    "runs": [
+      {
+        "core": "2026.12.2",
+        "python": "3.14.4",
+        "restart": false,
+        "core_start_ms": 1875.8,
+        "setup_ms": 268.2,
+        "version": "0.11.0-alpha.11",
+        "glb": true,
+        "browser": {
+          "width": 1440,
+          "locale": "pl",
+          "chart_kwh": 9,
+          "month_days": 30,
+          "glb": true,
+          "worker_kwh": 9,
+          "consent_reset": true,
+          "trial_log": 2
+        },
+        "assets": 36,
+        "assets_ms": 41.2,
+        "loop_10ms": {
+          "samples": 5,
+          "max_interval_ms": 10.699
+        },
+        "daily_kwh": 9,
+        "cold_ms": [
+          3.01,
+          3.28,
+          2.97,
+          3.51
+        ],
+        "warm_ms": [
+          0.15,
+          0.18,
+          0.15,
+          0.17
+        ],
+        "listeners": [
+          1,
+          1,
+          1,
+          1
+        ],
+        "export": {
+          "schema_version": 1,
+          "core_version": "2026.12.2",
+          "version": "0.11.0-alpha.11",
+          "paused": false,
+          "enabled": true,
+          "worker": "disconnected",
+          "worker_trial_configured": true,
+          "pending": 0,
+          "last_error": null,
+          "balance": null,
+          "modules": [
+            "overview",
+            "setup-wizard",
+            "device-management",
+            "data-quality",
+            "diagnostics",
+            "export-center",
+            "energy-flow"
+          ],
+          "effective_autonomy": "l0",
+          "hardware_qualified": false,
+          "physical_control_supported": false,
+          "build": "bddd5b21c610",
+          "mode": "monitor",
+          "safety": {
+            "physical_control_supported": false,
+            "hardware_qualified": false,
+            "effective_autonomy": "l0",
+            "scope": "safe_control_gateway",
+            "observation_seconds": 0.004,
+            "physical_dispatches": 0,
+            "blocked_dispatches": 0
+          },
+          "binding": {
+            "metric": "import",
+            "unit": "kWh",
+            "issue": null
+          },
+          "timings": {
+            "history_ms": 2.95,
+            "queries": 1,
+            "cache_hits": 1,
+            "listeners": 1,
+            "retries": 0
+          },
+          "history": {
+            "status": "checked",
+            "reason": null,
+            "queried_at": "2026-12-31T14:51:57.289657+00:00",
+            "interval": "[start,end)",
+            "metric": "import",
+            "boundary": "site",
+            "days": [
+              {
+                "date": "2026-12-30",
+                "value": 9,
+                "unit": "kWh",
+                "coverage": 1,
+                "reason": null,
+                "quality_flags": [
+                  "sparse_distribution"
+                ],
+                "source_type": "history",
+                "provenance": "calculated",
+                "estimation_method": "counter_delta"
+              }
+            ]
+          }
+        },
+        "worker": {
+          "transport": "mTLS-loopback",
+          "probe": {
+            "state": "ready",
+            "engine_version": "0.4.6",
+            "capability": "dataset_summary",
+            "elapsed_ms": 3.7
+          },
+          "result": {
+            "state": "succeeded",
+            "count": 1,
+            "minimum": 9,
+            "maximum": 9,
+            "mean": 9,
+            "unit": "kWh",
+            "date": "2026-12-30",
+            "elapsed_ms": 8
+          }
+        },
+        "service_calls": 0,
+        "unloaded": true
+      },
+      {
+        "core": "2026.12.2",
+        "python": "3.14.4",
+        "restart": true,
+        "core_start_ms": 2190.2,
+        "version": "0.11.0-alpha.11",
+        "glb": true,
+        "browser": {
+          "width": 390,
+          "locale": "en",
+          "chart_kwh": 9,
+          "month_days": 30,
+          "glb": true,
+          "worker_kwh": 9,
+          "consent_reset": true,
+          "trial_log": 2
+        },
+        "assets": 36,
+        "assets_ms": 39.3,
+        "loop_10ms": {
+          "samples": 3,
+          "max_interval_ms": 10.75
+        },
+        "daily_kwh": 9,
+        "cold_ms": [
+          3.22
+        ],
+        "warm_ms": [
+          0.21
+        ],
+        "listeners": [
+          1
+        ],
+        "export": {
+          "schema_version": 1,
+          "core_version": "2026.12.2",
+          "version": "0.11.0-alpha.11",
+          "paused": false,
+          "enabled": true,
+          "worker": "disconnected",
+          "worker_trial_configured": true,
+          "pending": 0,
+          "last_error": null,
+          "balance": null,
+          "modules": [
+            "overview",
+            "setup-wizard",
+            "device-management",
+            "data-quality",
+            "diagnostics",
+            "export-center",
+            "energy-flow"
+          ],
+          "effective_autonomy": "l0",
+          "hardware_qualified": false,
+          "physical_control_supported": false,
+          "build": "bddd5b21c610",
+          "mode": "monitor",
+          "safety": {
+            "physical_control_supported": false,
+            "hardware_qualified": false,
+            "effective_autonomy": "l0",
+            "scope": "safe_control_gateway",
+            "observation_seconds": 0.045,
+            "physical_dispatches": 0,
+            "blocked_dispatches": 0
+          },
+          "binding": {
+            "metric": "import",
+            "unit": "kWh",
+            "issue": null
+          },
+          "timings": {
+            "history_ms": 2.82,
+            "queries": 1,
+            "cache_hits": 1,
+            "listeners": 1,
+            "retries": 0
+          },
+          "history": {
+            "status": "checked",
+            "reason": null,
+            "queried_at": "2026-12-31T14:52:04.905857+00:00",
+            "interval": "[start,end)",
+            "metric": "import",
+            "boundary": "site",
+            "days": [
+              {
+                "date": "2026-12-30",
+                "value": 9,
+                "unit": "kWh",
+                "coverage": 1,
+                "reason": null,
+                "quality_flags": [
+                  "sparse_distribution"
+                ],
+                "source_type": "history",
+                "provenance": "calculated",
+                "estimation_method": "counter_delta"
+              }
+            ]
+          }
+        },
+        "worker": {
+          "transport": "mTLS-loopback",
+          "probe": {
+            "state": "ready",
+            "engine_version": "0.4.6",
+            "capability": "dataset_summary",
+            "elapsed_ms": 4.3
+          },
+          "result": {
+            "state": "succeeded",
+            "count": 1,
+            "minimum": 9,
+            "maximum": 9,
+            "mean": 9,
+            "unit": "kWh",
+            "date": "2026-12-30",
+            "elapsed_ms": 8.6
+          }
+        },
+        "service_calls": 0,
+        "unloaded": true
+      }
+    ]
+  }
+}

@@ -29,10 +29,10 @@ def triangle():
     return base64.b64encode(header + blob + struct.pack("<II9f", 36, 0x004E4942, 0, 0, 0, 1, 0, 0, 0, 1, 0)).decode()
 
 
-def browser_check(origin, token, second):
+def browser_check(origin, token, second, worker):
     helper = Path(__file__).resolve().parents[1] / "tests/frontend/observer-core.browser.mjs"
     path = subprocess.check_output(["wslpath", "-w", str(helper)], text=True).strip()
-    result = subprocess.run(["node.exe", path], input=json.dumps(dict(origin=origin, token=token, second=second)),
+    result = subprocess.run(["node.exe", path], input=json.dumps(dict(origin=origin, token=token, second=second, worker=worker)),
                             stdout=subprocess.PIPE, text=True, timeout=60, check=True, cwd=helper.parent)
     return json.loads(result.stdout)
 
@@ -43,7 +43,7 @@ def local_only(event, args):
             raise PermissionError("test accepts only loopback connections")
 
 
-async def exercise(config, port, second):
+async def exercise(config, port, second, worker):
     from aiohttp import ClientSession
     from homeassistant.auth.const import GROUP_ID_ADMIN
     from homeassistant import bootstrap, runner
@@ -85,6 +85,18 @@ async def exercise(config, port, second):
             user = next(u for u in await hass.auth.async_get_users() if u.name == "lab")
         entry, = hass.config_entries.async_entries(domain)
         assert entry.state.value == "loaded", entry.state
+        if worker and not second:
+            options = hass.config_entries.options
+            form = await options.async_init(entry.entry_id)
+            settings = await options.async_configure(form["flow_id"], {
+                "operating_mode": "monitor", "resource_profile": "low",
+                "simulation_step_minutes": 15, "worker_trial": True})
+            assert settings["step_id"] == "worker_trial"
+            saved = await options.async_configure(settings["flow_id"], worker)
+            assert saved["type"] == "create_entry"
+            await hass.async_block_till_done()
+        assert bool(entry.runtime_data.trial_client) == bool(worker)
+        assert not entry.runtime_data.worker_bridge.configured
         mod = sys.modules[f"custom_components.{domain}"]
         assert Path(mod.__file__).is_relative_to(config / "custom_components" / domain)
         assert entry.runtime_data.platforms == ("binary_sensor",)
@@ -126,7 +138,7 @@ async def exercise(config, port, second):
             assert glb["asset"]["data"] == triangle() and glb["asset"]["yaw"] == 45
             stats["glb"] = True
             if os.environ.get("EHX_BROWSER_TRIAL") == "1":
-                stats["browser"] = await asyncio.to_thread(browser_check, origin, token, second)
+                stats["browser"] = await asyncio.to_thread(browser_check, origin, token, second, bool(worker))
                 assert await hass.config_entries.async_reload(entry.entry_id)
                 await hass.async_block_till_done()
                 info = await call(root + "dashboard")
@@ -174,6 +186,18 @@ async def exercise(config, port, second):
             stats["loop_10ms"] = {"samples": len(gaps), "max_interval_ms": max(gaps)}
             stats.update(daily_kwh=9, cold_ms=cold, warm_ms=warm, listeners=listeners)
             stats["export"] = evidence
+            if worker:
+                scope = domain + "/worker_trial/"
+                ready = await call(scope + "status")
+                assert ready["ready"] and ready["remote"] and ready["effective_autonomy"] == "l0", ready["reason"]
+                permission = {"revision": ready["revision"], "confirm": True}
+                probe = await call(scope + "probe", **permission)
+                assert probe["state"] == "ready" and probe["capability"] == "dataset_summary"
+                outcome = await call(scope + "run", **permission)
+                assert outcome["state"] == "succeeded" and outcome["unit"] == "kWh" and outcome["count"] == 1
+                assert outcome["minimum"] == outcome["maximum"] == outcome["mean"] == 9
+                stats["worker"] = {"transport": "mTLS-loopback", "probe": probe, "result": outcome}
+                assert worker["worker_token"] not in json.dumps(stats)
             assert await hass.config_entries.async_unload(entry.entry_id)
             await hass.async_block_till_done()
             assert "effihavex-ai" not in await call("get_panels")
@@ -184,7 +208,7 @@ async def exercise(config, port, second):
         await hass.async_stop(force=True)
 
 
-def trial(archive):
+def trial(archive, worker=None):
     print("TRIAL " + json.dumps({"sha256": sha256(archive.read_bytes()).hexdigest(),
                                 "at": datetime.now(UTC).isoformat()}), flush=True)
     with tempfile.TemporaryDirectory(prefix="ehx-core-") as directory:
@@ -215,7 +239,24 @@ def trial(archive):
             os.environ["LD_LIBRARY_PATH"] = str(jpeg)
         for phase in ["setup", "restart"]:
             subprocess.run([sys.executable, "-I", "-B", str(Path(__file__).resolve()), "--fixture", str(port), phase],
-                           cwd=config, timeout=160, check=True)
+                           cwd=config, timeout=160, check=True, input=json.dumps(worker).encode("ascii"))
+
+
+def paired_trial(archive, worker_archive=None):
+    """Run both Core boots against the real, separately extracted worker over private test mTLS."""
+    if __package__:
+        from .observer_worker_trial import DEFAULT_ARCHIVE, worker_process
+    else:
+        from observer_worker_trial import DEFAULT_ARCHIVE, worker_process
+    chosen = Path(worker_archive) if worker_archive else DEFAULT_ARCHIVE
+    with tempfile.TemporaryDirectory(prefix="ehx-mtls-") as directory:
+        pair = Path(directory) / "pair"
+        with worker_process(chosen, tls=pair) as (endpoint, token):
+            print("TRIAL " + json.dumps({"worker_archive": chosen.name, "worker_sha256": sha256(chosen.read_bytes()).hexdigest()}), flush=True)
+            trial(archive, {"worker_url": endpoint, "worker_token": token,
+                            "worker_tls_ca": str(pair / "core/ca.pem"),
+                            "worker_tls_cert": str(pair / "core/client.pem"),
+                            "worker_tls_key": str(pair / "core/client.key")})
 
 
 if __name__ == "__main__":
@@ -228,11 +269,22 @@ if __name__ == "__main__":
         if optional.is_dir():
             sys.path.append(str(optional))
         from homeassistant import runner
-        asyncio.run(exercise(Path.cwd(), int(sys.argv[2]), sys.argv[3] == "restart"),
+        asyncio.run(exercise(Path.cwd(), int(sys.argv[2]), sys.argv[3] == "restart", json.load(sys.stdin)),
                     loop_factory=runner.create_event_loop)
-    elif len(sys.argv) == 2 or (len(sys.argv) == 3 and sys.argv[2] == "--browser-wsl"):
-        if sys.argv[2:] == ["--browser-wsl"]:
+    elif len(sys.argv) >= 2:
+        args = sys.argv[2:]
+        worker_archive = None
+        if "--worker-archive" in args:
+            pos = args.index("--worker-archive")
+            worker_archive = args[pos + 1]
+            args = args[:pos] + args[pos + 2:]
+        if not set(args) <= {"--browser-wsl", "--worker"}:
+            raise SystemExit("Unsupported flags")
+        if "--browser-wsl" in args:
             os.environ["EHX_BROWSER_TRIAL"] = "1"
-        trial(Path(sys.argv[1]))
+        if "--worker" in args:
+            paired_trial(Path(sys.argv[1]), worker_archive)
+        else:
+            trial(Path(sys.argv[1]))
     else:
         raise SystemExit("Pass a trusted EffiHavex integration ZIP")

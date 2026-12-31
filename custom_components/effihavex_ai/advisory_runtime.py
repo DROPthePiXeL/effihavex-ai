@@ -299,6 +299,7 @@ class AdvisoryController:
             "settings_schema": AdvisorySettings.schema(),
             "configuration_revision": policy.revision, "stopped": self._stopped,
             "integration_version": self._integration_version,
+            "worker_trial_configured": self._runtime.trial_client is not None,
             "worker": (
                 self._runtime.worker_bridge.status()
                 if self._runtime.worker_bridge is not None

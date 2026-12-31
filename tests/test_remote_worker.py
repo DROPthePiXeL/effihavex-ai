@@ -171,7 +171,7 @@ class RemoteWorkerTests(unittest.IsolatedAsyncioTestCase):
     async def test_authenticated_summary_exposes_only_minimized_fields(self) -> None:
         health = await self.client.health()
         self.assertTrue(health.dataset_scope)
-        self.assertEqual(health.capabilities, ("dataset_summary",))
+        self.assertEqual(health.capabilities, ("dataset_summary", "remote_import_forecast"))
         original_call = self.client._call
         sent = []
 
@@ -275,6 +275,45 @@ class RemoteWorkerTests(unittest.IsolatedAsyncioTestCase):
         status, _reply = await asyncio.to_thread(self._request, "POST", "/v1/jobs", raw_revision)
         self.assertEqual(status, HTTPStatus.BAD_REQUEST)
         self.assertEqual(self.scheduler.resources()["retained_jobs"], 0)
+
+    async def test_remote_import_forecast_and_r2_backward_compatibility(self) -> None:
+        from custom_components.effihavex_ai.ehx_core.import_forecast import (
+            QualifiedImportDay, RemoteImportForecastRequest, RemoteImportForecastResult,
+        )
+
+        # Verify r2 backward compatibility: health advertising only dataset_summary is accepted.
+        r2_health = {
+            "api_version": 1, "schema_version": 1, "status": "ready", "scope": "minimized_dataset",
+            "capabilities": ["dataset_summary"], "worker_instance": str(uuid4()),
+            "worker_time": format_time(datetime.now(UTC)),
+        }
+        parsed_r2 = self.client._parse_health(r2_health)
+        self.assertEqual(parsed_r2.capabilities, ("dataset_summary",))
+        # Unscoped capability in remote mode must still be rejected.
+        with self.assertRaises(WorkerIncompatible):
+            self.client._parse_health({**r2_health, "capabilities": ["dataset_summary", "series_summary"]})
+
+        # Now run remote_import_forecast against the Alpha.12 mTLS worker.
+        days = [
+            QualifiedImportDay("2026-01-01", 10, 3, "history"),
+            QualifiedImportDay("2026-01-02", 12, 4, "history"),
+            QualifiedImportDay("2026-01-03", 14, 5, "history"),
+            QualifiedImportDay("2026-01-04", 16, 6, "history"),
+        ]
+        req = RemoteImportForecastRequest.from_qualified(
+            days, target_date="2026-01-05", pseudonym_key=secrets.token_bytes(32),
+        )
+        ticket = await self.client.submit_remote_import_forecast(req, current_revision=self.current_revision)
+        for _attempt in range(50):
+            report = await self.client.poll(ticket, current_revision=self.current_revision)
+            if report.result is not None:
+                break
+            await asyncio.sleep(0.01)
+        self.assertIsInstance(report.result, RemoteImportForecastResult)
+        self.assertEqual(report.result.rows_used, 4)
+        self.assertAlmostEqual(report.result.predicted_kwh, 13.0)
+        self.assertAlmostEqual(report.result.baseline_last_day_kwh, 16.0)
+        self.assertIsNone(report.result.baseline_same_weekday_kwh)
 
     async def test_local_and_remote_jobs_cannot_be_accessed_across_scopes(self) -> None:
         local = self._server()

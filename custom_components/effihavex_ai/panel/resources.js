@@ -1,4 +1,4 @@
-// Resources & Compute view with interactive Tier B Worker Probe & capability matrix (WP11).
+// Resources & Compute view with interactive Tier B Worker Probe, multi-day preview & capability matrix (Alpha.12).
 import { renderGaugeSvg } from "./charts.js";
 import { labelProfile, labelWorkerStatus } from "./i18n.js";
 
@@ -17,6 +17,10 @@ export async function mount({ root, call, signal, lang }) {
   let trialPending = false;
   let trialMessage = "";
   let probeMsg = "";
+  let previewData = null;
+  let multiDays = 7;
+  let multiConsent = false;
+  let forecastConsent = false;
   try {
     [worker, diag, trial] = await Promise.all([
       call("intelligence/worker_status").catch(() => null),
@@ -41,13 +45,35 @@ export async function mount({ root, call, signal, lang }) {
     if (!signal?.aborted) draw();
   }
 
-  async function runTrial(op) {
+  async function loadPreview(scope) {
+    if (trialPending || signal?.aborted) return;
+    trialPending = true;
+    trialMessage = t("Przygotowanie lokalnego podglądu danych (bez kontaktu z PC)…", "Preparing local data preview (no PC contact)…");
+    draw();
+    try {
+      previewData = await call("worker_trial/preview", { scope, days: multiDays });
+      if (signal?.aborted) return;
+      multiConsent = false;
+      forecastConsent = false;
+      trialMessage = previewData.fallback_hint === "worker_lacks_remote_import_forecast"
+        ? t("Starszy worker (r2) nie ogłasza funkcji prognozy importu. Użyj prognozy lokalnej lub zaktualizuj workera PC.",
+            "Older worker (r2) does not advertise remote_import_forecast. Use local forecast or upgrade PC worker.")
+        : t("Podgląd gotowy. Zaznacz osobną zgodę przed wysłaniem danych.", "Preview ready. Confirm separate consent before sending.");
+    } catch {
+      trialMessage = t("Brak kwalifikowanych danych historycznych do podglądu.", "Insufficient qualified history for preview.");
+    } finally {
+      trialPending = false;
+      if (!signal?.aborted) draw();
+    }
+  }
+
+  async function runTrial(op, extra = {}) {
     if (trialPending || signal?.aborted) return;
     trialPending = true;
     trialMessage = t("Trwa próba…", "Trial in progress…");
     draw();
     try {
-      const report = await call("worker_trial/" + op, { revision: trial.revision, confirm: true });
+      const report = await call("worker_trial/" + op, { revision: trial.revision, confirm: true, ...extra });
       if (signal?.aborted) return;
       if (op === "probe" && report.state === "ready") {
         trialMessage = t("Połączenie potwierdzone", "Connection verified") +
@@ -56,12 +82,29 @@ export async function mount({ root, call, signal, lang }) {
         trialMessage = t("Wynik zgodny z Recorderem", "Result matches Recorder") +
           " · " + report.date + " · " + report.mean + " " + report.unit +
           " · n = " + report.count + " · " + report.elapsed_ms + " ms";
+      } else if (op === "run_multi_day" && report.state === "succeeded") {
+        trialMessage = t("Statystyka wielodniowa z workera PC", "Multi-day summary from PC worker") +
+          ` · ${report.used_days}/${report.days_requested} ` + t("dni", "days") +
+          ` (pominięto: ${report.skipped_days}) · średnia ${report.mean} ${report.unit} · ${report.elapsed_ms} ms`;
+      } else if (op === "run_forecast" && report.state === "succeeded") {
+        trialMessage = t("Prognoza z workera PC zapisana", "PC worker forecast archived") +
+          ` · ${report.target_date} · ${report.predicted_kwh} ${report.unit} · ${report.elapsed_ms} ms`;
       } else throw new Error("unverified");
     } catch (error) {
-      trialMessage = error?.code === "history_required"
-        ? t("Brak pełnej doby. Sprawdź wczorajsze odczyty licznika w historii.", "No complete day. Check yesterday’s meter readings in history.")
-        : t("Próba niepotwierdzona. Sprawdź ustawienia i dostępność workera, a potem odśwież widok.", "Trial unverified. Check worker settings and availability, then refresh.");
+      trialMessage = error?.code === "capability_unsupported"
+        ? t("Worker nie obsługuje tej funkcji (np. starszy r2). Dane nie zostały wysłane — użyj obliczenia lokalnego lub zaktualizuj workera.",
+            "Worker lacks this capability (e.g., older r2). No data was sent — use local calculation or upgrade worker.")
+        : error?.code === "history_required"
+          ? t("Brak wymaganych zamkniętych dób. Sprawdź historię licznika.", "Required complete days missing. Check meter history.")
+          : t("Próba niepotwierdzona. Sprawdź ustawienia i dostępność workera, a potem odśwież widok.", "Trial unverified. Check worker settings and availability, then refresh.");
     } finally {
+      // Always reset consents after run, error, or cancellation.
+      multiConsent = false;
+      forecastConsent = false;
+      if (!signal?.aborted) {
+        const status = await call("worker_trial/status").catch(() => null);
+        if (status) trial = status;
+      }
       trialPending = false;
       if (!signal?.aborted) draw();
     }
@@ -71,6 +114,12 @@ export async function mount({ root, call, signal, lang }) {
     const card = add(parent, "div", "", "ehx-kpi-card");
     card.id = "worker-trial";
     add(card, "h3", t("Jednorazowa próba workera · L0", "One-time worker trial · L0"));
+    add(card, "small", [
+      t("Konfiguracja", "Config") + ": " + (trial.configured ? t("skonfigurowany", "configured") : t("brak", "none")),
+      t("Ostatni kontakt", "Last contact") + ": " + (trial.last_contact_at ? new Date(trial.last_contact_at).toLocaleString(lang) : "—"),
+      t("Wykonawca ostatniego zadania", "Last executor") + ": " + (trial.last_executor === "worker_pc" ? t("Worker PC", "PC Worker") : "—"),
+      t("Wersja", "Engine") + ": " + (trial.last_engine_version || "—"),
+    ].join(" · "), "muted");
     const reason = {
       not_configured: t("Włącz próbę w opcjach integracji i podaj dane workera. Odczyty lokalne działają bez niego.", "Enable the trial in integration options and configure the worker. Local readings work without it."),
       paused: t("Próba wstrzymana. Sprawdź stan obserwacji i blokadę bezpieczeństwa.", "Trial paused. Check observer and safety status."),
@@ -78,6 +127,32 @@ export async function mount({ root, call, signal, lang }) {
       meter_required: t("W konfiguratorze zatwierdź dostępny licznik poboru energii.", "Confirm an available energy import meter in setup."),
     }[trial.reason];
     if (reason) add(card, "span", reason);
+    if (trialMessage) add(card, "output", trialMessage, "feedback").id = "worker-trial-result";
+    const journalRows = trial.journal?.length ? trial.journal : null;
+    if (journalRows || trial.events?.length) {
+      const journal = add(card, "details");
+      journal.id = "worker-trial-journal";
+      add(journal, "summary", t("Trwały dziennik prób i odmów (SQLite)", "Persistent journal of trials & refusals (SQLite)"));
+      const list = add(journal, "ol");
+      const outcomes = {
+        ready: t("połączono", "connected"), succeeded: t("wynik zgodny", "verified"),
+        history_required: t("brak pełnej doby", "day incomplete"),
+        capability_unsupported: t("brak funkcji w workerze", "capability unsupported"),
+        worker_failed: t("brak potwierdzenia", "unverified"), cancelled: t("anulowano", "cancelled"),
+      };
+      if (journalRows) {
+        for (const event of journalRows) {
+          const kind = event.kind === "refusal" ? t("Odmowa", "Refusal") : t("Obliczenie workera", "Worker computation");
+          const op = event.details?.operation || event.details?.scope || "";
+          add(list, "li", [new Date(event.at).toLocaleString(lang), kind, op, outcomes[event.outcome] || event.outcome].filter(Boolean).join(" · "));
+        }
+      } else {
+        for (const event of trial.events) {
+          const action = event.operation === "probe" ? t("Połączenie", "Connection") : t("Dane dobowe", "Daily data");
+          add(list, "li", [new Date(event.at).toLocaleString(lang), action, outcomes[event.outcome]].join(" · "));
+        }
+      }
+    }
     if (!trial.can_probe) return;
     add(card, "small", (trial.remote ? t("Sieć lokalna · mTLS", "Private LAN · mTLS") : t("Lokalny adres zwrotny", "Loopback")) +
       t(" · Test połączenia nie wysyła pomiarów.", " · Connection check sends no readings."));
@@ -102,8 +177,58 @@ export async function mount({ root, call, signal, lang }) {
       run.disabled = true;
       confirm.onchange = () => { run.disabled = !confirm.checked || trialPending; };
       run.onclick = () => { if (confirm.checked) runTrial("run"); };
+
+      const multiBox = add(card, "details", "", "ehx-details-box");
+      add(multiBox, "summary", t("Analiza wielodniowa i prognoza na PC (odrębne zgody)", "Multi-day analysis & PC forecast (separate consents)"));
+      const rangeSel = add(multiBox, "select");
+      rangeSel.add(new Option(t("7 zakończonych dni", "7 closed days"), "7"));
+      rangeSel.add(new Option(t("30 zakończonych dni", "30 closed days"), "30"));
+      rangeSel.value = String(multiDays);
+      rangeSel.onchange = () => { multiDays = Number(rangeSel.value); previewData = null; multiConsent = false; forecastConsent = false; };
+      const previewRow = add(multiBox, "div", "", "actions");
+      const pMulti = add(previewRow, "button", t("Podgląd statystyki wielodniowej", "Preview multi-day summary"));
+      pMulti.type = "button";
+      pMulti.id = "worker-trial-preview-multi";
+      pMulti.disabled = trialPending;
+      pMulti.onclick = () => loadPreview("multi_day");
+      const pFc = add(previewRow, "button", t("Podgląd prognozy importu (r3)", "Preview import forecast (r3)"));
+      pFc.type = "button";
+      pFc.id = "worker-trial-preview-forecast";
+      pFc.disabled = trialPending;
+      pFc.onclick = () => loadPreview("remote_forecast");
+
+      if (previewData) {
+        add(multiBox, "p", t(
+          `Zakres: ${previewData.date_range ? previewData.date_range.join(" – ") : "—"} · Typ: ${previewData.data_type} · Użyte doby: ${previewData.used_days} · Pominięte: ${previewData.skipped_days} · Ciągły szereg: ${previewData.contiguous ? "tak" : "nie (z lukami)"}`,
+          `Range: ${previewData.date_range ? previewData.date_range.join(" – ") : "—"} · Type: ${previewData.data_type} · Used: ${previewData.used_days} · Skipped: ${previewData.skipped_days} · Contiguous: ${previewData.contiguous ? "yes" : "no (gapped)"}`,
+        ), "action-note");
+        if (previewData.scope === "multi_day") {
+          const ml = add(multiBox, "label", "", "toggle");
+          const mc = add(ml, "input");
+          mc.type = "checkbox";
+          mc.id = "worker-trial-multi-consent";
+          mc.checked = multiConsent;
+          add(ml, "span", t("Zgadzam się wysłać podglądane liczby dobowe (bez nazw encji) do statystyki w workerze PC.", "Send previewed daily numbers (no entity IDs) for summary on PC worker."));
+          const runM = add(multiBox, "button", t("Wykonaj statystykę na PC", "Run summary on PC"), "primary");
+          runM.type = "button";
+          runM.disabled = !multiConsent || trialPending || previewData.used_days < 1;
+          mc.onchange = () => { multiConsent = mc.checked; runM.disabled = !multiConsent || trialPending || previewData.used_days < 1; };
+          runM.onclick = () => runTrial("run_multi_day", { scope_confirm: "multi_day", days: previewData.days_requested });
+        } else {
+          const fl = add(multiBox, "label", "", "toggle");
+          const fc = add(fl, "input");
+          fc.type = "checkbox";
+          fc.id = "worker-trial-forecast-consent";
+          fc.checked = forecastConsent;
+          add(fl, "span", t("Zgadzam się wysłać zminimalizowany szereg dobowy w celu obliczenia prognozy na jutro przez workera PC.", "Send minimized daily series to compute tomorrow’s forecast on PC worker."));
+          const runF = add(multiBox, "button", t("Oblicz prognozę na PC", "Compute forecast on PC"), "primary");
+          runF.type = "button";
+          runF.disabled = !forecastConsent || trialPending || previewData.used_days < 3;
+          fc.onchange = () => { forecastConsent = fc.checked; runF.disabled = !forecastConsent || trialPending || previewData.used_days < 3; };
+          runF.onclick = () => runTrial("run_forecast", { scope_confirm: "remote_forecast", days: previewData.days_requested });
+        }
+      }
     }
-    if (trialMessage) add(card, "output", trialMessage, "feedback").id = "worker-trial-result";
   }
 
   function draw() {

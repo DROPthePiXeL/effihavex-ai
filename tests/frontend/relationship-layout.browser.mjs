@@ -1,12 +1,13 @@
 // Exercise the real shared renderer and styles on loopback. No HA connection.
 import assert from "node:assert/strict";
-import { execFile } from "node:child_process";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
 import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, relative } from "node:path";
-import { promisify } from "node:util";
+import { setTimeout as delay } from "node:timers/promises";
 
 const [, , browser, output] = process.argv;
 assert.ok(browser, "Pass the path to a Chromium browser executable and optionally a screenshot directory");
@@ -126,9 +127,10 @@ async function exercise(relationshipCanvas, width) {
     viewport.style.width = size;
     for (let i = 0; i < 20; i++) {
       if (Math.abs(rect(svg()).width - (viewport.clientWidth - 12) * Math.max(1, zoom)) <= 1) return;
-      await new Promise(resolve => setTimeout(resolve, 25));
+      await new Promise(requestAnimationFrame);
     }
-    throw new Error("ResizeObserver did not fit " + size);
+    throw new Error("ResizeObserver did not fit " + size + " after " + snapshots.length +
+      " checks: " + rect(svg()).width + " vs " + (viewport.clientWidth - 12) + " at scale " + zoom);
   }
   render();
   await resize("100%");
@@ -136,16 +138,30 @@ async function exercise(relationshipCanvas, width) {
   svg().querySelector('[data-node="6"]').dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
   svg().querySelector('[data-edge="r8"]').dispatchEvent(new MouseEvent("click"));
   check(picked === "6" && linked === "r8", "selection callbacks not delivered");
-  render(.75);
-  await resize("100%", .75);
-  inspect("zoom-out", .75);
-  render(1.75);
-  await resize("100%", 1.75);
-  inspect("zoom-in", 1.75);
+  for (const zoom of [.6, .75, 2.5, 1.75]) {
+    render(zoom);
+    await resize("100%", zoom);
+    inspect(zoom < 1 ? "zoom-out" : "zoom-in", zoom);
+  }
   viewport.scrollTo(25, 30);
   const { scrollLeft, scrollTop } = viewport;
   render(1.75);
   check(scrollLeft > 0 && viewport.scrollLeft === scrollLeft && viewport.scrollTop === scrollTop, "selection lost scroll position");
+  const filters = {
+    thermal: ["4", "5"], logical: ["9", "10"], ventilation: ["5", "6"], water: [],
+  };
+  for (const [filterDomain, expected] of Object.entries(filters)) {
+    draw(viewport, { nodes, filterDomain, reset: true, edges: [
+      { ...edges[0], source_id: "4", target_id: "5", medium: "heat" },
+      { edge_id: "control", source: "9", target: "10", medium: "control" },
+      { edge_id: "air", source: "5", target: "6", domain: "air" },
+    ] });
+    await resize("100%");
+    const ids = [...svg().querySelectorAll(".ehx-rel-node")].map(g => g.dataset.node);
+    check(ids.length === expected.length && expected.every(id => ids.includes(id)), "wrong filter " + filterDomain);
+    check(svg().querySelectorAll(".ehx-rel-edge").length === expected.length / 2, "wrong routes " + filterDomain);
+    check(!viewport.scrollLeft && !viewport.scrollTop, "reset scroll on filter " + filterDomain);
+  }
   render();
   await resize("82%");
   inspect("narrow");
@@ -156,76 +172,102 @@ async function exercise(relationshipCanvas, width) {
   const current = svg();
   render(2);
   check(svg() === current, "redraw after abort");
-  return { width, locale, snapshots };
+  return { width, locale, snapshots, filters: Object.keys(filters) };
 }
 
-// Keep each iframe at its exact CSS width even in headless builds that impose
-// a minimum window width. Report geometry over the same loopback origin.
-const results = new Map();
+// Use a real renderer clock. In virtual time Chrome can skip resize notifications.
 const server = createServer((request, response) => {
-  const url = new URL(request.url, "http://127.0.0.1");
-  const width = Number(url.searchParams.get("width"));
-  if (assets.has(url.pathname)) {
-    const mime = url.pathname.endsWith(".js") ? "text/javascript" : "text/css";
+  const name = request.url;
+  if (assets.has(name)) {
+    const mime = name.endsWith(".js") ? "text/javascript" : "text/css";
     response.writeHead(200, { "Content-Type": mime + "; charset=utf-8" });
-    return response.end(assets.get(url.pathname));
+    return response.end(assets.get(name));
   }
-  if (!widths.includes(width)) return response.writeHead(404).end();
-  if (url.pathname === "/done") {
-    results.set(width, JSON.parse(url.searchParams.get("result")));
-    return response.writeHead(204).end();
-  }
+  if (name !== "/") return response.writeHead(404).end();
   response.writeHead(200, {
     "Content-Type": "text/html; charset=utf-8",
-    "Content-Security-Policy": "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'",
+    "Content-Security-Policy": "default-src 'self'; style-src 'self' 'unsafe-inline'",
   });
-  if (url.pathname === "/") {
-    return response.end(`<!doctype html><style>body{margin:0;overflow:hidden}iframe{display:block;border:0}</style>
-      <iframe width="${width}" height="960" src="/fixture?width=${width}"></iframe>`);
-  }
-  response.end(`<!doctype html><body style="margin:0"><script type="module">
-    import { relationshipCanvas } from "./charts.js";
-    const run = ${exercise.toString()};
-    let result;
-    try { result = await run(relationshipCanvas, ${width}); }
-    catch (error) { result = {error: error.message}; }
-    await fetch("/done?width=${width}&result=" + encodeURIComponent(JSON.stringify(result)));
-  </script>`);
+  response.end('<!doctype html><body style="margin:0">');
 });
 
 const directory = await realpath(tmpdir());
 const profile = await mkdtemp(join(directory, "ehx-graph-browser-"));
+const chrome = spawn(browser, [
+  "--headless=new", "--disable-gpu", "--disable-background-networking", "--no-first-run",
+  "--disable-sync", "--disable-component-update", "--disable-extensions", "--no-default-browser-check",
+  "--user-data-dir=" + profile, "--remote-debugging-pipe", "about:blank",
+], { windowsHide: true, stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"] });
+const exit = once(chrome, "exit");
+const pending = new Map();
+let serial = 0, buffer = "";
+chrome.stdio[4].setEncoding("utf8").on("data", chunk => {
+  buffer += chunk;
+  for (let pos; (pos = buffer.indexOf("\0")) !== -1;) {
+    const response = JSON.parse(buffer.slice(0, pos));
+    buffer = buffer.slice(pos + 1);
+    pending.get(response.id)?.(response);
+    pending.delete(response.id);
+  }
+});
+function send(method, params = {}, sessionId) {
+  const id = ++serial;
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(Error("Timed out " + method)), 18000);
+    pending.set(id, msg => {
+      clearTimeout(timer);
+      if (msg.error) reject(Error(method + ": " + msg.error.message));
+      else resolve(msg.result);
+    });
+    chrome.stdio[3].write(JSON.stringify({ id, method, params, sessionId }) + "\0");
+  });
+}
+
 try {
   if (output) await mkdir(output, { recursive: true });
   await new Promise((resolve, reject) => {
     server.once("error", reject);
     server.listen(0, "127.0.0.1", resolve);
   });
+  const origin = "http://127.0.0.1:" + server.address().port + "/";
+  const { product } = await send("Browser.getVersion");
   const captures = [];
   for (const width of widths) {
+    const { targetId } = await send("Target.createTarget", { url: "about:blank" });
+    const { sessionId } = await send("Target.attachToTarget", { targetId, flatten: true });
+    const page = (method, params) => send(method, params, sessionId);
+    await page("Emulation.setDeviceMetricsOverride", { width, height: 960, mobile: false, deviceScaleFactor: 1 });
+    await page("Page.navigate", { url: origin });
+    for (let i = 0; i < 80; i++) {
+      await delay(25);
+      const { result } = await page("Runtime.evaluate", {
+        expression: "document.readyState === 'complete' && location.href === " + JSON.stringify(origin),
+      });
+      if (result.value) break;
+      assert.ok(i < 79, "No local fixture");
+    }
+    const { result, exceptionDetails } = await page("Runtime.evaluate", {
+      expression: 'import("./charts.js").then(({relationshipCanvas}) => (' + exercise.toString() + ')(relationshipCanvas,' + width + '))',
+      awaitPromise: true, returnByValue: true,
+    });
+    assert.ok(!exceptionDetails, width + " px: " + result.description);
     const screenshot = "relationships-" + width + ".png";
-    const path = join(profile, screenshot);
-    await promisify(execFile)(browser, [
-      "--headless=new", "--disable-gpu", "--disable-background-networking", "--no-first-run",
-      "--no-default-browser-check", "--user-data-dir=" + profile, "--window-size=" + width + ",960",
-      "--virtual-time-budget=6000", "--screenshot=" + path,
-      "http://127.0.0.1:" + server.address().port + "/?width=" + width,
-    ], { windowsHide: true, timeout: 35000 });
-    const data = results.get(width);
-    assert.ok(data && !data.error, width + " px: " + (data?.error || "No browser result"));
-    const bytes = await readFile(path);
+    const bytes = Buffer.from((await page("Page.captureScreenshot", { format: "png" })).data, "base64");
+    await send("Target.closeTarget", { targetId });
     assert.ok(bytes.length > 10000 && bytes.subarray(1, 4).toString() === "PNG");
     assert.equal(bytes.readUInt32BE(16), width);
     if (output) await writeFile(join(output, screenshot), bytes);
-    captures.push({ ...data, screenshot, sha256: digest(bytes) });
-    console.log("Relationship fixture passed", width, data.locale, data.snapshots.length, "layout checks");
+    captures.push({ ...result.value, screenshot, sha256: digest(bytes) });
+    console.log("Relationship fixture passed", width, result.value.locale, result.value.snapshots.length, "layout checks");
   }
   if (output) await writeFile(join(output, "relationship-layout.json"), JSON.stringify({
     scope: "Chromium / lokalny test DOM i SVG z danymi testowymi, bez serwera HA",
-    timestamp: new Date().toISOString(), node: process.version,
+    timestamp: new Date().toISOString(), node: process.version, browser: product,
     assets: Object.fromEntries([...assets].map(([name, value]) => [name, digest(value)])), captures,
   }, null, 2) + "\n");
 } finally {
+  if (chrome.exitCode === null) await send("Browser.close").catch(() => chrome.kill());
+  await exit;
   server.close();
   const resolved = await realpath(profile);
   if (!relative(directory, dirname(resolved)) && basename(resolved).startsWith("ehx-graph-browser-")) {

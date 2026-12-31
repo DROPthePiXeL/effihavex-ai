@@ -11,6 +11,10 @@
   <link rel="stylesheet" href="./assets/insights.css">
   <link rel="stylesheet" href="./assets/outlook.css">
   <link rel="stylesheet" href="./assets/rates.css">
+  <link rel="stylesheet" href="./assets/advanced_rates.css">
+  <link rel="stylesheet" href="./assets/media.css">
+  <link rel="stylesheet" href="./assets/resources.css">
+  <link rel="stylesheet" href="./assets/learning.css">
 </head>
 <body>
   <div class="app-shell">
@@ -30,6 +34,7 @@
         <button type="button" class="nav-btn" data-view="insights" id="nav-insights">Bilans i wskazówki</button>
         <div class="nav-section" data-label="desk.property"></div>
         <button type="button" class="nav-btn" data-view="home" id="nav-home">Mój dom</button>
+        <button type="button" class="nav-btn" data-view="media" id="nav-media">Media</button>
         <button type="button" class="nav-btn" data-view="sources" id="nav-sources">Źródła i powiązania</button>
         <div class="nav-section" data-label="desk.system"></div>
         <button type="button" class="nav-btn" data-view="autonomy" id="nav-autonomy">Autonomia i system</button>
@@ -74,16 +79,23 @@
 
         <section class="view-panel hidden" id="view-insights" data-view-panel="insights">
           <div id="energy-insights"></div>
+          <div id="learning-result"></div>
         </section>
 
         <section class="view-panel hidden" id="view-home" data-view-panel="home">
+          <div id="media-setup"></div>
           <div id="home-workspace"></div>
+        </section>
+
+        <section class="view-panel hidden" id="view-media" data-view-panel="media">
+          <div id="media-analysis"></div>
         </section>
 
         <!-- VIEW 2: COSTS & TARIFFS -->
         <section class="view-panel hidden" id="view-costs" data-view-panel="costs">
           <form id="tariff-form" class="card pilot-form"></form>
           <div id="tariff-ranking"></div>
+          <div id="advanced-rates"></div>
           <div id="shift-planner"></div>
           <article class="card">
             <h3 id="costs-plan-title">Aktywny plan taryfowy: —</h3>
@@ -358,6 +370,8 @@
 
         <!-- VIEW 6: SETTINGS -->
         <section class="view-panel hidden" id="view-settings" data-view-panel="settings">
+          <div id="resource-controls"></div>
+          <div id="learning-config"></div>
           <article class="card">
             <h3 data-label="desk.display"></h3>
             <div class="pilot-actions">

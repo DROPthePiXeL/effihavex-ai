@@ -15,41 +15,40 @@ if __package__ in (None, ""):
 
 from tools.package_dev import DOMAIN, ENGINE_VERSION, archive, include
 
-VERSION = "0.11.0-alpha.11"
+VERSION = "0.11.0-alpha.12"
 STAGE = ROOT / "dist" / "worker-trial" / VERSION
-ARCHIVE = f"effihavex-worker-{ENGINE_VERSION}-pc-{VERSION}.zip"
-GUIDE = """# EffiHavex AI · opcjonalny worker PC · 0.11.0-alpha.11
+ARCHIVE = f"effihavex-worker-{ENGINE_VERSION}-pc-{VERSION}-r3.zip"
+GUIDE = """# EffiHavex AI · opcjonalny worker PC · 0.11.0-alpha.12 r3
 
 Wersja próbna L0. Worker nie steruje urządzeniami. To odrębny proces Pythona na komputerze.
 Do odczytu danych w HA nie jest wymagany. Archiwum nie jest aplikacją Supervisor.
-Potrzebujesz Pythona 3.12+ i polecenia openssl przy tworzeniu pary. Zwykłe podsumowanie
-nie wymaga SciPy, sterowników GPU ani instalowania bibliotek w HAOS.
+Potrzebujesz Pythona 3.12+ i polecenia openssl przy tworzeniu pary.
+
+Nowości w r3 (z zachowaniem zgodności z r2):
+- `dataset_summary` obsługuje zarówno pojedynczą dobę (wczoraj), jak i statystykę wielodniową (7 lub 30 zamkniętych dób).
+- `remote_import_forecast` (nowa, wersjonowana funkcja w zakresie mTLS) oblicza prognozę poboru z sieci na następną dobę wyłącznie na podstawie zminimalizowanego szeregu liczb dobowych (`day_offset`, `weekday`, `kWh` — bez nazw encji, dat kalendarzowych, tokenów HA).
+- Starszy worker r2 pozostaje obsługiwany dla `dataset_summary`, a przy próbie `remote_import_forecast` integracja odmawia wysłania danych przed transferem i wskazuje obliczenie lokalne lub aktualizację.
 
 1. Rozpakuj ZIP na PC. Otwórz terminal w katalogu zawierającym worker_private.py.
 2. Przygotuj na PC nową prywatną ścieżkę poza repozytorium i katalogami synchronizowanymi.
-   Zadbaj o uprawnienia wyłącznie dla swojego konta, zwłaszcza w systemie Windows.
 3. Uruchom polecenie po zastąpieniu parametrów własnym prywatnym IPv4 komputera i ścieżką.
    Adres 127.0.0.1 nadaje się wyłącznie do testu w tym samym środowisku sieciowym.
 
-    python -B worker_private.py pair --worker-ip ADRES_PC --output KATALOG
+    python -B worker_private.py pair --worker-ip ADRES_PC --output "KATALOG"
 
-Powstaną dwa prywatne podkatalogi. Pliki w pc zostają na komputerze. Do prywatnego katalogu
-konfiguracji HA, poza www i innymi folderami publicznymi, przenieś poufnym kanałem wyłącznie
-pliki z core. W ustawieniach integracji podaj adres https://ADRES_PC:8765, wartość worker.token
-oraz ścieżki widoczne w Core do ca.pem, client.pem i client.key. Zachowaj poufność obu zestawów.
-Nie dołączaj ich do zgłoszeń. Nie przekierowuj portu na routerze. W zaporze zezwól tylko na
-ruch z adresu HA. Użyj oddzielnego zestawu dla każdego połączenia.
+W Windows bez openssl w PATH możesz utworzyć parę przez zainstalowane Ubuntu w WSL
+z Pythonem 3.12+ i openssl:
 
-    python -B worker_private.py serve --pc KATALOG/pc
+    wsl -d Ubuntu --exec python3 -B worker_private.py pair --worker-ip ADRES_PC --output "KATALOG_W_WSL"
 
-Proces pracuje na pierwszym planie. Zatrzymaj go Ctrl+C. W trybie sieciowym obsługuje wyłącznie
-podsumowanie zminimalizowanej serii danych. Lokalne zadania testowe wykraczające poza ten zakres
-nie są dostępne przez mTLS. Sprawdź stan i wynik ręcznego zadania w integracji.
+Do prywatnego katalogu konfiguracji HA, poza www i innymi folderami publicznymi, przenieś
+poufnym kanałem wyłącznie pliki z core. W ustawieniach integracji podaj adres https://ADRES_PC:8765,
+wartość worker.token oraz ścieżki widoczne w Core do ca.pem, client.pem i client.key.
 
-Certyfikaty końcowe są ważne 90 dni. Przy zmianie adresu, wygaśnięciu lub podejrzeniu ujawnienia
-klucza zatrzymaj proces, odłącz integrację, wygeneruj nową parę w innym katalogu i wymień oba
-zestawy. Nie uruchamiaj ponownie procesu ze starymi danymi. Kopie zapasowe zawierające parę
-chroń tak samo jak oryginały. Proces nie włącza autostartu i nie zmienia zapory.
+    python -I -S -B worker_private.py serve --pc "KATALOG/pc"
+
+Proces pracuje na pierwszym planie. Zatrzymaj go Ctrl+C. W trybie sieciowym mTLS obsługuje wyłącznie
+`dataset_summary` i `remote_import_forecast`.
 """
 
 

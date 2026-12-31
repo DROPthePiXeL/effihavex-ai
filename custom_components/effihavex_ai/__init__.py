@@ -43,6 +43,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: EffiHavexConfigEntry) ->
     from .ehx_core.compute_capability import detect_compute_capabilities
     from .forecast_runtime import ForecastController
     from .forecast_ws import async_register_forecast_commands
+    from .import_forecast_runtime import ImportForecastController
+    from .import_forecast_ws import async_register_import_forecast_commands
+    from .proposals_runtime import ProposalsController
+    from .proposals_ws import async_register_proposal_commands
     from .runtime import EntrySettings, Runtime
     from .shadow_runtime import ShadowController
     from .shadow_ws import async_register_shadow_commands
@@ -81,6 +85,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: EffiHavexConfigEntry) ->
     runtime.tariffs = TariffController(hass, entry)
     await runtime.tariffs.async_load()
     runtime.timeline = TimelineController(hass, entry)
+    runtime.import_forecasts = ImportForecastController(hass, entry)
+    runtime.proposals = ProposalsController(hass, entry)
     runtime.shadow = ShadowController(hass, entry)
     runtime.signatures = SignatureController(hass, entry)
     worker_url = str(entry.options.get(CONF_WORKER_URL, "")).strip()
@@ -106,6 +112,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: EffiHavexConfigEntry) ->
     runtime.building = BuildingController(hass, entry)
     await runtime.building.async_start()
     async_register_observer(hass)
+    async_register_import_forecast_commands(hass)
+    async_register_proposal_commands(hass)
     async_register_worker_trial(hass)
     async_register_glb(hass)
     async_register_block_commands(hass)

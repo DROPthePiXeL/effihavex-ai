@@ -30,7 +30,8 @@ from app import __version__ as ADDON_VERSION
 from app.config import VALID_LANGUAGES, AddonConfig  # noqa: E402
 from app.mvp_pipeline import run_mvp_cycle  # noqa: E402
 from app.preferences import read_preference, read_tariffs, save_edit
-from app.store import MvpStore  # noqa: E402
+from app.store import MvpStore
+from app.resources import DEFAULTS, BudgetError, bounded_cycle, describe_capacity, worker_main  # noqa: E402
 from app.supervisor_client import DemoHaDataSource, HaDataSource, SupervisorHaClient  # noqa: E402
 
 _UI_DIR = _ADDON_DIR / "ui"
@@ -40,6 +41,14 @@ _STATIC_ASSETS: dict[str, tuple[str, str]] = {
     "/assets/tokens.css": ("tokens.css", "text/css; charset=utf-8"),
     "/assets/style.css": ("style.css", "text/css; charset=utf-8"),
     "/assets/i18n.js": ("i18n.js", "text/javascript; charset=utf-8"),
+    "/assets/resources.js": ("resources.js", "text/javascript; charset=utf-8"),
+    "/assets/resources.css": ("resources.css", "text/css; charset=utf-8"),
+    "/assets/advanced_rates.js": ("advanced_rates.js", "text/javascript; charset=utf-8"),
+    "/assets/advanced_rates.css": ("advanced_rates.css", "text/css; charset=utf-8"),
+    "/assets/learning.js": ("learning.js", "text/javascript; charset=utf-8"),
+    "/assets/learning.css": ("learning.css", "text/css; charset=utf-8"),
+    "/assets/media.js": ("media.js", "text/javascript; charset=utf-8"),
+    "/assets/media.css": ("media.css", "text/css; charset=utf-8"),
     "/assets/rates.js": ("rates.js", "text/javascript; charset=utf-8"),
     "/assets/rates.css": ("rates.css", "text/css; charset=utf-8"),
     "/assets/insights.js": ("insights.js", "text/javascript; charset=utf-8"),
@@ -55,7 +64,7 @@ _STATIC_ASSETS: dict[str, tuple[str, str]] = {
     "/assets/locales/pl.json": ("locales/pl.json", "application/json; charset=utf-8"),
     "/assets/locales/en.json": ("locales/en.json", "application/json; charset=utf-8"),
 }
-_MAX_SETTINGS_BODY_BYTES = 64 * 1024  # Bounded room list and up to 64 counter bindings.
+_MAX_SETTINGS_BODY_BYTES = 192 * 1024  # Up to two bounded local series of hourly rates.
 _LOG = logging.getLogger("effihavex_addon")
 
 
@@ -74,7 +83,8 @@ def build_data_source(mode: str, config: AddonConfig, store: MvpStore) -> HaData
 def stale_snapshot(snapshot: dict[str, Any], reason: str) -> dict[str, Any]:
     """Retain dated evidence, never present cached predictions as current."""
     result = dict(snapshot)
-    result.update(insights=None, outlook=None, tariff_comparison=None, price_entities=[])
+    result.update(insights=None, outlook=None, tariff_comparison=None, price_entities=[],
+                  media=None, media_candidates=[], learning=None, worker=None)
     result["availability"] = {**snapshot["availability"], "state": "stale", "reason": reason}
     result["tomorrow_forecast"] = {"status": "stale", "hourly": [], "total_p50_kwh": None}
     result["monthly_bill"] = {"status": "stale", "projected_month_bill": None}
@@ -105,6 +115,8 @@ class AddonState:
         self.config = config
         self.store = store
         self._explicit_source = source
+        self.capacity = describe_capacity(store.path)
+        self.capacity["isolated"] = self.capacity["linux"] and source is None
         self._lock = threading.RLock()
         self.last_error: str | None = None
         previous = store.latest_run(mode, store.settings_revision(mode))
@@ -161,18 +173,29 @@ class AddonState:
             "tariffs": read_tariffs(self.store, self.mode),
             "weather_entity": read_preference(self.store, self.mode, "weather_entity"),
             "home": read_preference(self.store, self.mode, "home"),
+            "mode": self.mode,
+            "resources": read_preference(self.store, self.mode, "resources"),
+            "resource_capacity": self.capacity,
+            "worker_error": self.last_error,
+            "learning": read_preference(self.store, self.mode, "learning"),
+            "media": read_preference(self.store, self.mode, "media"),
+            "advanced_rates": read_preference(self.store, self.mode, "advanced_rates"),
         }
 
     def refresh(self) -> dict[str, Any]:
         with self._lock:
             try:
-                src = self._explicit_source or build_data_source(self.mode, self.config, self.store)
-                summary = run_mvp_cycle(src, self.config, self.store, mode=self.mode)
+                if self.capacity["isolated"]:
+                    limits = read_preference(self.store, self.mode, "resources") or DEFAULTS
+                    summary = bounded_cycle(self.config, self.store, self.mode, limits)
+                else:
+                    src = self._explicit_source or build_data_source(self.mode, self.config, self.store)
+                    summary = run_mvp_cycle(src, self.config, self.store, mode=self.mode)
                 self.latest = summary
                 self.last_error = None
                 return summary
-            except Exception:
-                self.last_error = "refresh_failed"
+            except Exception as exc:
+                self.last_error = str(exc) if isinstance(exc, BudgetError) else "refresh_failed"
                 if self.latest:
                     self.latest = stale_snapshot(self.latest, self.last_error)
                 raise
@@ -232,7 +255,7 @@ def make_handler(state: AddonState) -> type[BaseHTTPRequestHandler]:
                         payload = state.refresh()
                     except Exception:
                         self._send_json(HTTPStatus.SERVICE_UNAVAILABLE, {
-                            "error": "refresh_failed", "mode": state.mode,
+                            "error": state.last_error or "refresh_failed", "mode": state.mode,
                             "operating_mode": state.config.operating_mode,
                         })
                         return
@@ -260,7 +283,7 @@ def make_handler(state: AddonState) -> type[BaseHTTPRequestHandler]:
                     summary = state.refresh()
                 except Exception:
                     self._send_json(HTTPStatus.SERVICE_UNAVAILABLE, {
-                        "error": "refresh_failed", "mode": state.mode, "snapshot": state.snapshot(),
+                        "error": state.last_error or "refresh_failed", "mode": state.mode, "snapshot": state.snapshot(),
                     })
                     return
                 self._send_json(HTTPStatus.OK, summary)
@@ -330,4 +353,6 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
+    if sys.argv[1:] == ["--analysis-worker"]:
+        raise SystemExit(worker_main(build_data_source))
     raise SystemExit(main())

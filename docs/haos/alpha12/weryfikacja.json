@@ -1,0 +1,50 @@
+{
+  "version": "0.11.0-alpha.12",
+  "verdict": "GO-L0",
+  "verdict_scope": "supervised read-only L0 trial on Home Assistant Core 2026.12.2 only",
+  "physical_control_supported": false,
+  "hardware_qualified": false,
+  "artifacts": {
+    "ha_integration": {
+      "path": "dist/staging/0.11.0-alpha.12/effihavex-ai-0.11.0-alpha.12-ha-integration.zip",
+      "sha256": "3d830eab5b0c3db08c1f0b9dd7b633ab3c638b5823fc36e9208d4fda71d8092e",
+      "bytes": 638283,
+      "files": 169,
+      "panel_assets": 38
+    },
+    "pc_worker_r3": {
+      "path": "dist/worker-trial/0.11.0-alpha.12/effihavex-worker-0.4.6-pc-0.11.0-alpha.12-r3.zip",
+      "sha256": "22635e10f7128ab19668ddaa9d6592fb6355bba21345998ce3da2b0274a304bf",
+      "files": 87
+    },
+    "alpha11_preserved": {
+      "ha_integration_sha256": "bc8a3488bf378208c027c33f4f155f02c6005eb40452753cc24ac860db006a90",
+      "pc_worker_r2_sha256": "0bc20bdbf7e923c895a34c42b6119a7c8ebb9d2fc800acaff4ce727a5a73eca0"
+    }
+  },
+  "checks": {
+    "windows_pytest": {"passed": 646, "failed": 0, "skipped": 25, "subtests_passed": 330},
+    "fast_gate_source": {"status": "PASS", "report": "docs/haos/alpha12/fast-gate-source.json"},
+    "fast_gate_ha_wsl": {"status": "PASS", "passed": 15, "yaml_files": 4, "report": "docs/haos/alpha12/fast-gate-ha.json"},
+    "node_unit": {"passed": 34, "failed": 0, "initial_3_gzip_bytes": 64918, "budget_bytes": 300000},
+    "chrome_mock": {"advisory_panel": "PASS (1440, 320, 390 px)", "relationship_layout": "PASS (320 pl, 390 en, 960 en, 1440 pl)"},
+    "wsl_openssl_mtls_unittest": {"passed": 11, "failed": 0, "skipped": 0},
+    "wsl_native_source_gate": {"status": "PASS", "collected": 75, "skipped": 0, "failed": 0, "modules": 15, "report": "docs/haos/alpha12/native.json"},
+    "wsl_native_zip_gate": {"status": "PASS", "collected": 75, "skipped": 0, "failed": 0, "modules": 15, "report": "docs/haos/alpha12/native-zip.json"},
+    "worker_r2_compat_wsl": {"status": "PASS", "remote_import_forecast_refused_before_send": true, "report": "docs/haos/alpha12/worker-r2-compat.json"},
+    "worker_r3_wsl": {"status": "PASS", "remote_import_forecast_supported": true, "report": "docs/haos/alpha12/worker.json"},
+    "worker_r3_win": {"status": "PASS", "remote_import_forecast_supported": true, "report": "docs/haos/alpha12/worker-win.json"},
+    "disposable_core_no_worker": {"status": "PASS", "service_calls": 0, "unloaded": true},
+    "disposable_core_with_r3_worker": {"status": "PASS", "service_calls": 0, "unloaded": true, "trial_log_persistent": true},
+    "addon_vendor_sync": {"status": "OK", "modules": 65, "addon_tests_passed": 13}
+  },
+  "separate_area_statuses": {
+    "l0_read_only_trial": "GO-L0",
+    "optional_pc_worker_r3_loopback": "PASS (loopback only; LAN/HAOS not tested)",
+    "l1_advisory_and_proposals": "SOFTWARE_TESTED_NO_ACTUATION",
+    "full_haos_deployment": "PENDING_OWNER_TRIAL",
+    "s2_milp_solver": "GAP_4.87%_VS_1%_TARGET (unchanged)",
+    "n100_frigate_168h_soak": "NOT_TESTED",
+    "physical_hardware_qualification": "NOT_QUALIFIED"
+  }
+}

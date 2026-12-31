@@ -107,7 +107,7 @@ export async function mount({ root, call, signal, lang, view }) {
     const tabs = add(headCard, "div", "", "ehx-chip-row");
     for (const [key, cfg] of Object.entries(PERSPECTIVES)) {
       const b = add(tabs, "button", lang === "pl" ? cfg.pl : cfg.en, perspective === key ? "primary" : "");
-      b.type = "button"; b.onclick = () => { perspective = key; draw(true); };
+      b.type = "button"; b.onclick = () => { perspective = key; selectedEdge = null; draw(true); };
     }
     const toolbar = add(headCard, "div", "", "ehx-rel-toolbar");
     const qIn = add(toolbar, "input");
@@ -115,6 +115,7 @@ export async function mount({ root, call, signal, lang, view }) {
     qIn.setAttribute("aria-label", qIn.placeholder);
     qIn.oninput = () => {
       search = qIn.value;
+      selectedEdge = null;
       const { selectionStart, selectionEnd } = qIn;
       draw(true);
       const field = root.querySelector(".ehx-rel-toolbar input");
@@ -150,7 +151,7 @@ export async function mount({ root, call, signal, lang, view }) {
       const box = add(headCard, "div", "", "ehx-kpi-card");
       add(box, "strong", `${name(selectedEdge.source_id)} → ${labelRelation(selectedEdge.relation, lang)} → ${name(selectedEdge.target_id)}`);
       add(box, "span", `${labelEvidence(selectedEdge.evidence, lang)}${selectedEdge.confidence != null ? ` · ${(selectedEdge.confidence * 100).toFixed(0)}%` : ""}`, "muted");
-      if (selectedEdge.reason) add(box, "small", selectedEdge.reason, "muted");
+      if (selectedEdge.reason || selectedEdge.note) add(box, "small", selectedEdge.reason || selectedEdge.note, "muted");
     } else if (selectedId && nodes.some(n => n.id === selectedId)) {
       const node = (graph?.nodes || []).find((n) => n.id === selectedId);
       const box = add(headCard, "div", "", "ehx-kpi-card");

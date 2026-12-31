@@ -10,6 +10,10 @@ from typing import Any
 from .config import AddonConfig, VALID_TARIFF_PLANS
 from .home import eligible, validate_home
 from .store import MvpStore
+from .advanced_rates import validate_advanced_rates
+from .learning import validate_learning
+from .media import validate_media
+from .resources import validate_resources
 from .observations import PRICE_ID, WEATHER_ID
 
 RATES = {"flat_import_rate", "flat_export_rate", "off_peak_import_rate", "monthly_fixed_charge"}
@@ -156,7 +160,15 @@ def save_edit(store: MvpStore, mode: str, latest: dict | None, body: dict[str, A
     key = next(k for k in body if k != "revision")
     value = body[key]
     updates = {key: value}
-    if key == "weather_entity":
+    if key in ("resources", "learning", "media", "advanced_rates"):
+        if value is not None:
+            if key == "media":
+                updates[key] = validate_media(value, latest)
+            else:
+                validator = {"resources": validate_resources, "learning": validate_learning,
+                             "advanced_rates": validate_advanced_rates}[key]
+                updates[key] = validator(value)
+    elif key == "weather_entity":
         if value is not None and (not isinstance(value, str) or not WEATHER_ID.fullmatch(value) or
                 value not in {r["entity_id"] for r in ((latest or {}).get("outlook") or {}).get("weather", {}).get("options", [])}):
             raise ValueError("Unknown weather entity")

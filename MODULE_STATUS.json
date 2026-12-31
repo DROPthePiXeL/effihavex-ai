@@ -82,14 +82,14 @@
     "pending": ["Supervised HAOS trial", "N100 resource measurements alongside Frigate"],
     "guide": "effihavex_ai/DOCS.md"
   },
-  "phase": "alpha10_supervised_L0_trial",
+  "phase": "alpha12_supervised_L0_trial",
   "production_ready": false,
   "hardware_qualified": false,
   "source_code_modified": true,
   "sqlite_schema_version": 4,
   "views_available": 34,
   "views_total": 34,
-  "staging_version": "0.11.0-alpha.10",
+  "staging_version": "0.11.0-alpha.12",
   "packages": [
     {
       "id": "P00",
@@ -166,7 +166,9 @@
         "docs/ui/screenshots/alpha9/ (53 PNGs)",
         "Node 23/23 PASS",
         "Chrome E2E PASS",
-        "dist/evidence/alpha10-ui/UI_MOCK_EVIDENCE.json"
+        "dist/evidence/alpha10-ui/UI_MOCK_EVIDENCE.json",
+        "dist/evidence/alpha11-ui/chart-geometry.json (30/30 days in PL and EN, four widths)",
+        "docs/haos/alpha11/core-trial.json (30 days, 1440 PL and 390 EN, actual Core WS)"
       ],
       "gaps": [
         "Honest visual score 73.7/100 (up from 71.1/100) still below 90/100 final bar",
@@ -205,7 +207,8 @@
         "panel/digital-twin-hub.js",
         "docs/ui/screenshots/alpha9/alpha9-twin3d-*.png",
         "docs/ui/screenshots/alpha9/alpha9-floorplan-custom2f-1440.png",
-        "tests/test_ha_glb_store.py + docs/haos/core-trial.json"
+        "tests/test_ha_glb_store.py + docs/haos/core-trial.json",
+        "tests/frontend/relationship-layout.test.mjs (9/9) + dist/evidence/alpha11-ui/relationship-layout.json (28 layout, 16 filter checks)"
       ],
       "gaps": [
         "2 MiB limit, self-contained GLB triangles only. Visual review incomplete."
@@ -290,7 +293,10 @@
         "docs/ALPHA9_PERFORMANCE_BENCHMARK.json (dev workstation, NOT N100)",
         "dist/staging/0.11.0-alpha.9/",
         "EffiHavex_AI_Alpha9_Review_Package.zip",
-        "docs/haos/native-zip.json + docs/haos/core-trial.json"
+        "docs/haos/native-zip.json + docs/haos/core-trial.json",
+        "docs/haos/alpha11/native-zip.json (71/71) + docs/haos/alpha11/core-trial.json (worker optional, mTLS loopback)",
+        "tests/test_ha_worker_trial.py + tests/test_ha_trial_options.py",
+        "dist/worker-trial/0.11.0-alpha.11/worker-win-r2.json + worker-linux-r2.json"
       ],
       "blockers": [
         "Docker/OCI amd64/aarch64 build & smoke test (Docker Desktop stopped)",
@@ -302,6 +308,43 @@
   ],
   "physical_control_supported": false,
   "observer_trial": {
+    "version": "0.11.0-alpha.12",
+    "verdict": "GO-L0",
+    "tested_core": "2026.12.2",
+    "native_zip": "75 passed, 0 skipped (15 modules)",
+    "sha256": "3d830eab5b0c3db08c1f0b9dd7b633ab3c638b5823fc36e9208d4fda71d8092e",
+    "features": [
+      "1/7/30-day single-meter observer history with explicit partial period sums",
+      "Single-meter next-day grid_import forecast with immutable as-issued SQLite archival and separate retrospective evaluation",
+      "Multi-day dataset_summary and versioned remote_import_forecast PC worker (r2 backward-compatible refusal before send)",
+      "Tariff-only flexible cycle comparison (no PV/base-load sensors required, grid_import_only, fixed fee excluded)",
+      "User proposals with 7-question explanation, staleness invalidation, idempotent human decisions and persistent SQLite decision_journal"
+    ],
+    "evidence": "docs/haos/alpha12/weryfikacja.json",
+    "guide": "START_ALPHA12_PL.md",
+    "optional_worker": {
+      "version": "0.4.6-pc-0.11.0-alpha.12-r3",
+      "sha256": "22635e10f7128ab19668ddaa9d6592fb6355bba21345998ce3da2b0274a304bf",
+      "scope": "On demand by admin with separate per-scope consents: single-day, multi-day dataset_summary (r2/r3), and minimized remote_import_forecast (r3 only). Real worker mTLS loopback passed (WSL + Windows). No LAN, live HAOS, autonomous scheduling or hardware qualification.",
+      "enabled_by_default": false
+    }
+  },
+  "observer_trial_alpha11": {
+    "version": "0.11.0-alpha.11",
+    "verdict": "GO-L0",
+    "tested_core": "2026.12.2",
+    "native_zip": "71 passed, 0 skipped",
+    "sha256": "bc8a3488bf378208c027c33f4f155f02c6005eb40452753cc24ac860db006a90",
+    "evidence": "docs/haos/alpha11/core-trial.json",
+    "guide": "START_ALPHA11_PL.md",
+    "optional_worker": {
+      "version": "0.4.6-pc-0.11.0-alpha.11-r2",
+      "sha256": "0bc20bdbf7e923c895a34c42b6119a7c8ebb9d2fc800acaff4ce727a5a73eca0",
+      "scope": "On demand by admin, yesterday's complete import only. Real worker mTLS loopback passed. No LAN, live HAOS, autonomous scheduling or hardware qualification.",
+      "enabled_by_default": false
+    }
+  },
+  "observer_trial_alpha10": {
     "verdict": "GO-L0",
     "tested_core": "2026.12.2",
     "native_zip": "63 passed, 0 skipped",

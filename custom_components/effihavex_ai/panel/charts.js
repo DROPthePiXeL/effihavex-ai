@@ -463,7 +463,7 @@ export function renderRelationshipGraphSvg({
     g.append(type);
     const words = lines(label, r.width - 26);
     words.forEach((text, i) => {
-      const line = svgEl("text", { x: 12, y: words.length === 1 ? 45 : 37 + i * 16,
+      const line = svgEl("text", { x: 12, y: words.length === 1 ? 45 : 37 + i * 18,
         "font-size": 13, "font-weight": 600, "font-family": "system-ui, sans-serif", fill: "var(--ehx-text-primary)" });
       line.textContent = text;
       g.append(line);
@@ -1066,8 +1066,10 @@ export function renderInteractiveGraphSvg({
   zoom = 1, available = 720, lang = "en",
 }) {
   const domains = { heat: "thermal", air: "ventilation", control: "logical", data: "logical" };
-  const visEdges = filterDomain === "all" ? edges : edges.filter(e =>
-    (e.domain || domains[e.medium] || e.medium) === filterDomain);
+  const visEdges = filterDomain === "all" ? edges : edges.filter(e => {
+    const medium = e.domain || e.medium;
+    return (domains[medium] || medium) === filterDomain;
+  });
   const keep = new Set(visEdges.flatMap(e => [e.source_id || e.source, e.target_id || e.target]));
   return renderRelationshipGraphSvg({
     nodes: filterDomain === "all" ? nodes : nodes.filter(n => keep.has(n.id)),
@@ -1076,7 +1078,7 @@ export function renderInteractiveGraphSvg({
       rel_id: e.rel_id || e.edge_id,
       source_id: e.source_id || e.source,
       target_id: e.target_id || e.target,
-      evidence: e.kind === "physical_configured" ? "physical_configured" : (e.evidence || "statistically_observed"),
+      evidence: e.evidence || (e.kind === "statistical_correlation" ? "statistically_observed" : e.kind),
     })),
     selectedId, selectedEdgeId, onSelect, onSelectEdge, zoom, available, lang,
   });

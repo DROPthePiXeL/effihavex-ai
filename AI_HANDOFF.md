@@ -1,25 +1,23 @@
-# EffiHavex AI · przekazanie Alpha.10
+# EffiHavex AI · przekazanie Alpha.12 (`0.11.0-alpha.12`)
 
-[Instrukcja próby L0](START_HAOS_PL.md) · [Bieżące wyniki i granice](docs/haos/OCENA_PL.md) · [Następne prace](docs/NEXT_TASKS.md). Właściciel wykonuje instalację i pomiary. Środowisko testowe Linux działa lokalnie.
+[Instrukcja próby L0](START_ALPHA12_PL.md) · [Karta próby](docs/haos/alpha12/KARTA_PROBY_PL.md) · [Ocena i granice](docs/haos/alpha12/OCENA_PL.md) · [Macierz 34 widoków](docs/haos/alpha12/MACIERZ_FUNKCJI_PL.md) · [Osobny dodatek Ingress](effihavex_ai/DOCS.md).
 
-## Archiwum Alpha.9
-
-Canonical rules: [AGENTS.md](AGENTS.md) | Checkpoint: [docs/P01_P10_CHECKPOINT.json](docs/P01_P10_CHECKPOINT.json) | Roadmap: [MODULE_STATUS.json](MODULE_STATUS.json) | Traceability: [REQUIREMENTS_TRACEABILITY.json](REQUIREMENTS_TRACEABILITY.json) | Visual Matrix: [docs/ui/VISUAL_TRACEABILITY_MATRIX.json](docs/ui/VISUAL_TRACEABILITY_MATRIX.json)
+Canonical rules: [AGENTS.md](AGENTS.md) | Roadmap: [MODULE_STATUS.json](MODULE_STATUS.json) | Traceability: [REQUIREMENTS_TRACEABILITY.json](REQUIREMENTS_TRACEABILITY.json).
 
 ## Current State
-- **Stage**: **Alpha.9 (`0.11.0-alpha.9`) — Honest Partial Milestone**, **34/34 views live** (`notification-center` separated from `topology-studio`), **36 mockups reconciled**, **53 Chrome screenshots** (`docs/ui/screenshots/alpha9/`), honest visual score **`73.7/100`** (up from Alpha.8 `71.1/100`; **`0` critical**, `25` major).
-- **Key Alpha.9 Highlights**: Zero-`fetch`/zero-CDN local **WebGL2 PBR 3D Digital Twin** (real binary GLB 2.0 triangle meshes, PBR materials/textures, ear-clipped concave rooms, door/window cutouts, gable/hip/flat roof, ortho/perspective, section cut, transparent walls, Möller–Trumbore raycast picking, 13 overlays, concave 2D fallback); full **2D Floor Plan Studio**; persistent SQLite v4 **Notification Center**; dedicated **Topology Studio**; interactive **Backtesting** & guarded **Update Manager**; **Data Quality Panel**, **Decision Inspector**, **Pareto Frontier**, **Cross-Domain Lagged Correlation** (`non-causal`), and **13 isolated universal fixtures**.
-- **Safety**: `physical_control_supported = false`, `hardware_qualified = false`, newly discovered devices default to `L0`, hard write-lock in non-live contexts.
-- **Artifacts**: Staging `dist/staging/0.11.0-alpha.9/` | Review package `EffiHavex_AI_Alpha9_Review_Package.zip` (`38,285,470 B`, SHA-256 `7e6835ce...`). All `alpha.1`–`alpha.8`, `EffiHavex_AI_Alpha8_Review_Package.zip`, `dist/0.11.0*`, and `audit/` preserved.
+- **Native integration staging**: **`0.11.0-alpha.12`** (`dist/staging/0.11.0-alpha.12/effihavex-ai-0.11.0-alpha.12-ha-integration.zip`, SHA-256 `3d830eab5b0c3db08c1f0b9dd7b633ab3c638b5823fc36e9208d4fda71d8092e`, `638 283 B`, `169` files, `38` panel assets).
+- **Optional PC worker**: **`0.4.6-pc-0.11.0-alpha.12-r3`** (`dist/worker-trial/0.11.0-alpha.12/effihavex-worker-0.4.6-pc-0.11.0-alpha.12-r3.zip`, SHA-256 `22635e10f7128ab19668ddaa9d6592fb6355bba21345998ce3da2b0274a304bf`, `87` files). Backward-compatible with `0.4.6-pc-0.11.0-alpha.11-r2`.
+- **Standalone HAOS Add-on**: `effihavex_ai/` (`0.5.0-mvp.1`) — separate product, preserved intact; `vendor/ehx_core/` synced (`65` modules, `sync_addon_core.py --check` OK, `tests/test_haos_addon_mvp.py` `13/13` PASS).
+- **Safety invariants**: `physical_control_supported = false`, `hardware_qualified = false`, SQLite `PRAGMA user_version = 4` (additive `import_forecasts`, `user_proposals`, `decision_journal` tables), zero live HA actuator calls.
+- **Historical archives preserved**: `0.11.0-alpha.11` (`bc8a3488...`) and worker `r2` (`0bc20bdb...`) untouched.
 
-## Latest Verified Results
-- `tools/fast_gate.py --source-only`: **PASS** (`225` py, `21` json, `35` assets `180,561 B` gz, `initial_3_assets: 62,514 B` gz, `lazy_3d_and_editor_chunks: 29,545 B` gz, `34` views synced, `39/262` subtests, `frontend: 23/23`).
-- `.venv` `pytest`: **`502 passed, 0 failed, 15 skipped, 310 subtests passed`** (`63.16 s`).
-- `.venv-ha` `test_local_assistant.py`: **`1 passed, 0 failed`** (`1.08 s`).
-- WSL2 Ubuntu (`Python 3.14.4` + OpenSSL): **`56 passed, 0 failed, 0 skipped`** (`0.607 s`).
-- Chrome Headless E2E: **PASS** (`53/53` PNG captures).
-- S2 MILP benchmark (`tools/benchmark_s2.py --repeats 3 --deadline 10`): **unmet strict `1.0%` gate** — `limit_reached`, MIP gap **`4.78%–4.87%`** (latest warmup `0.048741`), `0` violations.
+## Key Alpha.12 Changes
+1. `observer_series.py`, `advisory_history.py`, `observer.py`, `panel/observer.js`: `days in (1, 7, 30)` with explicit `period_summary` (partial/complete/unavailable) matched across chart, details, and redacted export.
+2. `ehx_core/import_forecast.py`, `import_forecast_runtime.py`, `import_forecast_ws.py`, `panel/import-forecast.js`: single-meter next-day `grid_import` forecast, immutable SQLite as-issued archival, hourly gating, zero-denominator WAPE guard, separate retrospective scoring.
+3. `ehx_worker/{protocol,http,scheduler}.py`, `worker_client.py`, `worker_trial.py`, `panel/resources.js`: multi-day `dataset_summary` (r2/r3), versioned `remote_import_forecast` (r3 only, pre-send refusal on r2), separate consents, pre-send preview, race-free lock release after durable SQLite journal write.
+4. `ehx_core/flexible_plan.py`, `timeline_runtime.py`, `timeline_ws.py`: `compare_tariff_only_starts` (works without PV/base-load sensors, `grid_import_only`, fixed fee excluded, flat-rate tie detection, Decimal exact arithmetic).
+5. `proposals_runtime.py`, `proposals_ws.py`, `panel/cycle-proposals.js`, `panel/decision-inspector.js`: user proposals with descriptive note, 7-question explanation, staleness invalidation, idempotent human decisions (`request_id`), persistent SQLite `decision_journal`, redacted exports stripping private notes.
 
-## Remaining Gaps & Environment Blockers
-- **Blocked**: Linux `pytest-homeassistant` (run `sudo apt install -y python3-venv python3-pip` in WSL2 with owner approval), Docker Desktop daemon stopped (`amd64`/`aarch64` OCI builds), Intel N100 168 h soak, physical hardware qualification.
-- **Open product gaps**: GLB binary reload persistence in HA storage, S2 `<=1.0%` gap, visual parity toward `90/100` (forecast ribbon wiring, consolidated Water/Gas/Comfort/Lighting/EV views), minor `Salon (L)` corner label touch.
+## Next Step (Next Session)
+- Owner runs supervised L0 trial of `0.11.0-alpha.12` on Home Assistant Core `2026.12.2` and reports redacted L0 JSON + Recorder comparison (and optional LAN PC worker r3 test).
+- Engineering backlog: verify S2 MILP solver gap (`~4.87%` vs `1%` strict target), Docker/OCI amd64/aarch64 builds, and Intel N100 168 h soak with Frigate.

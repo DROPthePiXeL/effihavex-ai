@@ -1,0 +1,115 @@
+{
+  "schema_version": 1,
+  "scope": "source",
+  "status": "PASS",
+  "checks": [
+    {
+      "id": "python-syntax",
+      "status": "PASS",
+      "required": true,
+      "detail": "265 Python files compiled without writing bytecode"
+    },
+    {
+      "id": "json",
+      "status": "PASS",
+      "required": true,
+      "detail": "33 JSON files parsed with strict object keys and numbers"
+    },
+    {
+      "id": "integration-manifest",
+      "status": "PASS",
+      "required": true,
+      "detail": "effihavex_ai 0.11.0 with native configuration and WebSocket dependency"
+    },
+    {
+      "id": "non-actuating-build",
+      "status": "PASS",
+      "required": true,
+      "detail": "Build metadata declares non-actuating operation and local-only publication policy"
+    },
+    {
+      "id": "translations",
+      "status": "PASS",
+      "required": true,
+      "detail": "Integration strings, English, and Polish use the same keys"
+    },
+    {
+      "id": "module-registry-sync",
+      "status": "PASS",
+      "required": true,
+      "detail": "Authoritative and runtime module registries match (34 views)"
+    },
+    {
+      "id": "runtime-network-boundaries",
+      "status": "PASS",
+      "required": true,
+      "detail": "Static direct-network API and external-resource scan, with the private worker client checked separately"
+    },
+    {
+      "id": "optional-runtime-inventory",
+      "status": "PASS",
+      "required": true,
+      "detail": "numpy=present, scipy=present, onnx=present, onnxruntime=present, openvino=absent. Module discovery only, without accelerator or hardware validation."
+    },
+    {
+      "id": "frontend-assets",
+      "status": "PASS",
+      "required": true,
+      "detail": "36 local native assets selected for packaging, 200,718 bytes gzipped"
+    },
+    {
+      "id": "core-imports",
+      "status": "PASS",
+      "required": true,
+      "detail": "Shared domain modules import in the isolated Python environment."
+    },
+    {
+      "id": "worker-imports",
+      "status": "PASS",
+      "required": true,
+      "detail": "Local worker entry point and imports."
+    },
+    {
+      "id": "app-manifest",
+      "status": "PASS",
+      "required": true,
+      "detail": "HA OS app manifest and denied privileges."
+    },
+    {
+      "id": "yaml",
+      "status": "NOT RUN",
+      "required": false,
+      "detail": "PyYAML is absent. Use the pinned Home Assistant test environment."
+    },
+    {
+      "id": "safety-isolation-and-worker-api",
+      "status": "PASS",
+      "required": true,
+      "detail": "Static dependency boundaries, virtual-only safety, packaging consistency and authenticated worker API. 40 passed, 272 subtests passed in 2.42s"
+    },
+    {
+      "id": "frontend",
+      "status": "PASS",
+      "required": true,
+      "detail": "Native panel JavaScript, localized keys, design tokens and bundle budget. pass 34, fail 0, skipped 0"
+    },
+    {
+      "id": "typescript",
+      "status": "NOT RUN",
+      "required": false,
+      "detail": "The current native panel ships JavaScript and CSS. No TypeScript build is configured."
+    },
+    {
+      "id": "home-assistant",
+      "status": "NOT RUN",
+      "required": false,
+      "detail": "The pinned Linux pytest-homeassistant harness is unavailable in this interpreter."
+    },
+    {
+      "id": "archives",
+      "status": "NOT RUN",
+      "required": false,
+      "detail": "Source-only mode omits final archives and checksums."
+    }
+  ]
+}

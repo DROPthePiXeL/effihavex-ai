@@ -284,7 +284,7 @@ class Observer:
 
     async def history(self, user_id, days):
         preview = self._preview()
-        if (not self.enabled or self.paused or not preview or preview["issue"] or days not in (1, 30)
+        if (not self.enabled or self.paused or not preview or preview["issue"] or days not in (1, 7, 30)
                 or type(days) is not int):
             raise ValueError
         entity = preview["entity_id"]
@@ -341,6 +341,7 @@ class Observer:
         balance = self._balance[1] if report and self._balance and self._balance[0] == sources else None
         shared = {"schema_version": 1, "core_version": CORE_VERSION, "version": build["integration"],
                   "paused": self.paused, "enabled": self.enabled, "worker": "disconnected" if self.enabled else None,
+                  "worker_trial_configured": self.enabled and self.runtime.trial_client is not None,
                   "pending": int(self._job is not None and not self._job.done()), "last_error": self.last_error,
                   "balance": balance,
                   "modules": _MODULES + (["energy-flow"] if preview and preview["metric"] != "temperature" else []),
@@ -356,6 +357,7 @@ class Observer:
                         "status": report["status"], "reason": report.get("reason"),
                         "queried_at": report["queried_at"], "interval": report["interval"],
                         "metric": report["metric"], "boundary": report["boundary"],
+                        "period_summary": report.get("period_summary"),
                         "days": [{k: d.get(k) for k in ("date", "value", "unit", "coverage", "reason",
                                   "quality_flags", "source_type", "provenance", "estimation_method")}
                                  for d in report["days"]]}}

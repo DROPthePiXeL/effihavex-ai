@@ -179,7 +179,7 @@ class RoundtripTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             health.capabilities,
             ("series_summary", "baseline_forecast", "s1_optimization", "s2_optimization",
-             "thermal_calibration", "mpc_backtest", "joint_load_schedule"),
+             "thermal_calibration", "mpc_backtest", "joint_load_schedule", "remote_import_forecast"),
         )
         self.assertEqual(health.engine_version, ENGINE_VERSION)
         self.assertIsNone(health.compute)
@@ -239,7 +239,7 @@ class RoundtripTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             health.capabilities,
             ("series_summary", "baseline_forecast", "s1_optimization", "s2_optimization",
-             "thermal_calibration", "mpc_backtest", "joint_load_schedule"),
+             "thermal_calibration", "mpc_backtest", "joint_load_schedule", "remote_import_forecast"),
         )
 
     async def test_revision_changed_during_io_is_rejected(self) -> None:

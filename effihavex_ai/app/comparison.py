@@ -8,6 +8,7 @@ from zoneinfo import ZoneInfo
 
 from ehx_core.temporal import local_day
 
+from .advanced_rates import simulate_rates
 from .data_quality import extract_hourly_deltas
 from .source_discovery import normalize_statistics
 from .supervisor_client import SupervisorApiError
@@ -42,7 +43,8 @@ def extend_grid_history(source, slots, window_start, candidates, metadata, prima
     return extended
 
 
-def compare_month(*, slots, zone, active, tariffs, resolved, primary, states, selection_issues, deltas):
+def compare_month(*, slots, zone, active, tariffs, resolved, primary, states, selection_issues, deltas,
+                  advanced_rates=None, source=None, price_entities=()):
     """Each price is a single current quote per zone, not an hourly price history."""
     grid = primary.get("import")
     out = primary.get("export")
@@ -100,4 +102,9 @@ def compare_month(*, slots, zone, active, tariffs, resolved, primary, states, se
         winners = [plan for plan, value in totals.items() if value == lowest]
         result.update(best=winners[0] if len(winners) == 1 else None,
                       tied=len(winners) > 1, saving=float(totals[active] - lowest))
+    if advanced_rates:
+        result["scenario"] = simulate_rates(
+            profile=advanced_rates, source=source, slots=slots, zone=zone, amounts=amounts,
+            has_export=bool(out), issue=issue, comparison=result, price_entities=price_entities,
+        )
     return result

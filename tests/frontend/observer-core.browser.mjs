@@ -42,7 +42,7 @@ function send(method, params={}, sessionId) {
   });
 }
 
-async function exercise({token,origin,second}) {
+async function exercise({token,origin,second,worker}) {
   if (location.origin !== origin) throw Error("wrong origin");
   const socket = new WebSocket(origin.replace("http:", "ws:") + "/api/websocket");
   const tasks = new Map();
@@ -98,12 +98,44 @@ async function exercise({token,origin,second}) {
     throw Error("chart vs evidence");
   const evidence=await callWS({type:"effihavex_ai/observer/export"});
   if (evidence.history.days[0].value!==9) throw Error("export");
+  el("month").click();
+  const days=()=>[...el("chart").querySelectorAll("button[data-date]")];
+  await wait(()=>days().length===30, "30 days");
+  const plot=el("chart").querySelector(".observer-plot");
+  const frame=plot.getBoundingClientRect();
+  if (plot.scrollWidth>plot.clientWidth+1 || days().some(button=>{
+    const box=button.getBoundingClientRect();
+    return box.left < frame.left-1 || box.right > frame.right+1 || box.bottom>frame.bottom+1;
+  })) throw Error("30 day overflow");
+  for (const i of [0,14,29]) {
+    days()[i].click();
+    if (days()[i].getAttribute("aria-pressed")!=="true") throw Error("day selection");
+  }
+  if (days().at(-1).dataset.value!=="9" || days()[0].dataset.value!=="") throw Error("day quality");
   const stored=await callWS({type:"effihavex_ai/glb",payload:{op:"get"}});
   if (stored.asset?.yaw!==45 || stored.asset.scale!==1.5 || stored.asset.objects.n0p0.floor_index!==2 ||
       stored.asset.objects.n0p0.entity_bindings.temperature!=="sensor.room") throw Error("glb");
+  if (worker) {
+    const control=id=>panel.shadowRoot.getElementById("worker-trial-"+id);
+    panel.shadowRoot.getElementById("mode-expert").click();
+    panel.shadowRoot.querySelector('[data-view="resources-compute"]').click();
+    await wait(()=>control("run"),"trial unavailable");
+    if (!control("run").disabled || control("consent").checked) throw Error("missing lock");
+    control("probe").click();
+    await wait(()=>control("result")?.textContent.includes("0.4.6"),"worker probe");
+    if (!control("run").disabled) throw Error("probe changed consent");
+    control("consent").click();
+    control("run").click();
+    await wait(()=>control("result")?.textContent.includes("9 kWh"),"worker vs recorder");
+    if (!control("run").disabled || control("consent").checked) throw Error("reusable consent");
+    const logCount = control("journal")?.querySelectorAll("li").length ?? 0;
+    const minExpected = second ? 4 : 2;
+    if (logCount < minExpected) throw Error("trial log");
+  }
   panel.remove();
   socket.close();
-  return {width:innerWidth, locale:second?"en":"pl", chart_kwh:9, glb:true};
+  return {width:innerWidth, locale:second?"en":"pl", chart_kwh:9, month_days:30, glb:true,
+    ...(worker ? {worker_kwh:9, consent_reset:true, trial_log_persistent:!!second, min_trial_log:second?4:2} : {})};
 }
 
 try {

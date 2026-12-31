@@ -8,6 +8,7 @@ from ipaddress import IPv4Address, IPv4Network
 import json
 import os
 from pathlib import Path
+import runpy
 import secrets
 import shutil
 import ssl
@@ -102,14 +103,27 @@ def serve(folder: Path) -> None:
         "PATH", "HOME", "SYSTEMROOT", "WINDIR", "TMP", "TEMP", "TMPDIR", "LANG", "LC_ALL",
     ) if k in os.environ}
     environment["EHX_WORKER_TOKEN_FILE"] = str(folder / "worker.token")
+    # Windows execve drops quoting around a Python path with spaces and the -c
+    # argument. Re-enter the script with an argv list, then run in this process.
+    if not (sys.flags.isolated and sys.flags.no_site and sys.dont_write_bytecode):
+        command = [sys.executable, "-I", "-S", "-B", str(Path(__file__).resolve()), "serve", "--pc", str(folder)]
+        if os.name != "nt":
+            os.execve(sys.executable, command, environment)
+        try:
+            raise SystemExit(subprocess.run(command, env=environment).returncode)
+        except KeyboardInterrupt:
+            raise SystemExit(130) from None
     os.chdir(root)
-    os.execve(sys.executable, [
-        sys.executable, "-I", "-S", "-B", "-c",
-        "import os,runpy,sys;sys.path.insert(0,os.getcwd());runpy.run_module('ehx_worker',run_name='__main__')",
+    os.environ.clear()
+    os.environ.update(environment)
+    sys.path.insert(0, str(root))
+    sys.argv = [
+        "ehx_worker",
         "--bind", _ip(peer["ip"]), "--port", "8765", "--worker-count", "1",
         "--certfile", str(folder / "worker.pem"), "--keyfile", str(folder / "worker.key"),
         "--client-ca-file", str(folder / "ca.pem"), "--client-cert-sha256", peer["client_pin"],
-    ], environment)
+    ]
+    runpy.run_module("ehx_worker", run_name="__main__")
 
 
 if __name__ == "__main__":

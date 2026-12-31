@@ -296,6 +296,7 @@ test("lazy views gracefully abort without mutating root DOM when signal is cance
     "backtesting.js", "roi-planner.js", "topology-studio.js",
     "notification-center.js", "data-quality-panel.js", "decision-inspector.js",
     "system-versions.js", "export-center.js", "digital-twin-hub.js", "observer.js",
+    "import-forecast.js", "cycle-proposals.js",
   ]) {
     let code = await readFile(new URL(file, panel), "utf8");
     code = code

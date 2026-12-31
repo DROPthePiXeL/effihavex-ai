@@ -269,6 +269,8 @@ export function mount({ root, call, signal, lang, zone, view, viewLabel, loadCha
     const label = add(selection, "h3");
     const total = add(selection, "strong", "", "", "total");
     const coverage = add(top, "p", "", "muted", "coverage");
+    const periodSummary = add(chart, "p", "", "action-note", "period-summary");
+    periodSummary.hidden = true;
     const graph = add(chart, "div", "", "observer-plot");
     const boundary = add(chart, "section", "", "observer-boundary", "boundary");
     const explanation = add(chart, "p", "", "action-note");
@@ -276,7 +278,35 @@ export function mount({ root, call, signal, lang, zone, view, viewLabel, loadCha
     add(evidence, "summary", t("Jak obliczono wynik?", "How was this calculated?"));
     const facts = add(evidence, "div");
     const allDays = days.length > 1;
-    if (allDays) graph.classList.add("month");
+    if (allDays) {
+      graph.classList.add("month");
+      const ps = report.period_summary;
+      if (ps && typeof ps === "object") {
+        const isMean = ps.aggregation === "mean";
+        const ratio = `${ps.measured_days}/${ps.total_days}`;
+        if (ps.label_kind === "unavailable" || ps.value == null) {
+          periodSummary.textContent = t(
+            `Brak wiarygodnych dni w okresie (${ratio} dni z wynikiem).`,
+            `No reliable days in period (${ratio} days with a result).`,
+          );
+        } else if (ps.partial) {
+          periodSummary.textContent = isMean
+            ? t(
+                `Średnia częściowa (${ratio} dni, ${ps.complete_days} pełnych): ${fmt(ps.value, ps.unit)} · ${ps.missing_days} dni bez wyniku (nie jest to pełny okres).`,
+                `Partial mean (${ratio} days, ${ps.complete_days} complete): ${fmt(ps.value, ps.unit)} · ${ps.missing_days} missing days (not a complete period).`,
+              )
+            : t(
+                `Suma częściowa (${ratio} dni, ${ps.complete_days} pełnych): ${fmt(ps.value, ps.unit)} · ${ps.missing_days} dni bez wyniku (nie jest to pełny okres).`,
+                `Partial sum (${ratio} days, ${ps.complete_days} complete): ${fmt(ps.value, ps.unit)} · ${ps.missing_days} missing days (not a complete period).`,
+              );
+        } else {
+          periodSummary.textContent = isMean
+            ? t(`Średnia za okres (${ratio} pełnych dni): ${fmt(ps.value, ps.unit)}.`, `Period mean (${ratio} complete days): ${fmt(ps.value, ps.unit)}.`)
+            : t(`Suma za okres (${ratio} pełnych dni): ${fmt(ps.value, ps.unit)}.`, `Period sum (${ratio} complete days): ${fmt(ps.value, ps.unit)}.`);
+        }
+        periodSummary.hidden = false;
+      }
+    }
     const title = day => [day.date, fmt(day.value, day.unit), percent(day.coverage)].join(" · ");
     const select = day => {
       label.textContent = [caption, day.date, day.coverage < 1 && day.value != null
@@ -438,6 +468,7 @@ export function mount({ root, call, signal, lang, zone, view, viewLabel, loadCha
         "Temperature history is independent of energy. An energy chart requires a meter or power sensor."), "action-note");
       const controls = add(body, "div", "", "observer-actions");
       button(controls, "day", t("Sprawdź wczoraj", "Check yesterday"), () => run("history", { days: 1 }), "primary");
+      button(controls, "week", t("7 dni", "7 days"), () => run("history", { days: 7 }));
       button(controls, "month", t("Jakość · 30 dni", "Quality · 30 days"), () => run("history", { days: 30 }));
       if (history && history.days.length) {
         const chart = add(body, "section", "", "", "chart");
@@ -467,7 +498,9 @@ export function mount({ root, call, signal, lang, zone, view, viewLabel, loadCha
       ? [history.days.at(-1).date, percent(history.days.at(-1).coverage), history.unit].join(" · ")
       : t("Brak wyniku. Przypisz czujnik i sprawdź wczoraj.", "No report. Bind a source and check yesterday."));
     item(t("Zadania oczekujące", "Pending jobs"), String(state.pending ?? unavailable));
-    item(t("Opcjonalny silnik", "Optional worker"), state.worker === "disconnected"
+    item(t("Opcjonalny silnik", "Optional worker"), state.worker_trial_configured
+      ? t("Próba ręczna w widoku „Zasoby i silnik obliczeń”. Obserwacja działa lokalnie.",
+          "Manual trial under Resources & compute. Observation runs locally.") : state.worker === "disconnected"
       ? t("Odłączony. Obserwacja działa lokalnie.", "Disconnected. Observation runs locally.") : state.worker || unavailable);
     item(t("Dostępne moduły", "Available modules"), state.modules?.map(viewLabel).filter(Boolean).join(", ") || unavailable);
     item(t("Ostatni błąd", "Last error"), state.last_error ? reason(state.last_error) : t("Nie zgłoszono", "None reported"));
@@ -490,7 +523,16 @@ export function mount({ root, call, signal, lang, zone, view, viewLabel, loadCha
         if (!result || typeof result !== "object") throw new Error("export");
         const shown = state.history?.days;
         const exported = result.history?.days;
-        if (shown?.length !== exported?.length || shown?.some((day, i) =>
+        const shownSum = state.history?.period_summary;
+        const exportedSum = result.history?.period_summary;
+        const sameSummary = !shownSum && !exportedSum || (
+          shownSum?.measured_days === exportedSum?.measured_days &&
+          shownSum?.complete_days === exportedSum?.complete_days &&
+          shownSum?.partial === exportedSum?.partial &&
+          shownSum?.value === exportedSum?.value &&
+          shownSum?.label_kind === exportedSum?.label_kind
+        );
+        if (!sameSummary || shown?.length !== exported?.length || shown?.some((day, i) =>
           ["date", "value", "unit", "coverage", "reason", "source_type"].some(k => day[k] !== exported[i][k]))) {
           message(t("Raport się zmienił. Odśwież widok i sprawdź okres przed pobraniem.",
             "The report changed. Refresh and check the period before downloading."), true);
@@ -518,6 +560,7 @@ export function mount({ root, call, signal, lang, zone, view, viewLabel, loadCha
             result.binding && result.binding.entity_id === state.binding?.entity_id &&
             result.binding.source_id === state.binding?.source_id && !result.binding.issue && !state.binding.issue &&
             result.last_error === state.last_error && result.pending === state.pending && result.worker === state.worker &&
+            result.worker_trial_configured === state.worker_trial_configured &&
             result.history?.end === state.history?.end && result.history?.queried_at === state.history?.queried_at &&
             result.balance?.date === state.balance?.date && result.balance?.status === state.balance?.status) {
           state = result;

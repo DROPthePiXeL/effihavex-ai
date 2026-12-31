@@ -276,21 +276,28 @@ def _yaml_check(*, required: bool = False) -> Check:
     return _local_check("yaml", _validate_yaml, required=required)
 
 
+def _ha_pin(requirements: str) -> str | None:
+    """Read exactly one pinned version, allowing fixture extras such as [bluetooth]."""
+    pins = re.findall(r"^pytest-homeassistant(?:\[[\w.-]+(?:,[\w.-]+)*\])?==(\d+\.\d+\.\d+)$",
+                      requirements, re.MULTILINE)
+    return pins[0] if len(pins) == 1 else None
+
+
 def _home_assistant_check(tests: list[str], *, required: bool) -> Check:
     if not sys.platform.startswith("linux") or find_spec("pytest_homeassistant") is None:
         return Check(
             "home-assistant", "NOT RUN", required,
             "The pinned Linux pytest-homeassistant harness is unavailable in this interpreter.",
         )
-    pin = re.search(r"^pytest-homeassistant==([^\s]+)$", (ROOT / "requirements-ha.txt").read_text(encoding="utf-8"), re.MULTILINE)
+    pin = _ha_pin((ROOT / "requirements-ha.txt").read_text(encoding="utf-8"))
     if pin is None:
         return Check("home-assistant", "FAIL", required, "requirements-ha.txt does not declare the pinned harness version")
     try:
         installed = version("pytest-homeassistant")
     except PackageNotFoundError:
         return Check("home-assistant", "NOT RUN", required, "Home Assistant test harness distribution metadata is missing")
-    if pin[1] != installed:
-        return Check("home-assistant", "NOT RUN", required, f"HA test harness is {installed}, expected {pin[1]}")
+    if pin != installed:
+        return Check("home-assistant", "NOT RUN", required, f"HA test harness is {installed}, expected {pin}")
     return _run(
         "home-assistant",
         tests + [

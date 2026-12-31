@@ -7,7 +7,7 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from custom_components.effihavex_ai.ehx_core.observer_series import (
-    Sample, aggregate_day, import_balance,
+    Sample, aggregate_day, import_balance, summarize_period,
 )
 from custom_components.effihavex_ai.ehx_core.temporal import TimeInterval, local_day
 
@@ -113,3 +113,42 @@ def test_temperature_only_without_energy_or_zero_fill():
     assert day["value"] == 21 and day["unit"] == "°C" and day["coverage"] == 2 / 24
     assert day["reason"] == "partial_coverage" and day["sample_count"] == 2
     assert report([])["reason"] == "no_history"
+
+
+def test_wh_and_kwh_equivalence_and_zero_vs_missing_vs_unknown():
+    wh = report([Sample(DAY.start, 100_000, "Wh"), Sample(DAY.end, 124_000, "Wh")])
+    kwh = report([Sample(DAY.start, 100, "kWh"), Sample(DAY.end, 124, "kWh")])
+    assert wh["value"] == 24.0 and kwh["value"] == 24.0 and wh["unit"] == kwh["unit"] == "kWh"
+    missing = report([])
+    zero = report(counter([(0, 100), (24, 100)]))
+    unknown = report([Sample(DAY.start, "unknown", "kWh"), Sample(DAY.end, "unknown", "kWh")])
+    assert missing["value"] is None and missing["reason"] == "no_history"
+    assert zero["value"] == 0.0 and zero["reason"] is None and zero["coverage"] == 1
+    assert unknown["value"] is None and unknown["reason"] == "invalid_sample"
+    assert (missing["reason"], zero["reason"], unknown["reason"]) == ("no_history", None, "invalid_sample")
+
+
+def test_summarize_period_partial_complete_and_unavailable():
+    full_day = report(counter([(0, 10), (24, 19)]))
+    partial_day = report(counter([(0, 10), (12, 13)]))
+    missing_day = report([])
+    month = [missing_day] * 22 + [full_day] * 8
+    summary = summarize_period(month, "import", "kWh")
+    assert summary == {
+        "total_days": 30, "measured_days": 8, "complete_days": 8,
+        "partial_days": 0, "missing_days": 22, "partial": True,
+        "aggregation": "sum", "value": 72.0, "unit": "kWh", "label_kind": "partial",
+    }
+    mixed = summarize_period([full_day, partial_day], "import", "kWh")
+    assert mixed["partial"] is True and mixed["measured_days"] == 2 and mixed["complete_days"] == 1
+    assert mixed["partial_days"] == 1 and mixed["value"] == 12.0
+    week = summarize_period([full_day] * 7, "import", "kWh")
+    assert week["partial"] is False and week["label_kind"] == "complete" and week["value"] == 63.0
+    none = summarize_period([missing_day] * 7, "import", "kWh")
+    assert none["value"] is None and none["label_kind"] == "unavailable" and none["partial"] is False
+    temp_mean = summarize_period([
+        {"value": 20.0, "reason": None, "coverage": 1.0},
+        {"value": 22.0, "reason": None, "coverage": 1.0},
+        missing_day,
+    ], "temperature", "°C")
+    assert temp_mean["aggregation"] == "mean" and temp_mean["value"] == 21.0 and temp_mean["partial"] is True

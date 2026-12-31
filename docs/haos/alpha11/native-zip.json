@@ -1,0 +1,53 @@
+{
+  "at": "2026-12-31T14:51:25.782928+00:00",
+  "platform": "Linux",
+  "python": "3.14.4",
+  "versions": {
+    "homeassistant": "2026.12.2",
+    "pytest-homeassistant": "2026.12.2",
+    "pytest": "9.2.0",
+    "SQLAlchemy": "2.1.9"
+  },
+  "pytest_args": [
+    "-m",
+    "pytest",
+    "-p",
+    "no:cacheprovider",
+    "-p",
+    "no:respx",
+    "-o",
+    "asyncio_mode=auto",
+    "-o",
+    "asyncio_default_fixture_loop_scope=function",
+    "-q",
+    "--tb=short",
+    "--show-capture=no",
+    "--disable-warnings",
+    "-rs"
+  ],
+  "runs": [
+    {
+      "cases": {
+        "test_advisory_history": 3,
+        "test_forecast_history": 3,
+        "test_ha_block_studio": 1,
+        "test_ha_integration": 30,
+        "test_ha_learning": 2,
+        "test_ha_shadow": 5,
+        "test_local_assistant": 1,
+        "test_ha_commissioning": 8,
+        "test_ha_observer_history": 4,
+        "test_observer_isolation_ha": 4,
+        "test_ha_glb_store": 2,
+        "test_ha_worker_trial": 3,
+        "test_ha_trial_options": 5
+      },
+      "collected": 71,
+      "skipped": 0,
+      "failed": 0,
+      "exit": 0,
+      "gate": "PASS"
+    }
+  ],
+  "sha256": "bc8a3488bf378208c027c33f4f155f02c6005eb40452753cc24ac860db006a90"
+}

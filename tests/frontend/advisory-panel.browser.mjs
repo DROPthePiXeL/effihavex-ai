@@ -1261,6 +1261,24 @@ async function exercise(mobile, capture, registration) {
   await waitFor(() => el("view-feature").textContent.includes("Kreator konfiguracji"), "setup wizard did not load");
   navigate("device-management");
   await waitFor(() => el("view-feature").textContent.includes("DTSU666"), "device management view did not load");
+  const diagram = () => el("view-feature").querySelector(".ehx-rel-canvas");
+  await waitFor(() => diagram()?.querySelector('[data-node="grid_1"]'), "device diagram missing");
+  const searchNode = () => el("view-feature").querySelector(".ehx-rel-toolbar input");
+  for (const value of ["D", "DTSU"]) {
+    searchNode().value = value;
+    searchNode().dispatchEvent(new Event("input"));
+    assert(root.activeElement === searchNode() && searchNode().selectionStart === value.length, "search lost focus");
+  }
+  assert(diagram().querySelectorAll(".ehx-rel-node").length === 2, "search should retain direct neighbors");
+  diagram().querySelector('[data-node="grid_1"]').dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
+  await waitFor(() => el("view-feature").textContent.includes("sensor.dtsu666_power"), "node detail missing");
+  diagram().querySelector('[data-edge="r1"]').dispatchEvent(new MouseEvent("click"));
+  assert(el("view-feature").textContent.includes("DTSU666 →") &&
+    el("view-feature").textContent.includes("→ Dom referencyjny"), "connection labels missing");
+  searchNode().value = "no_match";
+  searchNode().dispatchEvent(new Event("input"));
+  assert(!diagram().querySelector(".ehx-rel-node") && !el("view-feature").textContent.includes("Usuń zaznaczoną relację"),
+    "hidden selection still actionable");
   navigate("digital-twin");
   await waitFor(() => el("view-feature").querySelector(".twin-canvas"), "digital twin 3D WebGL canvas did not load");
   if (!mobile) {

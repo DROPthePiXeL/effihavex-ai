@@ -13,7 +13,7 @@ from homeassistant.helpers.recorder import get_instance
 from homeassistant.util import dt as dt_util
 
 from .ehx_core.engineering import Dimension, Unit
-from .ehx_core.observer_series import COUNTERS, Sample, aggregate_day, empty_day, supported
+from .ehx_core.observer_series import COUNTERS, Sample, aggregate_day, empty_day, summarize_period, supported
 from .ehx_core.temporal import TimeInterval, as_utc, local_day
 
 if TYPE_CHECKING:
@@ -321,11 +321,13 @@ async def async_read_observer_history(
         "partial" if any(day["value"] is not None for day in daily) else "unavailable"
     )
     daily.reverse()
+    unit_out = daily[0]["unit"]
     return {
         "schema_version": 1, "status": status, "reason": reason, "source_id": source_id,
         "metric": metric, "boundary": "sensor" if metric == "temperature" else "site",
-        "unit": daily[0]["unit"], "source_unit": unit, "timezone": hass.config.time_zone,
+        "unit": unit_out, "source_unit": unit, "timezone": hass.config.time_zone,
         "start": daily[0]["start"], "end": daily[-1]["end"], "days": daily,
+        "period_summary": summarize_period(daily, metric, unit_out),
         "interval": "[start,end)", "closing_sample": metric in COUNTERS,
         "coverage_basis": "sample_hours" if metric == "temperature" else "interval_duration",
         "input_provenance": "measured" if any(day["sample_count"] for day in daily) else None,

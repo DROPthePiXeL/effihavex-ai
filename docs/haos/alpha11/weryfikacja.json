@@ -1,0 +1,109 @@
+{
+  "scope": "Local native L0 and optional PC worker only. No live HAOS, LAN or hardware testing.",
+  "date": "2026-12-31",
+  "version": {
+    "version": "0.11.0-alpha.11",
+    "path": "dist/staging/0.11.0-alpha.11/effihavex-ai-0.11.0-alpha.11-ha-integration.zip",
+    "sha256": "bc8a3488bf378208c027c33f4f155f02c6005eb40452753cc24ac860db006a90",
+    "bytes": 601081,
+    "files": 162,
+    "panel_assets": 36
+  },
+  "git": {
+    "head": "216501871be0fa699713bfcda7c485dcc8b8b401",
+    "branch": "feat/haos-addon-mvp",
+    "scope": [
+      "custom_components",
+      "ehx_worker",
+      "tests",
+      "tools",
+      ".github",
+      "requirements-ha.txt",
+      "requirements-dev.txt",
+      "pyproject.toml"
+    ],
+    "dirty": true,
+    "tracked_diff_binary_sha256": "24433d9e738d6ecc4f4f80a9e0df582542cc4404862e008f82af77742ffe7dbf",
+    "untracked_paths": 4,
+    "untracked_content_sha256": "17b29cb33c28fd08beffefc690dcfc5dafa22a954754e35c55b4686269d0bd2f"
+  },
+  "worker": {
+    "path": "dist/worker-trial/0.11.0-alpha.11/effihavex-worker-0.4.6-pc-0.11.0-alpha.11-r2.zip",
+    "bytes": 285488,
+    "files": 86,
+    "sha256": "0bc20bdbf7e923c895a34c42b6119a7c8ebb9d2fc800acaff4ce727a5a73eca0"
+  },
+  "evidence": {
+    "unitFinal": {
+      "cmd": "./.venv/Scripts/python.exe -B -m pytest -q -rs -p no:cacheprovider --tb=short",
+      "exit_code": 0,
+      "summary": [
+        "SKIPPED [1] tests\\test_advisory_history.py:8: requires the Home Assistant test environment",
+        "SKIPPED [1] tests\\test_forecast_history.py:9: requires the Home Assistant test environment",
+        "SKIPPED [1] tests\\test_ha_block_studio.py:7: requires the Home Assistant test environment",
+        "SKIPPED [1] tests\\test_ha_commissioning.py:9: requires the Home Assistant test environment",
+        "SKIPPED [1] tests\\test_ha_glb_store.py:12: requires the Home Assistant test environment",
+        "SKIPPED [1] tests\\test_ha_integration.py:12: requires the Home Assistant test environment",
+        "SKIPPED [1] tests\\test_ha_learning.py:8: requires the Home Assistant test environment",
+        "SKIPPED [1] tests\\test_ha_observer_history.py:8: requires the Home Assistant test environment",
+        "SKIPPED [1] tests\\test_ha_shadow.py:9: requires the Home Assistant test environment",
+        "SKIPPED [1] tests\\test_ha_trial_options.py:7: requires the Home Assistant test environment",
+        "SKIPPED [1] tests\\test_ha_worker_trial.py:10: requires the Home Assistant test environment",
+        "SKIPPED [1] tests\\test_local_assistant.py:8: requires Home Assistant core package",
+        "SKIPPED [1] tests\\test_observer_isolation_ha.py:11: requires the Home Assistant test environment",
+        "SKIPPED [1] tests\\test_dynamic_prices.py:176: Live PSE API test disabled (set EHX_RUN_LIVE_PSE=1)",
+        "SKIPPED [1] tests\\test_haos_resources.py:54: Linux HAOS worker",
+        "SKIPPED [1] tests\\test_remote_worker.py:202: requires openssl CLI to generate ephemeral mutual TLS fixtures",
+        "SKIPPED [1] tests\\test_remote_worker.py:171: requires openssl CLI to generate ephemeral mutual TLS fixtures",
+        "SKIPPED [1] tests\\test_remote_worker.py:279: requires openssl CLI to generate ephemeral mutual TLS fixtures",
+        "SKIPPED [1] tests\\test_remote_worker.py:221: requires openssl CLI to generate ephemeral mutual TLS fixtures",
+        "SKIPPED [1] tests\\test_remote_worker.py:259: requires openssl CLI to generate ephemeral mutual TLS fixtures",
+        "SKIPPED [1] tests\\test_remote_worker.py:235: requires openssl CLI to generate ephemeral mutual TLS fixtures",
+        "SKIPPED [1] tests\\test_remote_worker.py:246: requires openssl CLI to generate ephemeral mutual TLS fixtures",
+        "639 passed, 22 skipped, 320 subtests passed in 112.19s (0:01:52)"
+      ]
+    },
+    "wslunits": {
+      "cmd": "wsl -d Ubuntu --exec python3 -B -m unittest -q tests.test_remote_worker tests.test_wp13_acceptance tests.test_p01_p03_foundation tests.test_p05_p09_engines tests.test_alpha8_verification tests.test_alpha8_acceptance_audit tests.test_alpha9_suite tests.test_haos_resources",
+      "exit_code": 0,
+      "summary": [
+        "----------------------------------------------------------------------",
+        "Ran 59 tests in 2.031s",
+        "",
+        "OK"
+      ]
+    },
+    "mockF": {
+      "cmd": "node --preserve-symlinks-main tests/frontend/advisory-panel.browser.mjs 'C:/Program Files/Google/Chrome/Application/chrome.exe'",
+      "exit_code": 0,
+      "summary": [
+        "Chromium mock WS panel workflows passed at 1440, 320 and 390 CSS px"
+      ]
+    },
+    "graph": {
+      "cmd": "node --preserve-symlinks-main tests/frontend/relationship-layout.browser.mjs 'C:/Program Files/Google/Chrome/Application/chrome.exe' dist/evidence/alpha11-ui",
+      "exit_code": 0,
+      "summary": [
+        "Relationship fixture passed 320 pl 7 layout checks",
+        "Relationship fixture passed 390 en 7 layout checks",
+        "Relationship fixture passed 960 en 7 layout checks",
+        "Relationship fixture passed 1440 pl 7 layout checks"
+      ]
+    },
+    "checked": {
+      "cmd": "./.venv/Scripts/python.exe -B tools/stage_observer.py --check",
+      "exit_code": 0,
+      "summary": [
+        "{\"version\": \"0.11.0-alpha.11\", \"path\": \"dist/staging/0.11.0-alpha.11/effihavex-ai-0.11.0-alpha.11-ha-integration.zip\", \"sha256\": \"bc8a3488bf378208c027c33f4f155f02c6005eb40452753cc24ac860db006a90\", \"bytes\": 601081, \"files\": 162, \"panel_assets\": 36}"
+      ]
+    }
+  },
+  "verdict": "GO-L0",
+  "pending": [
+    "Owner HAOS trial with pinned Core",
+    "Real LAN pairing and PC stop on Windows",
+    "N100 + Frigate 168 h",
+    "S2 solver target",
+    "Hardware qualification"
+  ]
+}

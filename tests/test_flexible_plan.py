@@ -7,7 +7,9 @@ from decimal import Decimal, localcontext
 import pytest
 
 from custom_components.effihavex_ai.ehx_core.engineering import Quantity, Unit
-from custom_components.effihavex_ai.ehx_core.flexible_plan import compare_starts
+from custom_components.effihavex_ai.ehx_core.flexible_plan import (
+    compare_starts, compare_tariff_only_starts,
+)
 from custom_components.effihavex_ai.ehx_core.forecasts import ForecastPoint, ForecastSnapshot
 from custom_components.effihavex_ai.ehx_core.tariff_forecast import (
     ForecastPriceWindow, ForecastRateGap, TariffForecast, compile_tariff_forecast,
@@ -204,3 +206,76 @@ def test_invalid_horizon_load_and_tariff_rejected():
         for value in invalid_values:
             with pytest.raises(ValueError):
                 compare_starts(**{**args, field: value})
+
+
+def test_tariff_only_mandatory_fixture_tie_midnight_and_missing_price():
+    from custom_components.effihavex_ai.ehx_core.tariff_forecast import ForecastBlocker, TariffForecast
+
+    # Mandatory fixture: 2 kW x 2 h = 4 kWh at rates 1.00 and 0.50 -> 4.00 vs 2.00 (diff 2.00).
+    start = datetime(2026, 10, 24, 22, 0, tzinfo=UTC)  # crosses midnight in UTC
+    prices = TariffForecast(
+        interval=TimeInterval(start, start + 4 * _HOUR),
+        as_of=start - _MINUTE,
+        published_at=start - 10 * _MINUTE,
+        revision="rev-1",
+        profile_id="p1",
+        currency="PLN",
+        windows=(_window_at(start, 0, 120, "1.00"), _window_at(start, 120, 240, "0.50")),
+        blocker=None,
+    )
+    res = compare_tariff_only_starts(
+        prices=prices, as_of=start - _MINUTE, cycle_name="Laundry",
+        hourly_kwh=(Decimal("2"), Decimal("2")),
+        earliest_offset_hours=0, latest_end_offset_hours=4, reference_start_offset=0,
+    )
+    assert res["assumption"] == "grid_import_only" and res["fixed_fee_excluded"] is True
+    assert res["total_kwh"] == "4"
+    assert res["candidates"][0]["cost"] == "4"
+    assert res["candidates"][1]["cost"] == "3"
+    assert res["candidates"][1]["crosses_midnight"] is True
+    assert res["candidates"][2]["cost"] == "2"
+    assert res["best_index"] == 2 and res["reference_index"] == 0
+    assert res["cost_delta"] == "2" and res["benefit_status"] == "savings_available"
+
+    # Flat tariff tie -> explicit no_tariff_benefit.
+    flat = replace(prices, windows=(_window_at(start, 0, 240, "0.80"),))
+    tie = compare_tariff_only_starts(
+        prices=flat, as_of=start - _MINUTE, cycle_name="Dishwasher",
+        hourly_kwh=(Decimal("1.5"), Decimal("0.5")),
+        earliest_offset_hours=0, latest_end_offset_hours=4,
+    )
+    assert tie["flat_tariff_tie"] is True and tie["benefit_status"] == "no_tariff_benefit"
+    assert tie["cost_delta"] == "0" and tie["total_kwh"] == "2"
+
+    # Missing price in reference window -> reference_unavailable & cost_delta is None (never fabricated!).
+    gapped = replace(prices, windows=(_window_at(start, 0, 120, None), _window_at(start, 120, 240, "0.50")))
+    gap_res = compare_tariff_only_starts(
+        prices=gapped, as_of=start - _MINUTE, cycle_name="Dryer",
+        hourly_kwh=(Decimal("2"), Decimal("2")),
+        earliest_offset_hours=0, latest_end_offset_hours=4, reference_start_offset=0,
+    )
+    assert gap_res["status"] == "partial" and gap_res["best_index"] == 2
+    assert gap_res["cost_delta"] is None and gap_res["benefit_status"] == "reference_unavailable"
+    assert gap_res["candidates"][0]["reason"] == ForecastRateGap.ENTITY_VALIDITY_UNVERIFIED.value
+
+    # Blocker without valid rates yields unavailable with zero valid windows (never falls back).
+    blocked = replace(prices, blocker=ForecastBlocker.NO_ACTIVE_PROFILE, windows=())
+    blocked_res = compare_tariff_only_starts(
+        prices=blocked, as_of=start - _MINUTE, cycle_name="X",
+        hourly_kwh=(Decimal("1"),), earliest_offset_hours=0, latest_end_offset_hours=4,
+    )
+    assert blocked_res["status"] == "unavailable" and blocked_res["valid_count"] == 0
+    assert blocked_res["best_index"] is None and blocked_res["cost_delta"] is None
+
+
+def _window_at(origin, start_m, end_m, rate):
+    val = Decimal(rate) if rate is not None else None
+    return ForecastPriceWindow(
+        interval=TimeInterval(origin + timedelta(minutes=start_m), origin + timedelta(minutes=end_m)),
+        import_rate=val,
+        export_rate=None,
+        import_reason=None if val is not None else ForecastRateGap.ENTITY_VALIDITY_UNVERIFIED,
+        export_reason=ForecastRateGap.PRICE_UNCONFIGURED,
+        rule_id=None,
+        rule_name=None,
+    )

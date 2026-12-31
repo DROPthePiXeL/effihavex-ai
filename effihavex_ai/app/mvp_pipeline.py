@@ -53,6 +53,9 @@ from .observations import read_context
 from .outlook import build_outlook
 from .insights import build_insights
 from .comparison import month_slots, extend_grid_history, compare_month
+from .learning import build_learning
+from .media import build_media
+from .resources import DEFAULTS as RESOURCE_DEFAULTS
 from .store import MvpStore
 from .supervisor_client import HaDataSource
 from .tariff_engine import annotate_tomorrow_tariffs, estimate_monthly_bill_tariffs
@@ -626,7 +629,7 @@ def _build_autonomy_payload(
         "readiness_gates": gates,
         "resources": {
             "process_rss_mb": _read_process_rss_mb(),
-            "ram_budget_mb": 256,
+            "ram_budget_mb": queue_limits.ram_cap_mb,
             "ram_peak_budget_mb": 512,
             "compute_threads": config.compute_threads,
             "max_concurrent_jobs": queue_limits.max_concurrent_jobs,
@@ -653,7 +656,9 @@ def run_mvp_cycle(
     if observer_safety["physical_control_supported"] or observer_safety["physical_dispatches"] != 0:
         raise RuntimeError("Safety invariant violated: physical control must stay disabled")
 
-    queue = PriorityJobQueue(GovernorLimits(cpu_cap_pct=75.0, ram_cap_mb=256, max_concurrent_jobs=config.compute_threads))
+    limits = read_preference(store, mode, "resources") or RESOURCE_DEFAULTS
+    queue = PriorityJobQueue(GovernorLimits(cpu_cap_pct=limits["cpu_pct"], ram_cap_mb=limits["ram_mib"],
+                                             max_concurrent_jobs=config.compute_threads))
     if mode not in ("demo", "supervisor") or source.is_demo != (mode == "demo"):
         raise ValueError("data_source_mode_mismatch")
     revision = store.settings_revision(mode)
@@ -677,12 +682,18 @@ def run_mvp_cycle(
         )
 
         # 1. Discover sources via HA Energy Panel (incl. optional battery/devices) + HA labels.
-        energy_cands = parse_energy_prefs(source.get_energy_prefs())
+        energy_prefs = source.get_energy_prefs()
+        energy_cands = parse_energy_prefs(energy_prefs)
         entity_registry = source.get_entity_registry()
         label_cands = discover_labeled_entities(source.get_label_registry(), entity_registry)
         candidates = merge_discovered_sources(energy_cands, label_cands)
         home = read_preference(store, mode, "home")
         candidates, registry = discover_home(source, candidates, entity_registry, home, selection)
+        media, media_candidates = build_media(
+            source, entity_registry, read_preference(store, mode, "media") or {}, now_utc, zone,
+            energy_prefs=energy_prefs, electric_ids=tuple(c.entity_id for c in candidates),
+        )
+        reserved = {item["entity_id"] for item in media_candidates if item["reserved"]}
 
         # 2. Fetch 56 days of hourly Recorder statistics in safe chunks.
         window_end = now_utc
@@ -697,6 +708,10 @@ def run_mvp_cycle(
 
         metadata = source.get_statistics_metadata(all_ids) if all_ids and hasattr(source, "get_statistics_metadata") else {}
         raw_stats, units, issues = normalize_statistics(candidates, raw_stats, metadata)
+        # A registry reclassification must not put a gas or heat meter on the AC bus.
+        for eid in reserved.intersection(all_ids):
+            raw_stats[eid] = []
+            issues[eid] = "role_conflict"
         role_by_eid: dict[str, str] = {}
         for c in candidates:
             role_by_eid.setdefault(c.entity_id, c.role)
@@ -787,6 +802,7 @@ def run_mvp_cycle(
         if active in resolved_rates:
             config = resolved_rates[active][0]
         home_candidates, home_status = resolve_home(registry, sources_payload, home)
+        home_candidates = [r for r in home_candidates if r["entity_id"] not in reserved]
         if home_status.get("ac_boundary_confirmed"):
             actual = ac_sources({"sources": sources_payload, "primary_sources": primary_sources})
             home_status["ac_boundary_confirmed"] = read_preference(store, mode, "ac_sources") == actual
@@ -865,10 +881,13 @@ def run_mvp_cycle(
             yesterday = None
 
         slots = month_slots(now_utc, zone)
-        extended = extend_grid_history(source, slots, window_start, candidates, metadata, primary_sources, clean) if tariffs else clean
+        advanced = read_preference(store, mode, "advanced_rates")
+        extended = (extend_grid_history(source, slots, window_start, candidates, metadata, primary_sources, clean)
+                    if tariffs or advanced else clean)
         comparison = compare_month(
             slots=slots, zone=zone, active=active, tariffs=tariffs, resolved=resolved_rates,
             primary=primary_sources, states=energy["states"], selection_issues=selection_issues, deltas=extended,
+            advanced_rates=advanced, source=source,
         )
         issued = as_utc(now if now is not None else datetime.now(UTC))
         outlook = build_outlook(
@@ -933,10 +952,13 @@ def run_mvp_cycle(
             "resource_budget": {
                 "compute_threads": config.compute_threads,
                 "forecast_interval_minutes": config.forecast_interval_minutes,
-                "ram_target_normal_mb": 256,
+                "limits": dict(limits),
+                "gpu_effective_pct": 0,
+                "ram_target_normal_mb": limits["ram_mib"],
                 "ram_target_training_mb": 512,
                 "avg_cpu_target_pct": 3.0,
             },
+            "media": media,
             "home": home_status,
             "energy": energy,
             "tariff_comparison": comparison,
@@ -964,9 +986,18 @@ def run_mvp_cycle(
                 if not summary["availability"]["latest_measurement"]:
                     summary["availability"]["latest_measurement"] = previous["availability"]["latest_measurement"]
         summary["insights"] = build_insights(summary=summary, deltas_by_eid=clean, now_utc=now_utc, zone=zone)
+        summary["learning"] = build_learning(
+            summary=summary, deltas_by_eid=clean, now_utc=now_utc, zone=zone,
+            config=read_preference(store, mode, "learning"),
+        )
+        if read_preference(store, mode, "resources"):
+            autonomy["resources"]["ram_peak_budget_mb"] = limits["ram_mib"]
+            summary["resource_budget"]["ram_target_training_mb"] = limits["ram_mib"]
+        autonomy["resources"]["last_cycle_ms"] = round((perf_counter() - t0) * 1000, 1)
         summary["issued_accuracy"] = store.issued_accuracy(summary, imp_clean)
         run_id = store.save_run(summary)
         # Keep the registry out of historical snapshots, which only need active meters.
+        summary["media_candidates"] = media_candidates
         summary["price_entities"] = prices
         summary["tariff_history"] = store.tariff_history(mode, comparison["month"])
         summary["home_candidates"] = home_candidates

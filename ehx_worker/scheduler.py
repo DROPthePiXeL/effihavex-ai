@@ -17,6 +17,11 @@ from zoneinfo import ZoneInfo
 from custom_components.effihavex_ai.ehx_core.engineering import Quantity
 from custom_components.effihavex_ai.ehx_core.forecast_wire import BaselineForecastInput, encode_baseline_result
 from custom_components.effihavex_ai.ehx_core.forecasts import ForecastSnapshot
+from custom_components.effihavex_ai.ehx_core.import_forecast import (
+    REMOTE_IMPORT_FORECAST_CAPABILITY,
+    RemoteImportForecastResult,
+    compute_remote_import_forecast,
+)
 from custom_components.effihavex_ai.ehx_core.optimization_wire import (
     JOINT_LOAD_CAPABILITY,
     MPC_BACKTEST_CAPABILITY,
@@ -391,7 +396,7 @@ class _Job:
     deadline: float
     cancelled: Event
     state: JobState = JobState.QUEUED
-    result: SeriesSummary | ForecastSnapshot | S1WireResult | S2WireResult | MpcBacktestResult | JointLoadWireResult | dict[str, float] | None = None
+    result: SeriesSummary | ForecastSnapshot | S1WireResult | S2WireResult | MpcBacktestResult | JointLoadWireResult | RemoteImportForecastResult | dict[str, float] | None = None
 
     def snapshot(self) -> dict[str, object]:
         response: dict[str, object] = {
@@ -416,7 +421,7 @@ class _Job:
             response["result"] = encode_baseline_result(self.result)
         elif isinstance(self.result, S1WireResult):
             response["result"] = self.result.to_wire()
-        elif isinstance(self.result, (S2WireResult, MpcBacktestResult, JointLoadWireResult)):
+        elif isinstance(self.result, (S2WireResult, MpcBacktestResult, JointLoadWireResult, RemoteImportForecastResult)):
             response["result"] = self.result.to_wire()
         elif isinstance(self.result, dict):
             response["result"] = dict(self.result)
@@ -600,6 +605,8 @@ class Scheduler:
                     result = _run_s2(job.request.s2_request, job.cancelled)
                 elif job.request.capability == JOINT_LOAD_CAPABILITY and job.request.joint_request is not None:
                     result = _run_joint_loads(job.request.joint_request, job.cancelled)
+                elif job.request.capability == REMOTE_IMPORT_FORECAST_CAPABILITY and job.request.remote_import_forecast is not None:
+                    result = compute_remote_import_forecast(job.request.remote_import_forecast, job.cancelled)
                 elif job.request.capability == THERMAL_CAL_CAPABILITY and job.request.thermal_samples is not None:
                     result = _calibrate_thermal_1r1c(job.request.thermal_samples, job.cancelled)
                 else:

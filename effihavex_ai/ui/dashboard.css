@@ -300,10 +300,10 @@ button { touch-action: manipulation; }
 }
 @media (max-width: 480px) {
   .sidebar-safety { font-size: 10px; }
-  .nav { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 3px; }
+  .nav { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 3px; }
   .nav-btn { min-width: 0; overflow-wrap: anywhere; display: grid; justify-items: center; align-content: start; padding: 6px 1px; gap: 4px; font-size: 10px; line-height: 1.15; text-align: center; }
   .nav-btn .desk-icon { width: 17px; height: 17px; }
-  .nav-btn[data-view=insights] { grid-column: 4; }
+  .nav-btn { display: flex; padding: 8px 3px; text-align: left; }
   .top-title { width: 100%; align-items: baseline; display: flex; flex-wrap: wrap; gap: 6px; }
   .desk-grid h3 { font-size: 15px; }
   .metric { padding: 10px; }

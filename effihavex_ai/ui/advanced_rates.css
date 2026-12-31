@@ -1,0 +1,69 @@
+/* The simulator is one compact section in Costs, including narrow HA panels. */
+.ar-stack, .ar-label, .ar-metrics {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.ar-stack h3, .ar-stack p { margin: 0; }
+.ar-stack h3 { font-size: 16px; }
+.ar-stack .ar-note { color: var(--ehx-text-secondary); font-size: 13px; }
+.ar-metrics {
+  grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr));
+  gap: 8px;
+}
+.ar-metrics .ar-stack {
+  gap: 6px;
+  padding: 12px;
+  border-radius: 8px;
+  background: var(--plate);
+  font-variant-numeric: tabular-nums;
+}
+.ar-metrics .ar-stack:first-child { color: var(--ehx-accent-primary); background: var(--ehx-info-surface); }
+.ar-metrics .ar-stack:first-child strong { font-size: 17px; }
+.ar-details { border-top: 1px solid var(--ehx-border); }
+.ar-details summary {
+  padding-block: 13px;
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--ehx-accent-primary);
+}
+.ar-details summary:hover { text-decoration: underline; }
+.ar-row, .ar-check {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 12px;
+}
+.ar-row > .ar-label { flex: 1 1 158px; }
+.ar-zone {
+  min-width: 0;
+  padding: 12px;
+  margin: 0;
+  background: var(--plate);
+  border: 1px solid var(--ehx-border);
+  border-radius: 10px;
+}
+.ar-zone legend { padding-inline: 5px; font-size: 13px; font-weight: 600; }
+.ar-zone button { margin-top: 10px; }
+.ar-label { gap: 5px; font-size: 13px; font-weight: 600; }
+.ar-label input, .ar-label textarea, .ar-label select {
+  min-height: 44px;
+  width: 100%;
+  min-width: 0;
+  padding: 8px;
+  border: 1px solid var(--ehx-border);
+  border-radius: 8px;
+  color: var(--ehx-text-primary);
+  background: var(--ehx-card-background);
+  font: inherit;
+  font-weight: 400;
+  font-size: 16px;
+}
+.ar-label textarea { resize: vertical; min-height: 100px; }
+.ar-check { align-items: center; flex-wrap: nowrap; min-height: 44px; cursor: pointer; }
+.ar-check input { flex: none; width: 20px; height: 20px; accent-color: var(--ehx-accent-primary); }
+.ar-stack button { min-height: 44px; }
+.ar-warn { padding: 10px; border-radius: 8px; background: var(--ehx-warning-surface); color: var(--ehx-status-warning); }
+.ar-warn:empty { display: none; }

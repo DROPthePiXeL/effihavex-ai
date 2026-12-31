@@ -5,6 +5,15 @@ import pytest
 from tools import fast_gate
 
 
+def test_ha_pin_allows_bluetooth_fixture_and_still_requires_exact_version():
+    for spec in ("pytest-homeassistant", "pytest-homeassistant[bluetooth]"):
+        pin = f"{spec}==2026.12.2"
+        assert fast_gate._ha_pin(f"-r requirements-dev.txt\n{pin}\n") == "2026.12.2"
+        assert fast_gate._ha_pin(f"{spec}>=2026.12.2") is None
+        assert fast_gate._ha_pin(f"{spec}==2026.12.*") is None
+        assert fast_gate._ha_pin(f"{pin}\n{spec}==2026.11.1") is None
+
+
 def test_optional_check_may_be_not_run_but_required_check_must_pass():
     optional = fast_gate.Check("optional", "NOT RUN", False, "Missing test interpreter")
     required = fast_gate.Check("required", "PASS", True, "Checked")

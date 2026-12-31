@@ -29,6 +29,11 @@ from .ehx_core.forecast_wire import (
     decode_baseline_result,
 )
 from .ehx_core.forecasts import ForecastSnapshot
+from .ehx_core.import_forecast import (
+    REMOTE_IMPORT_FORECAST_CAPABILITY,
+    RemoteImportForecastRequest,
+    RemoteImportForecastResult,
+)
 from .ehx_core.optimization_wire import (
     JOINT_LOAD_CAPABILITY,
     MPC_BACKTEST_CAPABILITY,
@@ -52,6 +57,7 @@ from .ehx_core.worker_wire import API_VERSION as _API_VERSION, SCHEMA_VERSION as
 
 _CAPABILITY = "series_summary"
 _DATASET_CAPABILITY = "dataset_summary"
+_REMOTE_CAPABILITIES = frozenset({_DATASET_CAPABILITY, REMOTE_IMPORT_FORECAST_CAPABILITY})
 _REMOTE_SCOPE = "minimized_dataset"
 _MAX_VALUES = 4096
 _MAX_REQUEST_BYTES = 128 * 1024
@@ -192,7 +198,7 @@ class SeriesSummary:
 @dataclass(frozen=True, slots=True)
 class JobReport:
     state: str
-    result: SeriesSummary | ForecastSnapshot | S1WireResult | S2WireResult | ThermalCalibrationResult | MpcBacktestResult | JointLoadWireResult | None = None
+    result: SeriesSummary | ForecastSnapshot | S1WireResult | S2WireResult | ThermalCalibrationResult | MpcBacktestResult | JointLoadWireResult | RemoteImportForecastResult | None = None
     received_at: datetime | None = field(default=None, compare=False)
 
 
@@ -377,6 +383,31 @@ class WorkerClient:
         return await self._submit(
             _DATASET_CAPABILITY, dataset.to_wire(), revision, current_revision, lifetime, priority,
             value_count=len(dataset.rows), dataset_snapshot_id=dataset.snapshot_id,
+            wire_config_revision=pseudonym,
+        )
+
+    async def submit_remote_import_forecast(
+        self,
+        request: RemoteImportForecastRequest,
+        *,
+        current_revision: Callable[[], str],
+        lifetime: float = 15.0,
+        priority: str = "current",
+    ) -> JobTicket:
+        """Send a minimized numeric daily import series for remote next-day forecasting."""
+        if self._pseudonym_key is None:
+            raise WorkerIncompatible("Remote import forecasting requires explicitly enabled remote worker mode.")
+        if not isinstance(request, RemoteImportForecastRequest):
+            raise TypeError("A validated RemoteImportForecastRequest is required.")
+        revision = current_revision()
+        if not isinstance(revision, str) or not _IDENTIFIER.fullmatch(revision):
+            raise ValueError("Invalid configuration revision.")
+        if not 0 < lifetime <= 300 or priority not in ("current", "background"):
+            raise ValueError("Invalid worker lifetime or priority.")
+        pseudonym = hmac.new(self._pseudonym_key, revision.encode("ascii"), hashlib.sha256).hexdigest()
+        return await self._submit(
+            REMOTE_IMPORT_FORECAST_CAPABILITY, request.to_wire(), revision, current_revision, lifetime, priority,
+            value_count=len(request.rows), dataset_snapshot_id=request.dataset_snapshot_id,
             wire_config_revision=pseudonym,
         )
 
@@ -626,6 +657,11 @@ class WorkerClient:
                 if ticket.capability == JOINT_LOAD_CAPABILITY:
                     parsed_joint = JointLoadWireResult.from_wire(result)
                     return JobReport(state, parsed_joint, self._require_current(ticket, current_revision))
+                if ticket.capability == REMOTE_IMPORT_FORECAST_CAPABILITY:
+                    parsed_remote_fc = RemoteImportForecastResult.from_wire(result)
+                    if parsed_remote_fc.dataset_snapshot_id != ticket.dataset_snapshot_id:
+                        raise WorkerStale("The forecast snapshot does not match the request.")
+                    return JobReport(state, parsed_remote_fc, self._require_current(ticket, current_revision))
                 if ticket.s2_request is not None:
                     verified_s2 = verify_s2_wire_result(result, ticket.s2_request)
                     return JobReport(state, verified_s2, self._require_current(ticket, current_revision))
@@ -680,7 +716,12 @@ class WorkerClient:
             raise WorkerUnavailable("The worker did not report a valid ready state.")
         scope = response.get("scope")
         if self._remote_tls is not None:
-            if scope != _REMOTE_SCOPE or capabilities != [_DATASET_CAPABILITY]:
+            if (
+                scope != _REMOTE_SCOPE
+                or _DATASET_CAPABILITY not in capabilities
+                or len(set(capabilities)) != len(capabilities)
+                or not set(capabilities) <= _REMOTE_CAPABILITIES
+            ):
                 raise WorkerIncompatible("The worker does not advertise the required remote dataset scope.")
         elif scope is not None:
             raise WorkerIncompatible("The worker requires an explicitly enabled remote scope.")

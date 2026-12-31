@@ -12,12 +12,13 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 PREFIX = "custom_components/effihavex_ai/"
 SOURCE = ROOT / PREFIX
-VERSION = "0.11.0-alpha.11"
+VERSION = "0.11.0-alpha.12"
 OUT = ROOT / "dist/staging" / VERSION
 
 
-def contents(version):
+def contents(version, gate_report=None):
     files = {}
+    gate_path = Path(gate_report) if gate_report else (ROOT / "docs/haos/alpha12/fast-gate-source.json")
     for pattern in ("*.py", "ehx_core/*.py", "panel/*.js", "panel/*.css", "translations/*.json",
                     "strings.json", "manifest.json", "module_status.json", "brand/icon.txt"):
         for path in sorted(SOURCE.glob(pattern)):
@@ -34,7 +35,7 @@ def contents(version):
                     doc["build"].update(product=version, id=version)
                     for module in doc["modules"]:
                         module["build_id"] = version
-                    gate = json.loads((ROOT / "docs/haos/alpha11/fast-gate-source.json").read_bytes())
+                    gate = json.loads(gate_path.read_bytes())
                     assert gate["status"] == "PASS" and gate["scope"] == "source"
                     doc["fast_gate"] = {"status": "PASS", "scope": "source", "checks": [
                         {k: check[k] for k in ("id", "status", "required")} for check in gate["checks"]
@@ -69,24 +70,28 @@ def main():
         raise SystemExit("Package validation requires assertions enabled")
     parser = argparse.ArgumentParser()
     parser.add_argument("--check", action="store_true")
+    parser.add_argument("--version", default=VERSION)
+    parser.add_argument("--gate-report", type=Path, default=None)
     args = parser.parse_args()
-    files = contents(VERSION)
-    archive = OUT / f"effihavex-ai-{VERSION}-ha-integration.zip"
+    version = args.version
+    out = ROOT / "dist/staging" / version
+    files = contents(version, args.gate_report)
+    archive = out / f"effihavex-ai-{version}-ha-integration.zip"
     if not args.check:
-        OUT.mkdir(exist_ok=False, parents=True)
+        out.mkdir(exist_ok=False, parents=True)
         with zipfile.ZipFile(archive, "x") as z:
             for name, body in sorted(files.items()):
                 z.writestr(zipfile.ZipInfo(name, (2026, 1, 1, 0, 0, 0)), body, compress_type=zipfile.ZIP_DEFLATED)
     verify(archive, files)
     digest = hashlib.sha256(archive.read_bytes()).hexdigest()
-    report = {"version": VERSION, "path": archive.relative_to(ROOT).as_posix(), "sha256": digest,
+    report = {"version": version, "path": archive.relative_to(ROOT).as_posix(), "sha256": digest,
               "bytes": archive.stat().st_size, "files": len(files), "panel_assets": sum("/panel/" in n for n in files)}
     if not args.check:
-        with (OUT / "artifact.json").open("x", encoding="utf-8") as stream:
+        with (out / "artifact.json").open("x", encoding="utf-8") as stream:
             json.dump(dict(report, built_at=datetime.now(UTC).isoformat()), stream, indent=2)
-        (OUT / "SHA256SUMS").write_text(f"{digest}  {archive.name}\n", encoding="ascii")
+        (out / "SHA256SUMS").write_text(f"{digest}  {archive.name}\n", encoding="ascii")
     else:
-        saved = json.loads((OUT / "artifact.json").read_bytes())
+        saved = json.loads((out / "artifact.json").read_bytes())
         assert all(saved[k] == v for k, v in report.items())
     print(json.dumps(report))
 

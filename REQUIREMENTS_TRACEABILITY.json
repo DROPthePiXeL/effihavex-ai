@@ -2,6 +2,78 @@
   "schema_version": "1.0.0",
   "requirements": [
     {
+      "req_id": "HAOS-L0-15",
+      "package": "P04",
+      "module": "observer_trial",
+      "description": "1/7/30-day single-meter observer history with explicit partial period sums matching chart, details and redacted export",
+      "status": "software_tested",
+      "verification": "tests/test_observer_series.py (11 passed) + tests/test_ha_observer_history.py (5 passed, WSL HA 2026.12.2)"
+    },
+    {
+      "req_id": "HAOS-L0-16",
+      "package": "P05",
+      "module": "import_forecast",
+      "description": "Single-meter next-day grid_import forecast with immutable as-issued SQLite archival, hourly gating, zero-denominator WAPE guard and separate retrospective scoring",
+      "status": "software_tested",
+      "verification": "tests/test_import_forecast.py + tests/test_ha_import_forecast.py (WSL HA 2026.12.2)"
+    },
+    {
+      "req_id": "HAOS-L0-17",
+      "package": "P10",
+      "module": "worker_pc_r3",
+      "description": "Multi-day dataset_summary (r2/r3 compatible) and versioned remote_import_forecast (r3 only, pre-send refusal on r2) with persistent SQLite trial journal",
+      "status": "software_tested",
+      "verification": "tests/test_remote_worker.py (11/11 WSL OpenSSL) + tests/test_ha_worker_trial.py + docs/haos/alpha12/worker-r2-compat.json + docs/haos/alpha12/worker.json + docs/haos/alpha12/worker-win.json + docs/haos/alpha12/core-trial.json"
+    },
+    {
+      "req_id": "HAOS-L0-18",
+      "package": "P07",
+      "module": "tariff_only_cycle",
+      "description": "Tariff-only flexible cycle comparison (no PV/base-load sensors required, grid_import_only, fixed fee excluded, flat-rate tie detection, Decimal exact arithmetic)",
+      "status": "software_tested",
+      "verification": "tests/test_flexible_plan.py (2 kW x 2 h = 4 kWh at 1.00/0.50 -> 4/2 diff 2) + tests/test_ha_proposals.py (WSL HA 2026.12.2)"
+    },
+    {
+      "req_id": "HAOS-L0-19",
+      "package": "P08",
+      "module": "user_proposals_journal",
+      "description": "User proposals with descriptive note, 7-question explanation, staleness invalidation, idempotent human decisions, effect_unverified, redacted export and zero HA service calls",
+      "status": "software_tested",
+      "verification": "tests/test_ha_proposals.py (WSL HA 2026.12.2)"
+    },
+    {
+      "req_id": "HAOS-L0-11",
+      "package": "P04",
+      "module": "observer_trial",
+      "description": "All 30 days selectable without horizontal overflow, including missing days",
+      "status": "software_tested",
+      "verification": "dist/evidence/alpha11-ui/chart-geometry.json + docs/haos/alpha11/core-trial.json"
+    },
+    {
+      "req_id": "HAOS-L0-12",
+      "package": "P06",
+      "module": "relationships",
+      "description": "Responsive device graph with clear card boundaries, long labels, selection, zoom, filters and edge routing",
+      "status": "software_tested",
+      "verification": "tests/frontend/relationship-layout.test.mjs (9 passed), dist/evidence/alpha11-ui/relationship-layout.json (28 layout and 16 filter cases), tests/frontend/advisory-panel.browser.mjs"
+    },
+    {
+      "req_id": "HAOS-L0-13",
+      "package": "P10",
+      "module": "worker_trial",
+      "description": "Separate opt-in, administrator confirmation, no automatic contact, complete measured import day and bounded event log",
+      "status": "software_tested",
+      "verification": "tests/test_ha_worker_trial.py + tests/test_ha_trial_options.py, docs/haos/alpha11/native-zip.json and docs/haos/alpha11/core-trial.json (mTLS loopback, 9 kWh, zero services, restart)"
+    },
+    {
+      "req_id": "HAOS-L0-14",
+      "package": "P10",
+      "module": "worker_pc",
+      "description": "PC worker r2 with authenticated private transport. Physical LAN and HAOS tests outstanding",
+      "status": "software_tested",
+      "verification": "dist/worker-trial/0.11.0-alpha.11/worker-win-r2.json + dist/worker-trial/0.11.0-alpha.11/worker-linux-r2.json (loopback only)"
+    },
+    {
       "req_id": "ADDON-RATES",
       "package": "ADDON-RATES",
       "module": "standalone_haos_addon",

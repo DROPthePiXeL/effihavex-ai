@@ -100,12 +100,13 @@
   "modules": [
     {
       "build_id": "dev-0.11.0",
-      "feature_level": "Constrained native load planner and S1/S2 joint MILP with flexible demand",
+      "feature_level": "Constrained native load planner, tariff-only cycle comparison, and S1/S2 joint MILP with flexible demand",
       "id": "EHX-201",
       "implementation_status": "BASELINE",
       "implemented_requirements": [
         "S1 LP/MILP and S2 MILP planning",
         "Bounded single-load cost comparison across published power and price windows",
+        "Tariff-only flexible cycle comparison without PV/base-load sensors (grid_import_only)",
         "Constrained native load planner and S1/S2 joint MILP with flexible demand"
       ],
       "last_validation": "test_joint_dispatch.py",

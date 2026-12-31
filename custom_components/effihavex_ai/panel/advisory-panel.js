@@ -89,12 +89,13 @@ const SOURCE_ROLES = {
 const ROUTE_PREFIX = "#ehx/";
 const REQUEST_LIMIT = 40;
 const REQUEST_COMMANDS = new Set([
-  TIMELINE_COMMAND, PLAN_COMMAND,
+  TIMELINE_COMMAND, PLAN_COMMAND, "effihavex_ai/timeline/compare_tariff_cycle",
   ...["dashboard", "discovery", "evaluate", "history", "preview", "configure", "record", "stop", "resume"].map((command) => COMMAND + command),
   ...["dashboard", "preview", "configure", "forecast"].map((command) => TARIFF_COMMAND + command), DEVELOPMENT_COMMAND,
   ...["dashboard", "configure", "generate"].map((command) => FORECAST_COMMAND + command),
   ...["dashboard", "record", "evaluate"].map((command) => "effihavex_ai/shadow/" + command),
-  ...["dashboard", "save", "pause", "history", "balance", "export"].map((command) => "effihavex_ai/observer/" + command),
+  ...["dashboard", "save", "pause", "history", "balance", "export", "forecast_dashboard", "forecast_generate"].map((command) => "effihavex_ai/observer/" + command),
+  ...["list", "save_draft", "calculate", "decide"].map((command) => "effihavex_ai/proposals/" + command),
   ...["dashboard", "select", "benchmark", "promote", "rollback"].map((command) => "effihavex_ai/learning/" + command),
   ...["dashboard", "compare"].map((command) => "effihavex_ai/what_if/" + command),
   ...["dashboard", "configure", "confirm"].map((command) => "effihavex_ai/signatures/" + command),
@@ -1191,9 +1192,11 @@ class EffiHavexAdvisoryPanel extends HTMLElement {
                 </section>
               </div>
               </div>
+              <div id="cycle-proposals-slot" class="body" hidden></div>
               ${this._planForm(t)}
             </div>
             <div class="body" id="view-forecasts" hidden>
+              <div id="import-forecast-slot" class="body" hidden></div>
               <section class="card compact" aria-labelledby="forecast-sources-title">
                 <h2 id="forecast-sources-title">${t("forecastSources")}</h2>
                 <p class="muted" id="forecast-help">${t("forecastSourceHelp")}</p>
@@ -1657,7 +1660,7 @@ class EffiHavexAdvisoryPanel extends HTMLElement {
     try {
       const mod = await import(assetUrl(file));
       const navigate = (targetView) => { if (Object.hasOwn(VIEWS, targetView)) this._setView(targetView, true); };
-      if (!ctrl.signal.aborted) await mod.mount({ root: slot, call, signal: ctrl.signal, lang: this._language, navigate });
+      if (!ctrl.signal.aborted) await mod.mount({ root: slot, call, signal: ctrl.signal, lang: this._language, zone: this._displayZone(), navigate });
     } catch { /* Optional enrichment degrades cleanly */ }
   }
 
@@ -1765,6 +1768,8 @@ class EffiHavexAdvisoryPanel extends HTMLElement {
     if (view === "overview") this._mountBuildingOverview();
     if (view === "data-quality") this._mountInlineSlot("data-quality-slot", "data-quality-panel.js");
     if (view === "decision-history") this._mountInlineSlot("decision-inspector-slot", "decision-inspector.js");
+    if (view === "forecasts") this._mountInlineSlot("import-forecast-slot", "import-forecast.js");
+    if (view === "strategy-studio") this._mountInlineSlot("cycle-proposals-slot", "cycle-proposals.js");
     this._renderAvailability();
     this._renderDevelopment();
     this._renderDiscovery();
@@ -3685,7 +3690,9 @@ class EffiHavexAdvisoryPanel extends HTMLElement {
     this._text("safety-label", t(health?.message, t(stopped ? "stopped" : "advisoryOnly")));
     this._element("safety-chip").dataset.state = unsafe ? "critical" : "neutral";
     this._text("safety-toggle", t(stopped ? "resume" : "stop"));
-    const workerStatus = t(worker?.status);
+    const workerStatus = this._dashboard.worker_trial_configured
+      ? (this._language === "pl" ? "Worker na żądanie" : "Worker on demand")
+      : t(worker?.status);
     this._element("worker-chip").hidden = !workerStatus;
     this._text("worker-label", workerStatus);
     this._text("version", typeof version === "string" ? `${t("version")} ${version}` : "");

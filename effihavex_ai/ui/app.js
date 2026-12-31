@@ -17,10 +17,14 @@ import { renderHome } from "./home.js";
 import { renderRates } from "./rates.js";
 import { renderOutlook } from "./outlook.js";
 import { renderInsights } from "./insights.js";
+import { renderAdvancedRates } from "./advanced_rates.js";
+import { renderMedia } from "./media.js";
+import { renderLearning } from "./learning.js";
+import { renderResources } from "./resources.js";
 import { renderPlanner } from "./planner.js";
 
 const $ = (id) => document.getElementById(id);
-const VIEWS = ["overview", "home", "insights", "costs", "forecasts", "sources", "autonomy", "settings"];
+const VIEWS = ["overview", "home", "media", "insights", "costs", "forecasts", "sources", "autonomy", "settings"];
 
 let _activeView = "overview";
 let _latestSummary = null;
@@ -868,8 +872,8 @@ function renderAutonomy(data) {
   const rssWrap = $("rss-meter");
   rssWrap.replaceChildren();
   const rss = res.process_rss_mb;
-  const budget = res.ram_budget_mb ?? 256;
-  const peak = res.ram_peak_budget_mb ?? 512;
+  const budget = data.worker?.ram_limit_mib ?? res.ram_budget_mb ?? 256;
+  const peak = data.worker?.ram_limit_mib ?? res.ram_peak_budget_mb ?? 512;
   const meter = el("div", "", "meter-wrap");
   const rssTxt = rss !== null && rss !== undefined
     ? `${fmt(rss, 1)} MB / ${budget} MB`
@@ -888,7 +892,7 @@ function renderAutonomy(data) {
   const items = [
     [t("autonomy.res_threads"), String(res.compute_threads ?? 1)],
     [t("autonomy.res_sqlite"), `${fmt(res.sqlite_size_kb, 1)} KB`],
-    [t("autonomy.res_cycle"), `${fmt(res.last_cycle_ms, 1)} ms`],
+    [t("autonomy.res_cycle"), `${fmt(data.worker?.elapsed_ms ?? res.last_cycle_ms, 1)} ms`],
     [t("autonomy.res_interval"), `${res.forecast_interval_minutes ?? 30} ${t("autonomy.minutes_unit")}`],
     [t("autonomy.res_version"), data.addon_version || "—"],
   ];
@@ -964,6 +968,10 @@ function renderAll() {
   renderOutlook({ ...panel, save: weather_entity => recalculate({ weather_entity }) });
   renderInsights(panel);
   renderPlanner(panel);
+  renderMedia({ ...panel, save: media => recalculate({ media }) });
+  renderAdvancedRates({ ...panel, save: advanced_rates => recalculate({ advanced_rates }) });
+  renderResources({ ...panel, save: resources => recalculate({ resources }) });
+  renderLearning({ ...panel, save: learning => recalculate({ learning }) });
 
   const rb = data.resource_budget || {};
   const safety = data.safety || {};
@@ -1024,7 +1032,11 @@ async function loadInitial() {
       const histPayload = await historyRes.json();
       _latestHistory = Array.isArray(histPayload.history) ? histPayload.history : [];
     }
-    if (!summaryRes.ok) throw new Error(`HTTP ${summaryRes.status}`);
+    if (!summaryRes.ok) {
+      const problem = await summaryRes.json();
+      if (_latestSettings) _latestSettings.worker_error = problem.error;
+      throw new Error(`HTTP ${summaryRes.status}`);
+    }
     _latestSummary = await summaryRes.json();
     renderAll();
   } catch (err) {
@@ -1165,9 +1177,11 @@ async function recalculate(edit = null) {
     const data = await response.json();
     if (!response.ok) {
       if (data.snapshot) _latestSummary = data.snapshot;
+      if (_latestSettings) _latestSettings.worker_error = data.error;
       throw Error("offline");
     }
     _latestSummary = data;
+    if (_latestSettings) _latestSettings.worker_error = null;
     _latestHistory = data.accuracy_history || [];
     if (saved) feedback("saved", true);
   } catch {
@@ -1180,6 +1194,7 @@ async function recalculate(edit = null) {
     _latestSummary = {
       ...old,
       insights: null, outlook: null, price_entities: [], tariff_comparison: null,
+      media: null, media_candidates: [], learning: null, worker: null,
       sources: age(old.sources),
       home_candidates: age(old.home_candidates),
       home: old.home && { ...old.home, bindings: age(old.home.bindings) },

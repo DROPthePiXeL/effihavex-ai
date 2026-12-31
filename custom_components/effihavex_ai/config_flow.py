@@ -183,7 +183,7 @@ class EffiHavexOptionsFlow(OptionsFlowWithReload):
                     data.pop(CONF_WORKER_TRIAL_SETTINGS, None)
                     if settings.mode is OperatingMode.MONITOR:
                         if current.mode is OperatingMode.MONITOR and user_input.get(CONF_WORKER_TRIAL) is True:
-                            self._pending = data
+                            self._pending = {**settings.as_dict(), CONF_SOURCES: approved}
                             return await self.async_step_worker_trial()
                     elif current.mode is not OperatingMode.MONITOR:
                         for key in (CONF_WORKER_URL, CONF_WORKER_TOKEN, *TLS_FIELDS):
@@ -227,7 +227,8 @@ class EffiHavexOptionsFlow(OptionsFlowWithReload):
                 errors["base"] = "invalid_worker_trial"
             else:
                 return self.async_create_entry(title="", data={
-                    **self._pending, CONF_WORKER_TRIAL: True, CONF_WORKER_TRIAL_SETTINGS: options,
+                    **self.config_entry.options, **self._pending,
+                    CONF_WORKER_TRIAL: True, CONF_WORKER_TRIAL_SETTINGS: options,
                 })
         schema = probatio.Schema({
             probatio.Required(CONF_WORKER_URL, default=values[CONF_WORKER_URL]): str,

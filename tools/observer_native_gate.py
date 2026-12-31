@@ -21,6 +21,7 @@ REQUIRED = (
     "test_ha_learning", "test_ha_shadow", "test_local_assistant", "test_ha_commissioning",
     "test_ha_observer_history", "test_observer_isolation_ha", "test_ha_glb_store",
     "test_ha_worker_trial", "test_ha_trial_options",
+    "test_ha_import_forecast", "test_ha_proposals",
 )
 ARGS = ["-m", "pytest", "-p", "no:cacheprovider", "-p", "no:respx", "-o", "asyncio_mode=auto",
         "-o", "asyncio_default_fixture_loop_scope=function", "-q", "--tb=short", "--show-capture=no",

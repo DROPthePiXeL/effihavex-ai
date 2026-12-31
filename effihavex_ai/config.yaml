@@ -1,5 +1,5 @@
 name: "EffiHavex AI"
-version: "0.4.0-mvp.1"
+version: "0.5.0-mvp.1"
 slug: "effihavex_ai"
 description: "Energia domu w HAOS. Ceny z encji HA, porównanie taryf, bilans energii, pogoda, prognozy i wskazówki. L0, tylko odczyt."
 arch:

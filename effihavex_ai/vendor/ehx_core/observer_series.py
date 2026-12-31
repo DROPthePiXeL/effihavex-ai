@@ -288,6 +288,53 @@ def aggregate_day(
     return raw
 
 
+def summarize_period(
+    days: Sequence[Mapping[str, Any]], metric: str, unit: str,
+) -> dict[str, Any]:
+    """Summarize completed local days without ever disguising a partial window as complete."""
+    total_days = len(days)
+    is_mean = metric == "temperature"
+    values: list[Decimal] = []
+    complete_days = 0
+    partial_days = 0
+    for day in days:
+        raw_value = day.get("value")
+        reason = day.get("reason")
+        coverage = day.get("coverage", 0.0)
+        if raw_value is None:
+            continue
+        try:
+            amount = finite_decimal(raw_value)
+        except (ValueError, ArithmeticError):
+            continue
+        values.append(amount)
+        if reason is None and coverage == 1:
+            complete_days += 1
+        else:
+            partial_days += 1
+    measured_days = len(values)
+    missing_days = total_days - measured_days
+    if measured_days == 0:
+        aggregate: float | None = None
+        label_kind = "unavailable"
+    else:
+        total = sum(values, Decimal(0))
+        aggregate = float(total / measured_days if is_mean else total)
+        label_kind = "complete" if complete_days == total_days else "partial"
+    return {
+        "total_days": total_days,
+        "measured_days": measured_days,
+        "complete_days": complete_days,
+        "partial_days": partial_days,
+        "missing_days": missing_days,
+        "partial": label_kind == "partial",
+        "aggregation": "mean" if is_mean else "sum",
+        "value": aggregate,
+        "unit": unit,
+        "label_kind": label_kind,
+    }
+
+
 def import_balance(parent: dict, children: Mapping[str, dict]) -> dict[str, float | None]:
     """Only call with confirmed disjoint child boundaries within the import meter."""
     if any(day["unit"] != "kWh" or day["coverage"] != 1

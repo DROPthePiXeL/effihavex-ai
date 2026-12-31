@@ -1,0 +1,46 @@
+.budget-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(224px, 100%), 1fr));
+  gap: 12px;
+}
+.budget-field {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  background: var(--plate);
+  border-radius: 12px;
+  border: 1px solid var(--rule);
+}
+.budget-head, .budget-range, .budget-entry {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  align-items: center;
+  justify-content: space-between;
+}
+.budget-head label { font-size: 15px; font-weight: 650; }
+.budget-head h3 { margin: 0; }
+.budget-entry, .budget-range, .budget-note, .budget-observed {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+.budget-field input[type=range] { width: 100%; margin: 0; accent-color: var(--flow-teal); cursor: pointer; }
+.budget-field input.budget-value {
+  width: 78px;
+  background: var(--paper);
+  color: var(--ink);
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  padding: 7px 5px;
+  text-align: center;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+}
+.budget-range { margin-top: -6px; font-size: 11px; }
+.budget-warning { color: var(--ehx-status-warning); }
+.budget-warning:empty { display: none; }
+.budget-observed { color: var(--flow-teal); margin-top: auto; }

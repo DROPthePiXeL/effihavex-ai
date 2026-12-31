@@ -1,4 +1,6 @@
-> **Samodzielny dodatek HAOS z panelem Ingress** ma [osobną instrukcję](effihavex_ai/DOCS.md). Jeśli używasz już poprzedniej wersji, wybierz aktualizację dodatku do 0.4.0-mvp.1. Poniższe kroki i plik ZIP dotyczą archiwalnej integracji alpha.10.
+> **Integracja natywna** ma nową [instrukcję Alpha.11 i paczki do testów](START_ALPHA11_PL.md). Zawiera poprawiony wykres 30 dni, schemat urządzeń i opcjonalnego workera PC r2.
+>
+> **Samodzielny dodatek HAOS z panelem Ingress** ma [osobną instrukcję](effihavex_ai/DOCS.md). Poniższe kroki i plik ZIP dotyczą archiwalnej integracji Alpha.10.
 
 # EffiHavex AI 0.11.0-alpha.10 · pierwsza próba HAOS
 

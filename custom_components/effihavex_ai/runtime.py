@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import deque
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -34,6 +35,8 @@ if TYPE_CHECKING:
     from .advisory_runtime import AdvisoryController
     from .building_runtime import BuildingController
     from .forecast_runtime import ForecastController
+    from .import_forecast_runtime import ImportForecastController
+    from .proposals_runtime import ProposalsController
     from .sources import Acquisition
     from .shadow_runtime import ShadowController
     from .signatures import SignatureController
@@ -117,6 +120,8 @@ class Runtime:
         self.acquisition: Acquisition | None = None
         self.advisory: AdvisoryController | None = None
         self.forecasts: ForecastController | None = None
+        self.import_forecasts: ImportForecastController | None = None
+        self.proposals: ProposalsController | None = None
         self.tariffs: TariffController | None = None
         self.timeline: TimelineController | None = None
         self.shadow: ShadowController | None = None
@@ -124,6 +129,8 @@ class Runtime:
         self.worker_bridge: WorkerBridge | None = None
         self.trial_client: WorkerClient | None = None
         self.trial_remote = False
+        self.trial_events: deque[dict[str, str]] = deque(maxlen=10)
+        self.trial_meta: dict[str, Any] = {}
         self.intelligence: IntelligenceController | None = None
         self.building: BuildingController | None = None
         self.telemetry = RuntimeTelemetryCounters()

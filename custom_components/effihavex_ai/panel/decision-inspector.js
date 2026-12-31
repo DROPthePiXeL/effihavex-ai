@@ -9,15 +9,53 @@ export async function mount({ root, call, signal, lang, navigate }) {
     return el;
   };
   let data = null;
+  let proposalsData = null;
   try {
-    data = await call("building/decision_history", { limit: 30 });
+    [data, proposalsData] = await Promise.all([
+      call("building/decision_history", { limit: 30 }).catch(() => null),
+      call("proposals/list").catch(() => null),
+    ]);
   } catch {
     return;
   }
   if (signal?.aborted) return;
 
   const items = Array.isArray(data?.items) ? data.items : [];
+  const journalEntries = Array.isArray(proposalsData?.journal) ? proposalsData.journal : [];
   let selectedIdx = 0;
+
+  const kindLabel = (k) => ({
+    proposal: t("Propozycja", "Proposal"),
+    human_decision: t("Decyzja człowieka", "Human decision"),
+    worker_computation: t("Obliczenie workera", "Worker computation"),
+    refusal: t("Odmowa", "Refusal"),
+    verified_observation: t("Potwierdzona obserwacja", "Verified observation"),
+  }[k] || String(k));
+
+  function drawPersistentJournal() {
+    const jCard = add(root, "section", "", "card compact");
+    const jHead = add(jCard, "div", "", "section-head");
+    add(jHead, "h3", t("Trwały dziennik decyzji i propozycji (SQLite)", "Persistent decision & proposal journal (SQLite)"));
+    add(jHead, "span", t("efekt niezweryfikowany — brak sterowania fizycznego", "effect unverified — no physical actuation"), "ehx-badge");
+    if (!journalEntries.length) {
+      add(jCard, "p", t(
+        "Brak wpisów w trwałym dzienniku SQLite decision_journal.",
+        "No entries in persistent SQLite decision_journal yet.",
+      ), "muted");
+      return;
+    }
+    const list = add(jCard, "ol");
+    for (const entry of journalEntries.slice(0, 30)) {
+      const ts = entry.at && Number.isFinite(Date.parse(entry.at)) ? new Date(entry.at).toLocaleString(lang) : String(entry.at || "—");
+      add(list, "li", [
+        ts,
+        kindLabel(entry.kind),
+        String(entry.origin || "—"),
+        String(entry.outcome || "—"),
+        entry.revision ? `rev:${String(entry.revision).slice(0, 12)}` : "",
+      ].filter(Boolean).join(" · "));
+    }
+  }
 
   function draw() {
     root.replaceChildren();
@@ -31,6 +69,7 @@ export async function mount({ root, call, signal, lang, navigate }) {
         "Brak zapisanych decyzji w bazie SQLite building_decisions. Decyzje pojawią się po ewaluacji scenariuszy lub harmonogramu.",
         "No decisions recorded in SQLite building_decisions yet. Decisions appear after evaluating scenarios or schedules.",
       ), "muted");
+      drawPersistentJournal();
       return;
     }
 
@@ -85,6 +124,7 @@ export async function mount({ root, call, signal, lang, navigate }) {
         b.onclick = () => navigate(vid);
       }
     }
+    drawPersistentJournal();
   }
   draw();
 }

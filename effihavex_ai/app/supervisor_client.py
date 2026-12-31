@@ -398,6 +398,14 @@ class SupervisorHaClient:
         start: datetime,
         end: datetime,
     ) -> dict[str, list[dict[str, Any]]]:
+        return self._hourly_rows(statistic_ids, start, end, ["sum", "state", "mean"])
+
+    def get_hourly_prices(self, statistic_ids: list[str], start: datetime, end: datetime) -> dict:
+        """Only time-weighted observed price means, never cumulative energy or last price."""
+        return self._hourly_rows(statistic_ids, start, end, ["mean"])
+
+    def _hourly_rows(self, statistic_ids: list[str], start: datetime, end: datetime,
+                     fields: list[str]) -> dict[str, list[dict[str, Any]]]:
         clean_ids = sorted({sid for sid in statistic_ids if isinstance(sid, str) and sid.strip()})
         if not clean_ids:
             return {}
@@ -412,7 +420,7 @@ class SupervisorHaClient:
                     "end_time": c_end.isoformat(),
                     "statistic_ids": clean_ids,
                     "period": "hour",
-                    "types": ["sum", "state", "mean"],
+                    "types": fields,
                 },
             )
             for c_start, c_end in chunks

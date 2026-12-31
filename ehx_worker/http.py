@@ -25,8 +25,8 @@ from . import ENGINE_VERSION
 from .protocol import (
     API_VERSION,
     CAPABILITIES,
-    DATASET_SUMMARY_CAPABILITY,
     MAX_BODY_BYTES,
+    REMOTE_CAPABILITIES,
     SCHEMA_VERSION,
     JobRequest,
     ProtocolError,
@@ -156,7 +156,7 @@ class WorkerServer(ThreadingHTTPServer):
         self._same_host_peer = same_host_peer
         self._client_cert_digest = bytes.fromhex(client_cert_sha256) if client_cert_sha256 is not None else None
         self.dataset_scope = self._client_cert_digest is not None
-        self.capabilities = (DATASET_SUMMARY_CAPABILITY,) if self.dataset_scope else CAPABILITIES
+        self.capabilities = REMOTE_CAPABILITIES if self.dataset_scope else CAPABILITIES
         self.worker_instance = str(uuid4())
         self._running_since = time.monotonic()
         self._max_connections = max_connections

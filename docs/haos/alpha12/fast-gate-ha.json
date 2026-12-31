@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "scope": "ha",
+  "status": "PASS",
+  "checks": [
+    {
+      "id": "yaml",
+      "status": "PASS",
+      "required": true,
+      "detail": "4 YAML files parsed, with matching app translation keys"
+    },
+    {
+      "id": "home-assistant",
+      "status": "PASS",
+      "required": true,
+      "detail": "Native HA 2026.12.2 setup/unload, asset serving and administrator authorization. 15 passed, 15 deselected, 22 warnings in 5.55s"
+    }
+  ]
+}

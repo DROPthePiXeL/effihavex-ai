@@ -15,7 +15,9 @@ from homeassistant.util import dt as dt_util
 
 from .const import DOMAIN
 from .ehx_core.contracts import OperatingMode
-from .ehx_core.flexible_plan import StartComparison, _price_hour, compare_starts
+from .ehx_core.flexible_plan import (
+    StartComparison, _price_hour, compare_starts, compare_tariff_only_starts,
+)
 from .ehx_core.load_schedule import (
     _cost_text,
     _segments,
@@ -70,6 +72,113 @@ class TimelineRequest:
             "candidates": [], "valid_count": 0, "best_index": None, "savings": None,
             "profile_name": None, "currency": None, "as_of": None, "issued_at": None, "expires_at": None,
         }
+
+
+@dataclass(frozen=True, slots=True)
+class TariffCycleRequest:
+    """Flexible cycle description for tariff-only cost comparison (no PV/load needed)."""
+
+    name: str
+    hourly_kwh: tuple[str, ...]
+    horizon_hours: int = 24
+    earliest_offset_hours: int = 0
+    latest_end_offset_hours: int | None = None
+    reference_start_offset: int | None = None
+    power_limit_kw: str | None = None
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.name, str) or not 1 <= len(self.name.strip()) <= 80:
+            raise ValueError("cycle name must contain 1 to 80 characters")
+        if type(self.horizon_hours) is not int or not 1 <= self.horizon_hours <= 48:
+            raise ValueError("horizon_hours must be 1 to 48")
+        if not isinstance(self.hourly_kwh, tuple) or not 1 <= len(self.hourly_kwh) <= min(12, self.horizon_hours):
+            raise ValueError("cycle must contain 1 to 12 hourly energy entries within the horizon")
+        total = Decimal(0)
+        for entry in self.hourly_kwh:
+            if not isinstance(entry, str) or not re.fullmatch(r"[0-9]{1,5}(?:\.[0-9]{1,3})?", entry):
+                raise ValueError("hourly kWh entries must be non-negative decimals up to 3 places")
+            val = Decimal(entry)
+            if val > 10_000:
+                raise ValueError("hourly kWh exceeds 10000")
+            total += val
+        if total <= 0:
+            raise ValueError("total cycle energy must be positive")
+        latest = self.horizon_hours if self.latest_end_offset_hours is None else self.latest_end_offset_hours
+        if (type(self.earliest_offset_hours) is not int or type(latest) is not int
+                or not 0 <= self.earliest_offset_hours < latest <= self.horizon_hours
+                or latest - self.earliest_offset_hours < len(self.hourly_kwh)):
+            raise ValueError("invalid earliest start or deadline for cycle duration")
+        ref = self.earliest_offset_hours if self.reference_start_offset is None else self.reference_start_offset
+        if type(ref) is not int or not self.earliest_offset_hours <= ref <= latest - len(self.hourly_kwh):
+            raise ValueError("invalid reference start offset")
+        if self.power_limit_kw is not None:
+            if not isinstance(self.power_limit_kw, str) or not _POWER.fullmatch(self.power_limit_kw):
+                raise ValueError("invalid power_limit_kw")
+            if Decimal(self.power_limit_kw) <= 0:
+                raise ValueError("power_limit_kw must be positive")
+
+    @classmethod
+    def from_payload(cls, payload: dict) -> TariffCycleRequest:
+        name = str(payload.get("name") or "").strip()
+        horizon = payload.get("horizon_hours", 24)
+        earliest = payload.get("earliest_offset_hours", 0)
+        latest = payload.get("latest_end_offset_hours")
+        reference = payload.get("reference_start_offset")
+        power_limit = payload.get("power_limit_kw")
+        if power_limit == "":
+            power_limit = None
+        if "profile_kwh" in payload and payload["profile_kwh"] is not None:
+            raw_profile = payload["profile_kwh"]
+            if not isinstance(raw_profile, list):
+                raise ValueError("profile_kwh must be a list")
+            hourly = tuple(str(v).replace(",", ".").strip() for v in raw_profile)
+        else:
+            power_kw = str(payload.get("power_kw") or "").replace(",", ".").strip()
+            duration = payload.get("duration_hours")
+            if not _POWER.fullmatch(power_kw) or Decimal(power_kw) <= 0 or Decimal(power_kw) > 10_000:
+                raise ValueError("invalid power_kw")
+            if type(duration) is not int or not 1 <= duration <= 12:
+                raise ValueError("duration_hours must be 1 to 12")
+            hourly = tuple(power_kw for _ in range(duration))
+        return cls(
+            name=name,
+            hourly_kwh=hourly,
+            horizon_hours=horizon,
+            earliest_offset_hours=earliest,
+            latest_end_offset_hours=latest,
+            reference_start_offset=reference,
+            power_limit_kw=str(power_limit).replace(",", ".").strip() if power_limit is not None else None,
+        )
+
+    def unavailable(self, reason: str) -> dict:
+        return {
+            "schema_version": 1, "cycle_name": self.name, "duration_hours": len(self.hourly_kwh),
+            "horizon_hours": self.horizon_hours, "assumption": "grid_import_only",
+            "fixed_fee_excluded": True, "status": "unavailable", "reason": reason,
+            "candidates": [], "best_index": None, "reference_index": None, "valid_count": 0,
+            "cost_delta": None, "flat_tariff_tie": False, "benefit_status": "unavailable",
+            "excluded_reasons": {}, "profile_name": None, "currency": None,
+            "as_of": None, "expires_at": None, "tariff_revision": None, "tariff_published_at": None,
+        }
+
+
+def _compare_tariff_only(
+    catalog: TariffCatalog, saved_at: datetime, as_of: datetime, start: datetime,
+    request: TariffCycleRequest, timezone_name: str,
+) -> dict:
+    interval = TimeInterval(start, start + request.horizon_hours * _HOUR)
+    prices = compile_tariff_forecast(catalog, interval, published_at=saved_at, as_of=as_of)
+    return compare_tariff_only_starts(
+        prices=prices,
+        as_of=as_of,
+        cycle_name=request.name,
+        hourly_kwh=tuple(Decimal(v) for v in request.hourly_kwh),
+        earliest_offset_hours=request.earliest_offset_hours,
+        latest_end_offset_hours=request.latest_end_offset_hours,
+        reference_start_offset=request.reference_start_offset,
+        power_limit_kw=Decimal(request.power_limit_kw) if request.power_limit_kw is not None else None,
+        timezone_name=timezone_name,
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -366,3 +475,49 @@ class TimelineController:
             "forecast_revision": revision, "tariff_revision": catalog.revision,
             "tariff_published_at": saved_at.isoformat(), "snapshot_ids": ids,
         }
+
+    async def async_compare_tariff_cycle(self, request: TariffCycleRequest) -> dict:
+        """Compare cycle start hours on tariff cost alone (no PV/load sensors required)."""
+        if self._lock.locked():
+            raise ForecastUnavailable("another comparison is in progress")
+        async with self._lock:
+            runtime = self._runtime
+            advisory, tariffs = runtime.advisory, runtime.tariffs
+            if runtime.closed or advisory is None or tariffs is None:
+                raise ForecastUnavailable("the timeline is unavailable")
+            if advisory.stopped:
+                return request.unavailable("stopped")
+            if runtime.modes.mode not in (OperatingMode.MONITOR, OperatingMode.ADVISORY):
+                return request.unavailable("mode_unavailable")
+            catalog, saved_at = tariffs.planning_inputs
+            profile = catalog.active_profile
+            started = dt_util.utcnow()
+            if profile is None or saved_at is None or saved_at > started:
+                return request.unavailable("tariff_profile")
+            generation, stop_generation = runtime.modes.generation, advisory.stop_generation
+            start = started.replace(minute=0, second=0, microsecond=0) + _HOUR
+            tz_name = self._hass.config.time_zone
+
+            try:
+                result = await self._hass.async_add_executor_job(
+                    _compare_tariff_only, catalog, saved_at, started, start, request, tz_name,
+                )
+            except (OSError, ValueError, ArithmeticError) as error:
+                raise ForecastUnavailable("unable to evaluate the tariff cycle comparison") from error
+            current, published = tariffs.planning_inputs
+            if (runtime.closed or runtime.modes.generation != generation
+                    or advisory.stopped or advisory.stop_generation != stop_generation
+                    or current is not catalog or published != saved_at
+                    or dt_util.utcnow() >= start):
+                raise StaleForecastSettings("tariff inputs or validity changed during comparison")
+            return {
+                "schema_version": 1,
+                **result,
+                "reason": None if result["valid_count"] else "no_valid_start",
+                "as_of": started.isoformat(),
+                "expires_at": start.isoformat(),
+                "profile_name": profile.name,
+                "currency": profile.currency,
+                "tariff_revision": catalog.revision,
+                "tariff_published_at": saved_at.isoformat(),
+            }
