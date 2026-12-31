@@ -259,7 +259,7 @@ button { touch-action: manipulation; }
   .flow-detail .detail-source.expert-only { grid-row: auto; }
 }
 @media (max-width: 900px) {
-  .sidebar { position: static; height: auto; padding: 11px 12px; display: grid; grid-template-columns: 1fr auto; gap: 8px; }
+  .sidebar { width: 100%; position: static; height: auto; padding: 11px 12px; display: grid; grid-template-columns: 1fr auto; gap: 8px; }
   .sidebar-safety { margin: 0; justify-content: center; padding: 0; border: 0; text-align: end; gap: 2px; }
   .brand { margin: 0; }
   .brand h1 { font-size: 17px; }
@@ -301,9 +301,9 @@ button { touch-action: manipulation; }
 @media (max-width: 480px) {
   .sidebar-safety { font-size: 10px; }
   .nav { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 3px; }
-  .nav-btn { display: grid; justify-items: center; align-content: start; padding: 6px 1px; gap: 4px; font-size: 10px; line-height: 1.15; text-align: center; }
+  .nav-btn { min-width: 0; overflow-wrap: anywhere; display: grid; justify-items: center; align-content: start; padding: 6px 1px; gap: 4px; font-size: 10px; line-height: 1.15; text-align: center; }
   .nav-btn .desk-icon { width: 17px; height: 17px; }
-  .nav-btn[data-view=home] { grid-column: 4; }
+  .nav-btn[data-view=insights] { grid-column: 4; }
   .top-title { width: 100%; align-items: baseline; display: flex; flex-wrap: wrap; gap: 6px; }
   .desk-grid h3 { font-size: 15px; }
   .metric { padding: 10px; }
@@ -318,3 +318,6 @@ button { touch-action: manipulation; }
   .profile-axis { font-size: 9px; }
   .house-art svg { width: 98%; }
 }
+
+#tariff-summary:empty, #insight-summary:empty { display: none; }
+#view-overview #tariff-summary.comparison-ready { order: -1; }

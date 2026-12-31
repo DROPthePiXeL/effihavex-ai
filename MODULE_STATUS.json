@@ -1,15 +1,39 @@
 {
   "project": "EffiHavex AI",
   "standalone_haos_addon": {
-    "version": "0.3.0-mvp.1",
-    "phase": "standalone_L0_dashboard_home_planner_field_pending",
+    "version": "0.4.0-mvp.1",
+    "phase": "standalone_L0_tariffs_balance_outlook_advice_field_pending",
     "path": "effihavex_ai/",
     "sqlite_schema_version": 4,
-    "views": 7,
+    "views": 8,
     "physical_control_supported": false,
     "hardware_qualified": false,
     "production_ready": false,
     "packages": {
+      "ADDON-RATES": {
+        "status": "software_tested",
+        "evidence": [
+          "tests/test_haos_tariff_book.py with 745 autumn hours, 743 spring hours, entity loss, activation, credit, ties and gaps. Chrome PL 390/1440 px, 755.00 vs 599.50 PLN on synthetic October readings."
+        ]
+      },
+      "ADDON-BALANCE": {
+        "status": "software_tested",
+        "evidence": [
+          "tests/test_insights.py and tests/test_home_model.py::test_local_home_and_grid_survive_restart_and_reset_separately. Confirmation cleared on grid edit."
+        ]
+      },
+      "ADDON-OUTLOOK": {
+        "status": "software_tested",
+        "evidence": [
+          "tests/test_outlook.py (7 cases) and tests/test_haos_tariff_book.py. Synthetic current weather, forecast, rejected commands, DST and missing data."
+        ]
+      },
+      "ADDON-ADVICE": {
+        "status": "software_tested",
+        "evidence": [
+          "tests/test_insights.py (6 cases across balance and advice), offline Chrome navigation in Polish at 390/1440 px."
+        ]
+      },
       "ADDON-ENERGY": {
         "status": "software_tested",
         "evidence": [
@@ -52,7 +76,8 @@
         ]
       }
     },
-    "combined_checks": "11 targeted pytest cases passed for 0.3.0-mvp.1. Chrome smoke used synthetic responses. Full local regression deferred.",
+    "combined_checks": "22 focused pytest cases passed for 0.4.0-mvp.1. Node syntax and offline Chrome interaction checks at 390 and 1440 px passed. Live HAOS test pending.",
+    "previous_0_3_checks": "11 targeted pytest cases passed for 0.3.0-mvp.1. Chrome smoke used synthetic responses. Full local regression deferred.",
     "previous_p0_checks": "61 passed offline with vendor/ehx_core, sync_addon_core.py --check: 64 matching modules",
     "pending": ["Supervised HAOS trial", "N100 resource measurements alongside Frigate"],
     "guide": "effihavex_ai/DOCS.md"

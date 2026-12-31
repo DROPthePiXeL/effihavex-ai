@@ -8,6 +8,9 @@
   <link rel="stylesheet" href="./assets/style.css">
   <link rel="stylesheet" href="./assets/dashboard.css">
   <link rel="stylesheet" href="./assets/home.css">
+  <link rel="stylesheet" href="./assets/insights.css">
+  <link rel="stylesheet" href="./assets/outlook.css">
+  <link rel="stylesheet" href="./assets/rates.css">
 </head>
 <body>
   <div class="app-shell">
@@ -24,6 +27,7 @@
         <button type="button" class="nav-btn active" data-view="overview" id="nav-overview">Przegląd</button>
         <button type="button" class="nav-btn" data-view="costs" id="nav-costs">Koszty i taryfy</button>
         <button type="button" class="nav-btn" data-view="forecasts" id="nav-forecasts">Prognozy i trafność</button>
+        <button type="button" class="nav-btn" data-view="insights" id="nav-insights">Bilans i wskazówki</button>
         <div class="nav-section" data-label="desk.property"></div>
         <button type="button" class="nav-btn" data-view="home" id="nav-home">Mój dom</button>
         <button type="button" class="nav-btn" data-view="sources" id="nav-sources">Źródła i powiązania</button>
@@ -64,6 +68,12 @@
         <!-- VIEW 1: OVERVIEW -->
         <section class="view-panel" id="view-overview" data-view-panel="overview">
           <div id="energy-dashboard"></div>
+          <div id="tariff-summary"></div>
+          <div id="insight-summary"></div>
+        </section>
+
+        <section class="view-panel hidden" id="view-insights" data-view-panel="insights">
+          <div id="energy-insights"></div>
         </section>
 
         <section class="view-panel hidden" id="view-home" data-view-panel="home">
@@ -72,25 +82,9 @@
 
         <!-- VIEW 2: COSTS & TARIFFS -->
         <section class="view-panel hidden" id="view-costs" data-view-panel="costs">
+          <form id="tariff-form" class="card pilot-form"></form>
+          <div id="tariff-ranking"></div>
           <div id="shift-planner"></div>
-          <form id="tariff-form" class="card pilot-form">
-            <h3 data-label="pilot.prices"></h3>
-            <p class="muted" id="tariff-status"></p>
-            <div class="pilot-fields">
-              <label><span data-label="pilot.plan"></span>
-                <select id="tariff_plan"><option value="flat"></option><option>G11</option><option>G12</option><option>G12w</option></select>
-              </label>
-              <label><span data-label="pilot.currency"></span><input id="tariff_currency" type="text" required maxlength="3" pattern="[A-Za-z]{3}" autocomplete="off"></label>
-              <label><span data-label="pilot.rate"></span><input id="flat_import_rate" required type="text" inputmode="decimal"></label>
-              <label><span data-label="pilot.offpeak"></span><input id="off_peak_import_rate" type="text" inputmode="decimal"></label>
-              <label><span data-label="pilot.credit"></span><input id="flat_export_rate" type="text" inputmode="decimal"></label>
-              <label><span data-label="pilot.fee"></span><input id="monthly_fixed_charge" required type="text" inputmode="decimal"></label>
-            </div>
-            <div class="pilot-actions">
-              <button type="submit" class="btn-primary" data-label="pilot.save_tariff"></button>
-              <button type="button" class="btn-secondary" id="reset-tariff" data-label="pilot.unconfirm"></button>
-            </div>
-          </form>
           <article class="card">
             <h3 id="costs-plan-title">Aktywny plan taryfowy: —</h3>
             <p id="cost-explanation"></p>
@@ -183,6 +177,7 @@
 
         <!-- VIEW 3: FORECASTS & ACCURACY -->
         <section class="view-panel hidden" id="view-forecasts" data-view-panel="forecasts">
+          <div id="energy-outlook"></div>
           <div class="forecast-metrics grid-kpi">
           <article class="card kpi-accent">
               <div class="kpi-label" id="yesterday-title">Wczoraj (odczyt licznika)</div>

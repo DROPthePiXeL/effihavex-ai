@@ -1,4 +1,4 @@
-# EffiHavex AI — Konfiguracja Add-ona HAOS (`0.3.0-mvp.1`)
+# EffiHavex AI — Konfiguracja Add-ona HAOS (`0.4.0-mvp.1`)
 
 ## Pierwsze uruchomienie
 
@@ -8,7 +8,25 @@
 4. W **Mój dom** nadaj nazwę, dodaj pokoje i przypisz liczniki. Najpierw dodaj przypisanie, potem przejdź do podsumowania i zapisz profil. Możesz powiązać do 64 pomiarów i 32 pokoje. Wyczyszczenie profilu zachowuje taryfę oraz wybór licznika sieciowego.
 5. Otwórz **Przegląd** i wybierz okres oraz przepływ. Sprawdź czas ostatniego pomiaru, pokrycie i wykres. Jeśli po restarcie lub błędzie widzisz historyczne dane, użyj „Odśwież”. Zmiana licznika, profilu lub cen unieważnia zależne wyniki.
 
-### Co sprawdzić w wersji 0.3.0-mvp.1
+## Ceny i porównanie taryf
+
+1. W **Kosztach i taryfach** wybierz profil i walutę. Profil stały i G11 mają jedną cenę poboru. G12 i G12w mają dwie stawki. Model stosuje niższą strefę od 22.00 do 6.00 oraz od 13.00 do 15.00, a w G12w także przez weekendy i polskie święta. Porównaj te godziny z umową. Harmonogramu nie można jeszcze zmienić.
+2. Przy każdej stawce wybierz **Ręcznie** lub **Encja HA**. Można mieszać oba źródła. Przy liczniku eksportu pojawi się osobna cena oddawanej energii. Wpisz opłatę stałą za miesiąc. Dla porównywalności uwzględnij te same składniki ceny w każdym profilu.
+3. Dla encji użyj liczby z jednostką zgodną z wybraną walutą, np. `PLN/kWh`, `zł/kWh`, `gr/kWh` lub `PLN/MWh`. Opłata może pochodzić np. z `input_number` w PLN lub czujnika w `PLN/mies.`. Uwzględniamy `sensor`, `number` i `input_number`. Brak odczytu, błędna jednostka lub odczyt czujnika sprzed co najmniej 24 h blokuje daną wycenę. Dla stałych wartości w pomocnikach czas ostatniej zmiany nie wyznacza ważności.
+4. Pierwszy zapisany profil zostaje aktywny. Zapisz drugi i kolejne w tej samej walucie. Pozostaw zmianę aktywnego profilu odznaczoną, aby dodać wariant tylko do porównania. Aktywny profil obsługuje rachunek, kalkulator i wskazówki. Zmiana dotyczy tylko dodatku.
+5. Otwórz **Porównanie taryf**. Dodatek stosuje dzisiejsze ceny poszczególnych stref do godzin poprzedniego pełnego miesiąca. Do kosztu poboru dodaje opłatę stałą i jeden raz odejmuje wycenę zmierzonego eksportu. Każdy profil korzysta z tych samych pomiarów. Przy lukach lub niepełnej konfiguracji program nie wskazuje zwycięzcy. Profil niezapisany nie uczestniczy w rankingu. To symulacja bez historii cen dynamicznych.
+
+Dodatek przelicza porównanie przy odświeżeniu i po zmianie miesiąca pokazuje kolejny okres. Informacja pojawia się w Przeglądzie. W archiwum zobaczysz do 12 wcześniejszych miesięcy z pierwszym kompletnym porównaniem zapisanym w danym miesiącu. Późniejsze zmiany stawek i profili zmieniają bieżącą symulację. Zamrożony raport zachowuje pierwotny zestaw profili.
+
+## Bilans, pogoda i wskazówki
+
+- W **Mój dom → Podsumowanie** potwierdź zakres pomiarów tylko wtedy, gdy obejmują całą instalację po stronie AC. Pomiar domu powinien wyłączać ładowanie magazynu. Po zmianie licznika sprawdź to ponownie.
+- **Bilans i wskazówki** sprawdza każdą godzinę poprzedniej doby. Porównuje import, produkcję PV i rozładowanie z eksportem, zużyciem domu i ładowaniem. Wymaga liczników obu kierunków sieci, osobnego licznika domu oraz odpowiednich pomiarów urządzeń występujących w instalacji. Przy magazynie pokazuje zakres bezpośredniej autokonsumpcji, jeśli źródła energii nie można rozstrzygnąć.
+- Odchylenia z ostatnich 24 godzin są liczone względem mediany tej samej godziny i dnia tygodnia z maksymalnie siedmiu tygodni. Potrzebne są co najmniej trzy pomiary porównawcze. Wskazówki dotyczą sprawdzenia nietypowych godzin i możliwej zmiany pory poboru. Nie wysyłają poleceń do urządzeń.
+- W **Prognozach i trafności** wybierz encję `weather.*`. Dodatek wyświetli pogodę i dostępną prognozę godzinową lub dzienną z HA. Pogoda pomaga interpretować wyniki. Prognozy PV i zapotrzebowania opierają się na historii osobnych liczników z ostatnich 28 dni. Uzupełnienia nocne są oznaczane. Bez kompletu godzin nie powstaje suma dobowa.
+- W trybie HA dodatek odczytuje listę stanów do wyszukania cen i pogody. Nie utrwala pełnej listy. Po wyborze źródła pogody pobiera pierwszą prognozę przez [interfejs WebSocket HA](https://github.com/home-assistant/core/blob/dev/homeassistant/components/weather/websocket_api.py) i zamyka połączenie.
+
+### Co sprawdzić w wersji 0.4.0-mvp.1
 
 - Porównaj „Wczoraj” z tym samym licznikiem i dobą w Energii HA. „7 dni” oznacza siedem poprzednich pełnych dni. „Dzisiaj” i „Ten miesiąc” kończą się na ostatniej zamkniętej godzinie. Pomiar w kWh dotyczy okresu. Kreskowane słupki wskazują luki. Niekompletna suma pozostaje pusta.
 - Wybierz godzinę na wykresie, aby sprawdzić wartość i dostępne ceny. Koszt zmienny dotyczy poboru z sieci i uwzględnia wyceniony eksport, jeśli został wybrany. Opłata stała wchodzi do szacunku całego miesiąca.

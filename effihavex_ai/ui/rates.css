@@ -1,0 +1,139 @@
+/* Flexible columns also fit a narrow desktop Ingress frame. */
+#tariff-form, .rates-panel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.rates-line, .rates-meta, .rates-confirm, .rates-activate {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.rates-line h3 { margin: 0 auto 0 0; font-size: 16px; }
+.rates-badge, .rates-meta span {
+  display: inline-flex;
+  align-items: center;
+  font-weight: 600;
+  border-radius: 6px;
+  font-size: 12px;
+  padding: 4px 8px;
+  background: var(--ehx-info-surface);
+  color: var(--ehx-accent-primary);
+}
+.rates-best { background: var(--ehx-success-surface); color: var(--ehx-status-success); }
+.rates-meta span { color: var(--ehx-text-secondary); background: var(--plate); }
+.rates-note, .rates-warning {
+  color: var(--ehx-text-secondary);
+  font-size: 13px;
+  line-height: 1.5;
+  margin: 0;
+}
+.rates-warning { color: var(--ehx-status-warning); }
+.rates-result {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 16px;
+  align-items: start;
+  border-top: 1px solid var(--ehx-border);
+  padding-top: 14px;
+}
+.rates-info, .rates-value, .rates-label { display: grid; min-width: 0; gap: 6px; }
+.rates-value { justify-items: end; color: var(--ehx-accent-primary); }
+.rates-value strong { font-size: 18px; }
+.rates-track, .rates-track span {
+  display: block;
+  border-radius: 4px;
+  height: 7px;
+  background: var(--ehx-border);
+}
+.rates-track span { background: var(--flow-indigo); }
+.rates-track .rates-low { background: var(--flow-teal); }
+.rates-link {
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  padding: 6px;
+  color: var(--ehx-accent-primary);
+  background: none;
+  border: none;
+  cursor: pointer;
+  text-underline-offset: 3px;
+}
+.rates-link:hover, .rates-history summary:hover { text-decoration: underline; }
+.rates-teaser { gap: 8px; }
+.rates-teaser button { justify-self: start; }
+.rates-history summary {
+  color: var(--ehx-accent-primary);
+  cursor: pointer;
+  font-weight: 600;
+  padding: 12px 0;
+  border-top: 1px solid var(--ehx-border);
+}
+.rates-history .rates-result { margin-top: 10px; }
+.rates-top, .rates-grid, .rates-pair {
+  display: grid;
+  align-items: start;
+  gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr));
+}
+.rates-top { grid-template-columns: minmax(0, 2fr) minmax(90px, 1fr); }
+.rates-pair { grid-template-columns: minmax(104px, 36%) minmax(0, 1fr); gap: 8px; }
+.rates-label, .rates-field legend { font-weight: 600; font-size: 13px; }
+.rates-field {
+  min-width: 0;
+  margin: 0;
+  border: 1px solid var(--ehx-border);
+  border-radius: 10px;
+  background: var(--plate);
+  padding: 10px 12px 12px;
+}
+.rates-field legend { padding: 0 4px; }
+.rates-field p:not(:empty) { margin-top: 8px; }
+#tariff-form input:not([type="checkbox"]), #tariff-form select {
+  font: inherit;
+  font-weight: 400;
+  font-size: 16px;
+  min-height: 44px;
+  border: 1px solid var(--ehx-border);
+  border-radius: 7px;
+  color: var(--ehx-text-primary);
+  background: var(--ehx-card-background);
+  min-width: 0;
+  width: 100%;
+  padding: 8px;
+  text-overflow: ellipsis;
+}
+#tariff-form input[readonly] { color: var(--ehx-text-secondary); background: var(--plate); }
+.rates-activate { cursor: pointer; min-height: 44px; }
+.rates-activate input { width: 20px; height: 20px; accent-color: var(--ehx-accent-primary); }
+.rates-panel button, #tariff-form button { min-height: 44px; }
+#tariff-form button:disabled { opacity: .6; cursor: default; }
+.rates-confirm, .rates-feedback { border-radius: 8px; padding: 10px; }
+.rates-confirm { background: var(--ehx-warning-surface); }
+.rates-feedback { color: var(--ehx-status-critical); background: var(--ehx-critical-surface); }
+.rates-feedback.rates-success { color: var(--ehx-status-success); background: var(--ehx-success-surface); }
+.rates-confirm:empty, .rates-feedback:empty { display: none; }
+@media (max-width: 590px) {
+  .rates-result { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+  .rates-value { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; }
+  .rates-field { padding-inline: 8px; }
+  .rates-top, .rates-grid { gap: 8px; }
+  .rates-activate { flex-wrap: nowrap; }
+  .rates-activate input { flex: none; }
+}
+
+@media (min-width: 760px) {
+  .rates-panel.rates-teaser {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    column-gap: 16px;
+  }
+  .rates-teaser > .rates-line { justify-content: flex-start; }
+  .rates-teaser > .rates-line h3 { margin-right: 0; }
+  .rates-teaser > button { grid-column: 2; grid-row: 1 / span 3; }
+  .rates-teaser > strong { color: var(--flow-ink); }
+}

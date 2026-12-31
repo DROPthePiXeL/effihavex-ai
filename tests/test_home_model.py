@@ -57,7 +57,7 @@ def test_local_home_and_grid_survive_restart_and_reset_separately(tmp_path):
     settings = state.update_settings({"meters": meters, "revision": 0})
     assert state.latest is None
     state.refresh()
-    model = {"name": "Dom", "rooms": ["Garaż"], "bindings": [
+    model = {"name": "Dom", "rooms": ["Garaż"], "ac_boundary_confirmed": True, "bindings": [
         {"entity_id": "sensor.ev", "name": "Auto", "kind": "ev", "room": "Garaż", "role": "device"},
         {"entity_id": "sensor.direct", "name": "Dom", "role": "home_load"},
         {"entity_id": "sensor.solar", "name": "PV", "role": "pv"},
@@ -75,6 +75,11 @@ def test_local_home_and_grid_survive_restart_and_reset_separately(tmp_path):
     assert state.latest["primary_sources"]["import"] == "sensor.grid"
     home_node = next(n for n in state.latest["topology"]["nodes"] if n["id"] == "home")
     assert [s["entity_id"] for s in home_node["entities"]] == ["sensor.direct"]
+    assert state.latest["home"]["ac_boundary_confirmed"]
+    changed = state.update_settings({"meters": None, "revision": saved["revision"]})
+    assert changed["home"]["ac_boundary_confirmed"] is False
+    state.refresh()
+    saved = state.update_settings({"meters": meters, "revision": changed["revision"]})
     result = state.update_settings({"home": None, "revision": saved["revision"]})
     assert result["home"] is None and result["meters"] == meters
 

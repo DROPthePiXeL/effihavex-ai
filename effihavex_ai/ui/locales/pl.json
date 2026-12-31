@@ -3,6 +3,7 @@
   "pilot.unchecked": "Do sprawdzenia po wyborze",
   "role.home_load": "zużycie domu",
   "sources.prov_registry": "Rejestr HA",
+  "nav.insights": "Bilans i wskazówki",
   "nav.home": "Mój dom",
   "desk.display_help": "Tryb ekspercki odsłania topologię, diagnostykę i historię trafności. Wygląd zapisujemy w tej przeglądarce.",
   "desk.display": "Wygląd i szczegóły",
@@ -251,6 +252,7 @@
   "settings.opt_log_level": "Poziom logów",
 
   "pilot.meters": "Wybór licznika sieciowego",
+  "pilot.check_price": "Sprawdź cenę w aktywnej taryfie. Brakuje aktualnej stawki lub ceny eksportu.",
   "pilot.boundary": "Prognoza dotyczy poboru z sieci. Zużycie całego domu wymaga oddzielnego licznika w sekcji „Mój dom”.",
   "pilot.import": "Pobór z sieci",
   "pilot.export": "Oddawanie do sieci (opcjonalne)",

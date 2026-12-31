@@ -37,6 +37,7 @@ ALLOWED_REST_PATTERNS = (
 # authentication) is constructed exclusively by the adapter.
 _WS_FIELDS = {
     "energy/get_prefs": frozenset(),
+    "weather/subscribe_forecast": frozenset({"entity_id", "forecast_type"}),
     "config/entity_registry/list": frozenset(),
     "config/label_registry/list": frozenset(),
     "recorder/get_statistics_metadata": frozenset({"statistic_ids"}),
@@ -105,6 +106,11 @@ def _final_ws_request(index: int, command: tuple[str, dict[str, Any]]) -> dict[s
             fields[field] = values
         elif type(value) is not str or not value:
             raise ReadOnlyViolationError("Invalid L0 parameter")
+    if name == "weather/subscribe_forecast" and (
+        not re.fullmatch(r"weather\.[a-z0-9_]+", fields["entity_id"]) or
+        fields["forecast_type"] not in ("hourly", "daily")
+    ):
+        raise ReadOnlyViolationError("Unsupported L0 weather request")
     if name == "recorder/statistics_during_period" and (
         fields["period"] != "hour" or not set(fields["types"]) <= {"sum", "state", "mean"}
     ):
@@ -340,8 +346,25 @@ class SupervisorHaClient:
                 if not reply.get("success", False):
                     err = reply.get("error") or {}
                     raise SupervisorApiError(f"WS command {payload['type']} failed: {err.get('message', err)}")
-                results.append(reply.get("result"))
+                if payload["type"] == "weather/subscribe_forecast":
+                    # Consume only the initial forecast. Closing this socket ends the subscription.
+                    event = ws.recv_json()
+                    body = event.get("event") or {}
+                    if (event.get("type") != "event" or event.get("id") != payload["id"] or
+                            not isinstance(body, dict) or body.get("type") != payload["forecast_type"]):
+                        raise SupervisorApiError("Unexpected weather event")
+                    results.append(body.get("forecast"))
+                else:
+                    results.append(reply.get("result"))
             return results
+
+    def get_context_states(self) -> list[dict[str, Any]]:
+        rows = self.rest_get("/states")
+        return rows if isinstance(rows, list) else []
+
+    def get_weather_forecast(self, entity_id: str, forecast_type: str) -> list[dict]:
+        rows = self.ws_call("weather/subscribe_forecast", entity_id=entity_id, forecast_type=forecast_type)
+        return [r for r in rows[:240] if isinstance(r, dict)] if isinstance(rows, list) else []
 
     def get_config(self) -> dict[str, Any]:
         data = self.rest_get("/config")

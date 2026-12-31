@@ -275,6 +275,10 @@ class MvpStore:
                 pass
         return round(total_bytes / 1024.0, 1)
 
+    def tariff_history(self, mode: str, month: str) -> list[dict]:
+        history = json.loads(self.get_setting(f"{mode}:monthly_reports") or "[]")
+        return [r for r in history if r["month"] < month][:12]
+
     def save_run(self, summary: dict[str, Any]) -> int:
         generated_at = str(summary.get("generated_at") or datetime.now(UTC).isoformat())
         mode = summary.get("mode", "supervisor")
@@ -316,6 +320,18 @@ class MvpStore:
                 ),
             )
             run_id = int(cur.lastrowid)
+
+            # Freeze only the first complete, comparable simulation each month.
+            # Later changes in prices must not rewrite earlier reports.
+            report = summary.get("tariff_comparison") or {}
+            if report.get("saving") is not None:
+                key = f"{mode}:monthly_reports"
+                record = conn.execute("SELECT value FROM app_settings WHERE key=?", (key,)).fetchone()
+                history = json.loads(record[0]) if record else []
+                if not any(r["month"] == report["month"] for r in history):
+                    history.append({**report, "generated_at": generated_at, "import_entity": primary_import})
+                    history.sort(key=lambda r: r["month"], reverse=True)
+                    self._write_settings(conn, {key: json.dumps(history[:13])})
 
             if revision is not None and (summary.get("yesterday_observer_check") or {}).get("value_kwh") is not None:
                 conn.execute(

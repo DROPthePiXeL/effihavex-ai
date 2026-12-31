@@ -30,7 +30,8 @@ def eligible(candidate: dict, role: str) -> bool:
 
 def validate_home(value: dict, latest: dict | None) -> dict:
     """Keep only user labels, room membership and explicit measurement roles."""
-    if set(value) != {"name", "rooms", "bindings"}:
+    confirmed = value.get("ac_boundary_confirmed", False)
+    if type(confirmed) is not bool or set(value) - {"ac_boundary_confirmed"} != {"name", "rooms", "bindings"}:
         raise ValueError("Invalid model")
     if not isinstance(value["rooms"], list) or len(value["rooms"]) > 32:
         raise ValueError("Invalid rooms")
@@ -61,7 +62,8 @@ def validate_home(value: dict, latest: dict | None) -> dict:
         if kind not in _KINDS or (role != "device" and kind != "other") or (room and room not in rooms):
             raise ValueError("Invalid type or room")
         bindings.append({"role": role, "entity_id": eid, "name": name, "kind": kind, "room": room})
-    return {"name": _label(value["name"], 80), "rooms": rooms, "bindings": bindings}
+    return {"name": _label(value["name"], 80), "rooms": rooms, "bindings": bindings,
+            "ac_boundary_confirmed": confirmed}
 
 
 def discover_home(

@@ -1,4 +1,4 @@
-> **Samodzielny dodatek HAOS z panelem Ingress** ma [osobną instrukcję](effihavex_ai/DOCS.md). Jeśli używasz już wersji 0.2.0-mvp.2, wybierz aktualizację dodatku do 0.3.0-mvp.1. Poniższe kroki i plik ZIP dotyczą archiwalnej integracji alpha.10.
+> **Samodzielny dodatek HAOS z panelem Ingress** ma [osobną instrukcję](effihavex_ai/DOCS.md). Jeśli używasz już poprzedniej wersji, wybierz aktualizację dodatku do 0.4.0-mvp.1. Poniższe kroki i plik ZIP dotyczą archiwalnej integracji alpha.10.
 
 # EffiHavex AI 0.11.0-alpha.10 · pierwsza próba HAOS
 

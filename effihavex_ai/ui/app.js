@@ -14,10 +14,13 @@ import {
 
 import { renderDashboard, renderShell } from "./dashboard.js";
 import { renderHome } from "./home.js";
+import { renderRates } from "./rates.js";
+import { renderOutlook } from "./outlook.js";
+import { renderInsights } from "./insights.js";
 import { renderPlanner } from "./planner.js";
 
 const $ = (id) => document.getElementById(id);
-const VIEWS = ["overview", "home", "costs", "forecasts", "sources", "autonomy", "settings"];
+const VIEWS = ["overview", "home", "insights", "costs", "forecasts", "sources", "autonomy", "settings"];
 
 let _activeView = "overview";
 let _latestSummary = null;
@@ -957,6 +960,9 @@ function renderAll() {
   const panel = { data, prefs: _latestSettings || {}, lang: getLang(), go: setActiveView };
   renderDashboard({ ...panel, refresh: () => recalculate(), reason: t("pilot." + pilotReason(data)) });
   renderHome({ ...panel, save: home => recalculate({ home }) });
+  renderRates({ ...panel, save: tariff => recalculate({ tariff }) });
+  renderOutlook({ ...panel, save: weather_entity => recalculate({ weather_entity }) });
+  renderInsights(panel);
   renderPlanner(panel);
 
   const rb = data.resource_budget || {};
@@ -1040,22 +1046,13 @@ for (const lang of ["pl", "en"]) {
   $(`settings-lang-${lang}`).addEventListener("click", () => switchLanguage(lang));
 }
 
-const rateFields = ["flat_import_rate", "off_peak_import_rate", "flat_export_rate", "monthly_fixed_charge"];
-
-function updateRateFields() {
-  const zoned = ["G12", "G12w"].includes($("tariff_plan").value);
-  $("off_peak_import_rate").required = zoned;
-  $("off_peak_import_rate").closest("label").classList.toggle("hidden", !zoned);
-  const usesExport = Boolean(_latestSummary?.primary_sources?.export);
-  $("flat_export_rate").required = usesExport;
-  $("flat_export_rate").closest("label").classList.toggle("hidden", !usesExport);
-  $("costs-plan-desc").textContent = t("costs.plan_desc_" + $("tariff_plan").value);
-}
-
 function pilotReason(data) {
   const selection = data.selection_issues || {};
   const state = data.availability?.state;
   if (state === "stale") return "stale";
+  const comparison = data.tariff_comparison;
+  const prices = comparison?.rows?.find(row => row.plan === comparison.active);
+  if (prices?.issue === "entity_unavailable" || prices?.issue === "missing_export_rate") return "check_price";
   if (selection.import || selection.export) return selection.import || selection.export;
   if (state !== "fresh") return state || "unavailable";
   if (data.tomorrow_forecast?.total_p50_kwh == null) return "insufficient_history";
@@ -1076,7 +1073,7 @@ function renderPilot(data) {
   });
   $("pilot-reason").textContent = t("pilot." + reason);
   const next = reason === "stale" ? "refresh" :
-    reason === "estimated" || reason === "tariff_unconfirmed" ? "costs" :
+    ["estimated", "tariff_unconfirmed", "check_price"].includes(reason) ? "costs" :
     reason === "insufficient_history" ? "forecasts" : "meters";
   $("pilot-next").dataset.next = next;
   $("pilot-next").textContent = next === "refresh" ? t("app.refresh") :
@@ -1111,15 +1108,7 @@ function renderPilot(data) {
   }
   $("meters-form").querySelector("button[type=submit]").disabled = !$("grid-import").querySelector("option:not(:disabled):not([value=''])");
   $("reset-meters").disabled = !prefs.meters;
-  const tariff = prefs.tariff || prefs.addon_config || {};
-  $("tariff_plan").options[0].textContent = t("pilot.constant");
-  $("tariff_plan").value = tariff.tariff_plan || "flat";
-  $("tariff_currency").value = tariff.tariff_currency || data.currency_hint || "";
-  for (const key of rateFields) $(key).value = tariff[key] ?? "";
-  $("reset-tariff").disabled = !prefs.tariff;
   const b = data.monthly_bill || {};
-  $("tariff-status").textContent = t(b.confirmed ? "pilot.selected" : "pilot.tariff_unconfirmed");
-  updateRateFields();
   const explanation = [t("pilot." + (b.status === "estimated" ? "estimated" : reason))];
   if (b.closed_hours != null) {
     explanation.push(t("pilot.coverage", { hours: b.closed_hours, missing: b.past_gap_hours, out: b.export_gap_hours }));
@@ -1169,7 +1158,7 @@ async function recalculate(edit = null) {
       _latestSettings = await result.json();
       saved = true;
       _latestHistory = [];
-      _latestSummary = { is_demo: _latestSummary?.is_demo, availability: { state: "unavailable" } };
+      _latestSummary = { mode: _latestSummary?.mode, is_demo: _latestSummary?.is_demo, availability: { state: "unavailable" } };
       renderAll();
     }
     const response = await fetch("./api/mvp/refresh", { method: "POST" });
@@ -1190,6 +1179,7 @@ async function recalculate(edit = null) {
     const age = rows => rows?.map(row => row.state === "fresh" ? { ...row, state: "stale" } : row);
     _latestSummary = {
       ...old,
+      insights: null, outlook: null, price_entities: [], tariff_comparison: null,
       sources: age(old.sources),
       home_candidates: age(old.home_candidates),
       home: old.home && { ...old.home, bindings: age(old.home.bindings) },
@@ -1212,23 +1202,38 @@ $("pilot-next").addEventListener("click", () => {
   else if (next === "meters") $("grid-import").focus();
   else setActiveView(next);
 });
-$("tariff_plan").addEventListener("change", updateRateFields);
 $("meters-form").addEventListener("submit", event => {
   event.preventDefault();
   recalculate({ meters: { import: $("grid-import").value, export: $("grid-export").value || null } });
 });
-$("tariff-form").addEventListener("submit", event => {
-  event.preventDefault();
-  const tariff = { tariff_currency: $("tariff_currency").value.trim().toUpperCase(), tariff_plan: $("tariff_plan").value };
-  for (const key of rateFields) {
-    tariff[key] = $(key).required ? $(key).value.trim().replace(",", ".") : null;
-  }
-  recalculate({ tariff });
-});
-for (const key of ["meters", "tariff"]) {
-  $("reset-" + key).addEventListener("click", () => recalculate({ [key]: null }));
-}
+$("reset-meters").addEventListener("click", () => recalculate({ meters: null }));
 
 $("refresh-btn").addEventListener("click", () => recalculate());
 
+// The scheduler already reads HA. Refresh an open overview from that local snapshot
+// without running new meter queries or replacing an editor that is in use.
+let checkingSnapshot = false;
+async function syncOverview() {
+  if (busy || checkingSnapshot || document.hidden || _activeView !== "overview" || !_latestSummary) return;
+  const current = _latestSummary;
+  checkingSnapshot = true;
+  try {
+    const response = await fetch("./api/mvp/summary", { cache: "no-store" });
+    if (!response.ok) return;
+    const next = await response.json();
+    if (busy || _activeView !== "overview" || _latestSummary !== current ||
+        next.settings_revision !== _latestSettings?.revision ||
+        (next.run_id === current.run_id && next.availability?.state === current.availability?.state)) return;
+    _latestSummary = next;
+    _latestHistory = next.accuracy_history || [];
+    renderAll();
+  } catch {
+    // Keep the dated readings and let the resident retry explicitly.
+    if (_latestSummary === current && !busy) feedback("offline", false);
+  } finally {
+    checkingSnapshot = false;
+  }
+}
+document.addEventListener("visibilitychange", syncOverview);
+window.setInterval(syncOverview, 300000);
 loadInitial();

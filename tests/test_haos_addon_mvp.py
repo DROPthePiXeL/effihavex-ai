@@ -455,7 +455,8 @@ def test_ingress_http_server_smoke(tmp_path: Path):
     assert "http://" not in html_body and "https://" not in html_body
 
     # Every module imported by the Ingress shell must be on the asset allowlist.
-    for asset in ("/assets/dashboard.js", "/assets/home.js", "/assets/planner.js",
+    for asset in ("/assets/rates.js", "/assets/rates.css", "/assets/outlook.js", "/assets/outlook.css",
+                  "/assets/insights.js", "/assets/insights.css", "/assets/dashboard.js", "/assets/home.js", "/assets/planner.js",
                   "/assets/dashboard.css", "/assets/home.css", "/assets/i18n.js", "/assets/locales/pl.json", "/assets/locales/en.json"):
         assert urlopen(f"{base}{asset}", timeout=5).status == 200
 
@@ -497,7 +498,7 @@ def test_ingress_http_server_smoke(tmp_path: Path):
 
     summary = json.loads(urlopen(f"{base}/api/mvp/summary", timeout=5).read().decode("utf-8"))
     assert summary["tomorrow_forecast"]["total_p50_kwh"] > 0
-    assert summary["addon_version"] == settings_init["addon_version"] == "0.3.0-mvp.1"
+    assert summary["addon_version"] == settings_init["addon_version"] == "0.4.0-mvp.1"
     assert set(summary["energy"]["periods"]) == {"hour", "today", "yesterday", "week", "month"}
     assert summary["energy"]["sources"]["import"] == summary["primary_sources"]["import"]
     assert summary["home_candidates"] and not summary["home"]["configured"]
@@ -650,7 +651,7 @@ def test_vendor_sync_dockerfile_workflow_and_ui_polish():
 
     # Verify config.yaml version bump and that all required schema keys have non-null defaults in options.
     cfg_lines = (ADDON_DIR / "config.yaml").read_text(encoding="utf-8").splitlines()
-    assert any(line.strip() == 'version: "0.3.0-mvp.1"' for line in cfg_lines)
+    assert any(line.strip() == 'version: "0.4.0-mvp.1"' for line in cfg_lines)
 
     def _parse_section(section_name: str) -> dict[str, str]:
         result: dict[str, str] = {}
@@ -710,7 +711,7 @@ def test_vendor_sync_dockerfile_workflow_and_ui_polish():
     assert "Bias (%)" in html_txt
     assert "bill-bias-warning" in html_txt
     assert "observer_series" not in html_txt
-    for view_id in ("overview", "home", "costs", "forecasts", "sources", "autonomy", "settings"):
+    for view_id in ("overview", "home", "insights", "costs", "forecasts", "sources", "autonomy", "settings"):
         assert f'id="view-{view_id}"' in html_txt
     assert "WAPE 24 h" in js_txt
     assert "niceAxisStep" in js_txt

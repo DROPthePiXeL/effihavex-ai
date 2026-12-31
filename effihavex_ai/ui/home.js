@@ -80,8 +80,13 @@ export function renderHome(context) {
   const prefs = context.prefs || {};
   const mode = data.mode || prefs.mode || (data.is_demo ? "demo" : "supervisor");
   const stored = prefs.home ?? null;
+  if (session?.recheck && data.home?.ac_boundary_confirmed) session = null;
   if (!session || session.mode !== mode || session.original !== JSON.stringify(stored)) {
     session = freshSession(mode, stored);
+  }
+  if (stored?.ac_boundary_confirmed && data.home?.ac_boundary_confirmed === false && !session.recheck) {
+    session.draft.ac_boundary_confirmed = false;
+    session.recheck = true;
   }
   const s = session;
   const home = s.draft;
@@ -115,7 +120,7 @@ export function renderHome(context) {
   const remove = t("Usuń", "Remove");
   const cancel = t("Anuluj", "Cancel");
   const edit = t("Edytuj", "Edit");
-  const isDirty = () => s.original !== JSON.stringify(home);
+  const isDirty = () => s.recheck || s.original !== JSON.stringify(home);
 
   function draw(focus) {
     renderHome(context);
@@ -212,6 +217,7 @@ export function renderHome(context) {
     }
     if (s.index >= 0) home.bindings[s.index] = b;
     else home.bindings.push(b);
+    home.ac_boundary_confirmed = false;
     s.edit = null;
     s.index = -1;
     return true;
@@ -234,7 +240,7 @@ export function renderHome(context) {
           s.edit = { ...b }; s.index = i; draw("entity");
         }, "hm-text");
         const drop = button("remove-binding-" + i, remove, () => {
-          home.bindings.splice(i, 1); draw("entity");
+          home.bindings.splice(i, 1); home.ac_boundary_confirmed = false; draw("entity");
         }, "hm-text");
         for (const action of [change, drop]) {
           action.disabled = !!s.edit;
@@ -323,6 +329,21 @@ export function renderHome(context) {
       hint(t("Pokoje", "Rooms") + " · " + (home.rooms.join(", ") || t("Bez podziału", "Not grouped"))),
       title("link", t("Przypisane pomiary", "Linked readings") + " · " + home.bindings.length));
     bindingRows(panel, false);
+    const confirmation = el("input", "");
+    confirmation.type = "checkbox";
+    confirmation.id = "home-ac-confirmed";
+    confirmation.checked = home.ac_boundary_confirmed === true;
+    confirmation.onchange = () => {
+      home.ac_boundary_confirmed = confirmation.checked;
+      draw("ac-confirmed");
+    };
+    panel.append(el("label", "hm-boundary", confirmation, el("span", "", t(
+      "Potwierdzam, że liczniki obejmują całą instalację po stronie AC, w tym wszystkie źródła i magazyny. Pomiar domu nie obejmuje ładowania magazynu.",
+      "The meters cover the whole AC installation, including all sources and storage. Home consumption excludes storage charging."))));
+    if (stored?.ac_boundary_confirmed && data.home?.ac_boundary_confirmed === false) {
+      panel.append(hint(t("Zmieniły się liczniki. Sprawdź powiązania i potwierdź bilans ponownie.",
+        "The meters have changed. Check the assignments and confirm the boundary again.")));
+    }
     if (!home.bindings.some(b => b.role === "home_load")) panel.append(hint(t(
       "Pobór z sieci nie określa zużycia całego domu. Aby je zobaczyć, przypisz oddzielny licznik zużycia.",
       "Grid import alone cannot establish whole-home consumption. Link a separate consumption meter to see it.")));

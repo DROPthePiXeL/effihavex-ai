@@ -3,6 +3,7 @@
   "pilot.unchecked": "Check after selection",
   "role.home_load": "home consumption",
   "sources.prov_registry": "HA registry",
+  "nav.insights": "Balance and insights",
   "nav.home": "My home",
   "desk.display_help": "Expert mode shows topology, diagnostics and accuracy trends. Display preferences are local to this browser.",
   "desk.display": "Appearance and detail",
@@ -251,6 +252,7 @@
   "settings.opt_log_level": "Log level",
 
   "pilot.meters": "Grid meter selection",
+  "pilot.check_price": "Check the active tariff. A current price or export rate is missing.",
   "pilot.boundary": "Forecasts cover grid imports. Whole-home consumption requires a separate meter in My home.",
   "pilot.import": "Grid import",
   "pilot.export": "Grid export (optional)",

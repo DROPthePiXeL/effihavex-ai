@@ -48,7 +48,11 @@ from .source_discovery import (
     duplicate_guard_ready,
     parse_energy_prefs,
 )
-from .preferences import effective_tariff, read_preference
+from .preferences import ac_sources, resolve_tariff, read_preference, read_tariffs
+from .observations import read_context
+from .outlook import build_outlook
+from .insights import build_insights
+from .comparison import month_slots, extend_grid_history, compare_month
 from .store import MvpStore
 from .supervisor_client import HaDataSource
 from .tariff_engine import annotate_tomorrow_tariffs, estimate_monthly_bill_tariffs
@@ -773,11 +777,22 @@ def run_mvp_cycle(
         exp_eid = primary_sources.get("export")
         selected = next((e for e in sources_payload if e["role"] == "import" and e["selected"]), {})
         meter_state = selected.get("state", "unavailable" if not candidates else "invalid")
-        config = effective_tariff(config, read_preference(store, mode, "tariff"), exp_eid is not None)
+        weather_entity = read_preference(store, mode, "weather_entity")
+        prices, weather = read_context(source, as_utc(now or datetime.now(UTC)), weather_entity)
+        by_id = {r["entity_id"]: r for r in prices}
+        tariffs = read_tariffs(store, mode)
+        active = (read_preference(store, mode, "tariff") or {}).get("tariff_plan")
+        resolved_rates = {plan: resolve_tariff(config, fields, exp_eid is not None, by_id)
+                          for plan, fields in tariffs.items()}
+        if active in resolved_rates:
+            config = resolved_rates[active][0]
         home_candidates, home_status = resolve_home(registry, sources_payload, home)
+        if home_status.get("ac_boundary_confirmed"):
+            actual = ac_sources({"sources": sources_payload, "primary_sources": primary_sources})
+            home_status["ac_boundary_confirmed"] = read_preference(store, mode, "ac_sources") == actual
+        clean = {eid: q.cleaned_deltas for eid, q in quality_by_eid.items()}
         energy = build_energy_profile(
-            now_utc=now_utc, zone=zone,
-            deltas_by_eid={eid: q.cleaned_deltas for eid, q in quality_by_eid.items()},
+            now_utc=now_utc, zone=zone, deltas_by_eid=clean,
             primary_sources=primary_sources, home=home_status, sources=sources_payload,
             config=replace(config, tariff_confirmed=False) if selection_issues.get("export") else config,
         )
@@ -849,7 +864,19 @@ def run_mvp_cycle(
             }
             yesterday = None
 
+        slots = month_slots(now_utc, zone)
+        extended = extend_grid_history(source, slots, window_start, candidates, metadata, primary_sources, clean) if tariffs else clean
+        comparison = compare_month(
+            slots=slots, zone=zone, active=active, tariffs=tariffs, resolved=resolved_rates,
+            primary=primary_sources, states=energy["states"], selection_issues=selection_issues, deltas=extended,
+        )
         issued = as_utc(now if now is not None else datetime.now(UTC))
+        outlook = build_outlook(
+            now_utc=issued, zone=zone, weather_states=weather, weather_entity=weather_entity,
+            energy=energy, deltas_by_eid=clean, grid_forecast=tomorrow,
+            classifications_by_eid={eid: q.classifications for eid, q in quality_by_eid.items()},
+            solar_site=solar_site,
+        )
         cycle_duration_ms = round((perf_counter() - t0) * 1000.0, 1)
         autonomy = _build_autonomy_payload(
             observer_safety=observer_safety,
@@ -912,6 +939,8 @@ def run_mvp_cycle(
             },
             "home": home_status,
             "energy": energy,
+            "tariff_comparison": comparison,
+            "outlook": outlook,
             "primary_sources": primary_sources,
             "duplicate_pairs": duplicate_pairs,
             "sources": sources_payload,
@@ -934,9 +963,12 @@ def run_mvp_cycle(
                 summary["historical_observation"] = previous.get("yesterday_observer_check")
                 if not summary["availability"]["latest_measurement"]:
                     summary["availability"]["latest_measurement"] = previous["availability"]["latest_measurement"]
+        summary["insights"] = build_insights(summary=summary, deltas_by_eid=clean, now_utc=now_utc, zone=zone)
         summary["issued_accuracy"] = store.issued_accuracy(summary, imp_clean)
         run_id = store.save_run(summary)
         # Keep the registry out of historical snapshots, which only need active meters.
+        summary["price_entities"] = prices
+        summary["tariff_history"] = store.tariff_history(mode, comparison["month"])
         summary["home_candidates"] = home_candidates
         summary["run_id"] = run_id
         summary["accuracy_history"] = store.list_accuracy_trend(30, mode, revision)

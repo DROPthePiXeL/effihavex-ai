@@ -17,6 +17,7 @@ function button(cls, action, ...children) {
 const paths = {
   overview: "M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z",
   costs: "M3 8h17v12H3zM3 8V5l14-2v5M21 12h-6v4h6z",
+  insights: "M3 4v16h18M7 16v-6m5 6V5m5 11v-3m-10-7h1m8 1 2 2 4-5",
   forecasts: "M3 20V4m0 16h18M6 15l4-5 4 2 7-8m-6 0h6v6",
   home: "M2 11 12 3l10 8M5 9v12h14V9M10 21v-7h4v7",
   sources: "M3 3h7v6H3zM14 15h7v6h-7zM7 9v6q0 3 3 3h4m3-3V9q0-3-3-3h-4",

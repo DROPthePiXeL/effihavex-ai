@@ -1,0 +1,40 @@
+#energy-outlook {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.outlook-card {
+  display: grid;
+  gap: 14px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.outlook-card h3, .outlook-card p { margin: 0; }
+.outlook-card p, .outlook-meter small { font-size: 13px; line-height: 1.5; }
+.outlook-weather {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+}
+.outlook-weather button { min-height: 42px; }
+.outlook-conditions, .outlook-meters {
+  display: grid;
+  gap: 10px;
+  grid-template-columns: repeat(auto-fit, minmax(min(224px, 100%), 1fr));
+}
+.outlook-conditions {
+  font-size: 14px;
+  border-left: 3px solid var(--flow-teal);
+  padding-left: 12px;
+}
+.outlook-meter {
+  display: grid;
+  align-content: start;
+  gap: 6px;
+  background: var(--ehx-page-background);
+  padding: 14px;
+  border-radius: var(--ehx-radius);
+}
+.outlook-meter strong { font-size: 21px; font-variant-numeric: tabular-nums; }
+.outlook-meter .desk-link { white-space: normal; text-align: left; }
+.outlook-meter small { color: var(--ehx-text-secondary); }
+@media (max-width: 650px) {
+  .outlook-weather { grid-template-columns: minmax(0, 1fr); }
+}

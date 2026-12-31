@@ -1,0 +1,104 @@
+/* Keep the diagnostics usable inside narrow Ingress frames. */
+#energy-insights, .ix-grid { display: grid; gap: 16px; min-width: 0; }
+.ix-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); align-items: start; }
+.ix-teaser, .ix-link {
+  border: none;
+  background: transparent;
+  color: var(--indigo);
+  font: inherit;
+  font-weight: 650;
+  font-size: 13px;
+  text-align: start;
+  cursor: pointer;
+  padding: 6px 0;
+  overflow-wrap: anywhere;
+}
+.ix-teaser {
+  width: 100%;
+  padding: 12px 16px;
+  background: var(--ehx-info-surface);
+  border-radius: var(--ehx-radius);
+}
+.ix-link:hover, .ix-teaser:hover { text-decoration: underline; }
+.ix-card {
+  display: grid;
+  gap: 11px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.ix-card > * { min-width: 0; }
+.ix-card .ix-title, .ix-card p { margin: 0; }
+.ix-card .ix-title { color: var(--ink); font-size: 17px; }
+.ix-row, .ix-axis, .ix-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+  font-size: 14px;
+}
+.ix-tag, .ix-legend, .ix-axis, .ix-method {
+  font-size: 12px;
+  font-weight: 550;
+  color: var(--muted);
+}
+.ix-method summary { cursor: pointer; }
+.ix-method[open] { flex-basis: 100%; }
+.ix-method[open] p { padding-top: 8px; }
+.ix-value { color: var(--indigo); font-size: clamp(20px, 2.6vw, 28px); letter-spacing: -.025em; }
+.ix-note, .ix-tip, .ix-readout { font-size: 13px; line-height: 1.5; color: var(--muted); }
+.ix-readout, .ix-tip, .ix-group {
+  padding: 11px 14px;
+  border-radius: 10px;
+  background: var(--plate);
+  color: var(--ink);
+}
+.ix-group { display: grid; gap: 7px; }
+.ix-tip { background: var(--ehx-info-surface); }
+.ix-legend { justify-content: start; }
+.ix-actual::before, .ix-typical::before {
+  content: "";
+  display: inline-block;
+  width: 12px;
+  height: 9px;
+  margin-right: 5px;
+  border-radius: 2px;
+  background: var(--flow-teal);
+}
+.ix-typical::before { height: 3px; background: var(--indigo); vertical-align: middle; }
+.ix-plot {
+  display: grid;
+  grid-template-columns: repeat(24, minmax(0, 1fr));
+  gap: clamp(1px, .4vw, 5px);
+  height: 120px;
+  border-bottom: 1px solid var(--rule);
+  margin-top: 6px;
+}
+.ix-bar {
+  position: relative;
+  border: 0;
+  border-radius: 4px 4px 0 0;
+  padding: 0;
+  background: var(--plate);
+  cursor: pointer;
+}
+.ix-bar:hover, .ix-bar[aria-pressed=true] { background: var(--ehx-info-surface); }
+.ix-bar::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  height: var(--ix-height, 0%);
+  border-radius: 4px 4px 0 0;
+  background: var(--flow-teal);
+  opacity: .7;
+}
+.ix-bar[aria-pressed=true]::after { opacity: 1; }
+.ix-bar[aria-pressed=true] { outline: 1px solid var(--flow-teal); }
+.ix-bar:focus-visible { outline: 2px solid var(--indigo); }
+.ix-gap { background: repeating-linear-gradient(45deg, var(--plate) 0 4px, var(--rule) 4px 5px); }
+.ix-tick { position: absolute; z-index: 1; inset-inline: 0; height: 3px; background: var(--indigo); }
+@media (max-width: 480px) {
+  .ix-axis { font-size: 10px; }
+  .ix-card .ix-row { font-size: 13px; }
+  .ix-card .ix-link { min-height: 40px; }
+}

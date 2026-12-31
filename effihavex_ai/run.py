@@ -29,7 +29,7 @@ if str(_ADDON_DIR) not in sys.path:
 from app import __version__ as ADDON_VERSION
 from app.config import VALID_LANGUAGES, AddonConfig  # noqa: E402
 from app.mvp_pipeline import run_mvp_cycle  # noqa: E402
-from app.preferences import read_preference, save_edit
+from app.preferences import read_preference, read_tariffs, save_edit
 from app.store import MvpStore  # noqa: E402
 from app.supervisor_client import DemoHaDataSource, HaDataSource, SupervisorHaClient  # noqa: E402
 
@@ -40,6 +40,12 @@ _STATIC_ASSETS: dict[str, tuple[str, str]] = {
     "/assets/tokens.css": ("tokens.css", "text/css; charset=utf-8"),
     "/assets/style.css": ("style.css", "text/css; charset=utf-8"),
     "/assets/i18n.js": ("i18n.js", "text/javascript; charset=utf-8"),
+    "/assets/rates.js": ("rates.js", "text/javascript; charset=utf-8"),
+    "/assets/rates.css": ("rates.css", "text/css; charset=utf-8"),
+    "/assets/insights.js": ("insights.js", "text/javascript; charset=utf-8"),
+    "/assets/insights.css": ("insights.css", "text/css; charset=utf-8"),
+    "/assets/outlook.js": ("outlook.js", "text/javascript; charset=utf-8"),
+    "/assets/outlook.css": ("outlook.css", "text/css; charset=utf-8"),
     "/assets/planner.js": ("planner.js", "text/javascript; charset=utf-8"),
     "/assets/dashboard.js": ("dashboard.js", "text/javascript; charset=utf-8"),
     "/assets/dashboard.css": ("dashboard.css", "text/css; charset=utf-8"),
@@ -68,6 +74,7 @@ def build_data_source(mode: str, config: AddonConfig, store: MvpStore) -> HaData
 def stale_snapshot(snapshot: dict[str, Any], reason: str) -> dict[str, Any]:
     """Retain dated evidence, never present cached predictions as current."""
     result = dict(snapshot)
+    result.update(insights=None, outlook=None, tariff_comparison=None, price_entities=[])
     result["availability"] = {**snapshot["availability"], "state": "stale", "reason": reason}
     result["tomorrow_forecast"] = {"status": "stale", "hourly": [], "total_p50_kwh": None}
     result["monthly_bill"] = {"status": "stale", "projected_month_bill": None}
@@ -151,6 +158,8 @@ class AddonState:
             "revision": self.store.settings_revision(self.mode),
             "meters": read_preference(self.store, self.mode, "meters"),
             "tariff": read_preference(self.store, self.mode, "tariff"),
+            "tariffs": read_tariffs(self.store, self.mode),
+            "weather_entity": read_preference(self.store, self.mode, "weather_entity"),
             "home": read_preference(self.store, self.mode, "home"),
         }
 
